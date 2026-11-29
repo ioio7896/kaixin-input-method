@@ -20,16 +20,12 @@ void CCandidateWindow::StartShowAnimation() {
   if (!MotionEnabled() || duration <= 0 || !m_hasTargetWindowRect) {
     m_showAnimationActive = false;
     ApplyAnimatedWindowRect(1.0f);
-    ApplyWindowOpacity();
-    UpdateShadowWindow();
     return;
   }
   m_showAnimationActive = true;
   m_showAnimationStart = GetTickCount64();
   m_showAnimationDurationMs = duration;
   ApplyAnimatedWindowRect(0.0f);
-  ApplyWindowOpacity();
-  UpdateShadowWindow();
   ScheduleAnimationFrame();
 }
 
@@ -80,16 +76,15 @@ void CCandidateWindow::StartPressAnimation(int previousIndex, int nextIndex) {
   ScheduleAnimationFrame();
 }
 
-void CCandidateWindow::StartPageAnimation(int previousPage, int nextPage) {
+void CCandidateWindow::StartPageAnimation() {
   const int duration =
       ResolveAnimationDuration(m_style.skinPageAnimationMs, kCandidatePageAnimationMs);
-  if (!MotionEnabled() || duration <= 0 || previousPage == nextPage) {
+  if (!MotionEnabled() || duration <= 0) {
     m_pageAnimationActive = false;
     return;
   }
   m_selectionAnimationActive = false;
   m_pageAnimationActive = true;
-  m_pageAnimationDirection = nextPage > previousPage ? 1 : -1;
   m_pageAnimationStart = GetTickCount64();
   m_pageAnimationDurationMs = duration;
   ScheduleAnimationFrame();
@@ -107,8 +102,9 @@ void CCandidateWindow::CancelAnimations(bool restoreWindowState) {
   m_pageAnimationActive = false;
   if (restoreWindowState && m_hwnd) {
     ApplyAnimatedWindowRect(1.0f);
-    ApplyWindowOpacity();
-    UpdateShadowWindow();
+    if (IsWindowVisible(m_hwnd)) {
+      PresentLayeredWindow(false);
+    }
   }
 }
 
@@ -126,18 +122,14 @@ void CCandidateWindow::AdvanceAnimations() {
     m_animationTimerPending = false;
   }
   const ULONGLONG now = GetTickCount64();
+  bool showStepped = false;
   bool visualAnimation = false;
   if (m_showAnimationActive) {
+    showStepped = true;
     const float progress =
         LinearAnimationProgress(now, m_showAnimationStart, m_showAnimationDurationMs);
-    ApplyAnimatedWindowRect(EaseOutCubic(progress));
-    ApplyWindowOpacity();
-    UpdateShadowWindow();
     if (progress >= 1.0f) {
       m_showAnimationActive = false;
-      ApplyAnimatedWindowRect(1.0f);
-      ApplyWindowOpacity();
-      UpdateShadowWindow();
     }
   }
   auto advanceIndexAnimation = [now, &visualAnimation](bool& active, ULONGLONG start,
@@ -151,12 +143,17 @@ void CCandidateWindow::AdvanceAnimations() {
   advanceIndexAnimation(m_hoverAnimationActive, m_hoverAnimationStart, m_hoverAnimationDurationMs);
   advanceIndexAnimation(m_pressAnimationActive, m_pressAnimationStart, m_pressAnimationDurationMs);
   advanceIndexAnimation(m_pageAnimationActive, m_pageAnimationStart, m_pageAnimationDurationMs);
+
+  const bool pendingPulse = ShouldAnimatePendingIndicator(now);
+  if (pendingPulse) visualAnimation = true;
+
   if (visualAnimation) {
-    InvalidateRect(m_hwnd, nullptr, FALSE);
-    UpdateWindow(m_hwnd);
+    PresentLayeredWindow(false);
+  } else if (showStepped) {
+    PresentLayeredWindow(true);
   }
   if (m_showAnimationActive || m_selectionAnimationActive || m_hoverAnimationActive ||
-      m_pressAnimationActive || m_pageAnimationActive) {
+      m_pressAnimationActive || m_pageAnimationActive || pendingPulse) {
     ScheduleAnimationFrame();
   }
 }

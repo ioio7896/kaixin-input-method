@@ -352,6 +352,14 @@ pub fn migrate_user_config(
         }
     }
 
+    if get_ini_value(&lines, "lexicon", "lexicon_people_names").is_some_and(|value| {
+        kaixin_common::is_legacy_people_names_default(existing_version, &value)
+    }) && remove_ini_key(&mut lines, "lexicon", "lexicon_people_names")
+    {
+        changed = true;
+        log("OK: migrated the old default for the people names lexicon");
+    }
+
     for entry in ENTRIES {
         if add_ini_default_if_missing(&mut lines, entry.section, entry.key, entry.default) {
             changed = true;

@@ -68,7 +68,7 @@
       "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 4765,
-      "sha256": "8072e88f885e818f023db3a79a907c27ff27b0fbf322892412c7e044ef7e28de",
+      "sha256": "ecd11c9c1a5f3ea93225aab7041430d0a1deef889475d8ebc02b830881a65d9e",
       "score_min": 91,
       "score_max": 6200,
       "score_tiers": {
@@ -191,7 +191,7 @@
       "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 2271,
-      "sha256": "339d11a78ff75371479c3c0ee5d5e096c50306717f7ffc50b6e5d9642be297db",
+      "sha256": "35062eae0157f16bb60c3b597dcf7afa8ec5770286e50bec848c97db7eff8426",
       "score_min": 1424,
       "score_max": 6200,
       "score_tiers": {
@@ -279,14 +279,14 @@
       "group": "地区词库 · 全国与世界",
       "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 5667,
-      "sha256": "5a98af4cae4745c65fa2a20997df2b746ff80c90905587e55ebac2ae6d005666",
+      "rows": 5666,
+      "sha256": "bddf1fb7e9658470b8b15879a4812063c1daa93efae6f28ce9f21e76611e9106",
       "score_min": 1500,
       "score_max": 6000,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 106,
-        "2500-4999": 2096,
+        "2500-4999": 2095,
         "100-2499": 3465,
         "1-99": 0
       }
@@ -446,7 +446,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 1284,
-      "sha256": "134ce19e504c70b3dc89a69cc93d5322b871891e5ed7a8861b5e75b43833fcdc",
+      "sha256": "26717a4d89668ed6b93ffb91cbe801131ca61f7176766643fb4f2b5c680a74d4",
       "score_min": 584,
       "score_max": 6200,
       "score_tiers": {
@@ -522,7 +522,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 20905,
-      "sha256": "dae90a3bc70e38efc32ad013b4bb6a5821bf63098801bf8244129ca21e4aae21",
+      "sha256": "681e485981fb29c97d08d86f280727353e3184901027f081edd94380103a3d54",
       "score_min": 2373,
       "score_max": 5416,
       "score_tiers": {
@@ -541,17 +541,17 @@
       "file": "people_names.txt",
       "title": "人物姓名",
       "group": "名称与实体",
-      "default_enabled": false,
+      "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 8000,
-      "sha256": "7ba8ee7baead327c2d85b878d7a4cb7bd69c202af4179e979afa44b84cace06c",
-      "score_min": 200,
-      "score_max": 1200,
+      "rows": 3326,
+      "sha256": "207c4c7c41cd401be5ab633a0c8699c17c8029c34bbc8c7f37b44753618c6f13",
+      "score_min": 1420,
+      "score_max": 4200,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 0,
-        "2500-4999": 0,
-        "100-2499": 8000,
+        "2500-4999": 2489,
+        "100-2499": 837,
         "1-99": 0
       }
     },
@@ -563,7 +563,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 1114,
-      "sha256": "4d63db8c757bed670c7e54c1bf08cbc20d90a1e809a7b639853d6b95a9d467bd",
+      "sha256": "e11aa56ee94008086ad8ef3f9afb0c15f3183c6595d9dc134e3e835653b3795e",
       "score_min": 2135,
       "score_max": 3850,
       "score_tiers": {
@@ -604,7 +604,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 25013,
-      "sha256": "96f8daef96805d5b4a8a40ddf436b4d810277b936b2c45c5aaf5ac40ae85ea53",
+      "sha256": "30f0bcbc82931ba0a7b53bfef0523cbfe1884a1ca0499ecc0410195ee748b9af",
       "score_min": 2000,
       "score_max": 6103,
       "score_tiers": {
@@ -617,6 +617,6 @@
     }
   ],
   "category_count": 26,
-  "category_rows": 472482,
-  "default_enabled_count": 12
+  "category_rows": 114504,
+  "default_enabled_count": 13
 }

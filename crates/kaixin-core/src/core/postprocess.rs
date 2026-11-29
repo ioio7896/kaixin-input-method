@@ -912,8 +912,8 @@ impl PinyinEngine {
         }
         best_exact_lex_variant
             .map(|(variant, _)| variant)
-            .or(exact_fallback)
             .or_else(|| best_alternate_lex_variant.map(|(variant, _)| variant))
+            .or(exact_fallback)
             .or(alternate_fallback)
     }
 
@@ -2699,10 +2699,13 @@ pub(super) fn top1_confidence_priority(
     }
     if exact_full_pinyin_phrases.contains(&item.phrase)
         && exact_syllable_count.is_some_and(|count| phrase_char_count(&item.phrase) == count)
-        && item.meta.source_layer != LexiconLayer::Ext
         && item.meta.source_layer != LexiconLayer::En
     {
-        return 32;
+        return if item.meta.source_layer == LexiconLayer::Ext {
+            28
+        } else {
+            32
+        };
     }
     match item.meta.match_kind {
         CandidateMatchKind::FullPinyin
@@ -2939,7 +2942,6 @@ pub(super) fn candidate_blocks_correction_front(
     }
     exact_full_pinyin_phrases.contains(&item.phrase)
         && exact_syllable_count.is_some_and(|count| phrase_char_count(&item.phrase) == count)
-        && item.meta.source_layer != LexiconLayer::Ext
         && item.meta.source_layer != LexiconLayer::En
 }
 

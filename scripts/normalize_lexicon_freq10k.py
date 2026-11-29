@@ -64,10 +64,6 @@ def profile(path: Path, rows: list[tuple[str, list[str], int]]) -> tuple[int, in
     if "/large/" in rel:
         return 1, 7_000
 
-    # Surnames and newly-added places are intentionally recall-only.  Their
-    # low score is also kept low by the runtime's unscaled-source policy.
-    if name == "people_names.txt":
-        return 200, 500
     if name == "hangzhou_local.txt":
         return 100, 6_500
 
@@ -103,11 +99,12 @@ def rewrite_file(path: Path) -> tuple[int, int, int]:
     if not parsed:
         return 0, 0, 0
 
-    if path.name.lower().startswith("category_"):
+    name = path.name.lower()
+    if name.startswith("category_") or name == "people_names.txt":
         values = [row[2] for row in parsed]
         if any(not 1 <= value <= MAX_SCORE for value in values):
             raise ValueError(f"Category snapshot has an unbounded score: {path}")
-        # Preserve curated/corpus frequency bands of the frozen snapshot.
+        # Preserve authored or imported frequency bands on rebuild.
         return len(parsed), min(values), max(values)
 
     low, high = profile(path, [(f[0], f[1], f[2]) for f in parsed])

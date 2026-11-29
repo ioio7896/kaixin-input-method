@@ -35,31 +35,12 @@ fn user_config_ini_path() -> Option<PathBuf> {
     crate::app_paths::config_ini_path()
 }
 
-fn extract_lexicon_section_fingerprint_source(text: &str) -> String {
-    let mut in_lexicon = false;
-    let mut out = String::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') && line.len() >= 2 {
-            let name = line[1..line.len() - 1].trim().to_ascii_lowercase();
-            in_lexicon = name == "lexicon";
-            continue;
-        }
-        if in_lexicon {
-            out.push_str(raw);
-            out.push('\n');
-        }
-    }
-    out
-}
-
-fn fingerprint_str(s: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
+fn lexicon_toggle_fingerprint(map: &HashMap<String, bool>) -> u64 {
+    let mut values = map.iter().collect::<Vec<_>>();
+    values.sort_unstable();
+    let mut hasher = DefaultHasher::new();
+    values.hash(&mut hasher);
+    hasher.finish()
 }
 
 struct LexiconIniPoll {
@@ -92,8 +73,7 @@ fn current_lexicon_fingerprint(state: &mut LexiconIniPoll) -> Option<u64> {
     }
 
     let text = std::fs::read_to_string(&path).ok()?;
-    let src = extract_lexicon_section_fingerprint_source(&text);
-    let fp = fingerprint_str(&src);
+    let fp = lexicon_toggle_fingerprint(&parse_lexicon_section_bool(&text));
     state.last_path = Some(path);
     state.last_mtime = modified;
     Some(fp)
@@ -152,21 +132,26 @@ pub fn should_reload_phrase_lexicon_from_ini() -> bool {
 
 fn parse_lexicon_section_bool(text: &str) -> HashMap<String, bool> {
     let mut out = HashMap::new();
-    let mut in_lexicon = false;
-    for raw in text.lines() {
+    let mut section = "";
+    let mut config_version = 0;
+    for raw in text.trim_start_matches('\u{feff}').lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') && line.len() >= 2 {
-            let name = line[1..line.len() - 1].trim().to_ascii_lowercase();
-            in_lexicon = name == "lexicon";
+            section = line[1..line.len() - 1].trim();
             continue;
         }
-        if !in_lexicon {
+        let Some((k, v)) = line.split_once('=') else {
             continue;
+        };
+        if section.eq_ignore_ascii_case("general")
+            && k.trim().eq_ignore_ascii_case("config_version")
+        {
+            config_version = v.trim().parse().unwrap_or(0);
         }
-        if let Some((k, v)) = line.split_once('=') {
+        if section.eq_ignore_ascii_case("lexicon") {
             let key = k.trim().to_ascii_lowercase();
             let Some(tag) = key.strip_prefix("lexicon_") else {
                 continue;
@@ -180,6 +165,11 @@ fn parse_lexicon_section_bool(text: &str) -> HashMap<String, bool> {
                 out.insert(tag.to_string(), false);
             }
         }
+    }
+    if config_version < kaixin_common::PEOPLE_NAMES_DEFAULT_ENABLED_SINCE
+        && out.get("people_names") == Some(&false)
+    {
+        out.remove("people_names");
     }
     out
 }
@@ -521,17 +511,12 @@ pub fn optional_lexicon_prefs_fingerprint() -> u64 {
 /// read, keeping exact disk recall consistent when switches change.
 pub fn optional_lexicon_selection(tags: &[String]) -> (u64, Vec<String>) {
     let map = lexicon_toggle_map().unwrap_or_default();
-    let mut values = map
-        .iter()
-        .map(|(key, value)| (key.clone(), *value))
-        .collect::<Vec<_>>();
-    values.sort_unstable();
     let enabled = tags
         .iter()
         .filter(|tag| optional_lexicon_tag_enabled_from_map(tag, &map))
         .cloned()
         .collect();
-    (fingerprint_str(&format!("{values:?}")), enabled)
+    (lexicon_toggle_fingerprint(&map), enabled)
 }
 
 pub fn has_disabled_optional_lexicon_tags() -> bool {

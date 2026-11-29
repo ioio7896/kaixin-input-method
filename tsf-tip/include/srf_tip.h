@@ -241,6 +241,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
   friend class CEditSessionDeferredRefresh;
   friend class CEditSessionApplyAsyncCandidates;
   friend class CEditSessionCandidateAnchorRefresh;
+  friend class CEditSessionClipboardPage;
 
  private:
   HRESULT _UnadviseSinks();
@@ -276,6 +277,10 @@ class CSrfTip : public ITfTextInputProcessorEx,
   void ResetCandidateFullLookupState();
   bool CompleteCandidateFullLookupState(unsigned long long requestId);
   bool RequestMoreCandidatesForPage(UINT targetPage);
+  bool ClipboardQuickPageTarget(bool next, std::wstring& targetReading) const;
+  HRESULT ApplyClipboardQuickBatch(TfEditCookie ec, ITfContext* context, bool next,
+                                  const std::wstring& targetReading);
+  void RequestClipboardQuickBatch(bool next, const std::wstring& targetReading);
   bool RequestMoreCandidatesForIndex(UINT targetIndex);
   bool RequestMoreCandidatesToFillCurrentPage();
   void ApplyAsyncCandidateResult(TfEditCookie ec);

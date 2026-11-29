@@ -28,12 +28,12 @@ inline constexpr UINT kCandidateEnvironmentPollMs = 500;
 inline constexpr ULONGLONG kCandidateStyleDeferMs = 30;
 inline constexpr UINT kCandidateAnimationFrameMs = 15;
 inline constexpr UINT kCandidatePendingIndicatorDelayMs = 80;
-inline constexpr int kCandidateShowAnimationMs = 0;
-inline constexpr int kCandidateSelectionAnimationMs = 50;
-inline constexpr int kCandidateHoverAnimationMs = 45;
+inline constexpr int kCandidateShowAnimationMs = 55;
+inline constexpr int kCandidateSelectionAnimationMs = 95;
+inline constexpr int kCandidateHoverAnimationMs = 50;
 inline constexpr int kCandidatePressAnimationMs = 24;
-inline constexpr int kCandidatePageAnimationMs = 0;
-inline constexpr int kHorizontalPageBadgeMinWidth = 44;
+inline constexpr int kCandidatePageAnimationMs = 45;
+inline constexpr int kHorizontalPageBadgeMinWidth = 62;
 inline constexpr int kHorizontalPageBadgeGap = 6;
 inline constexpr int kHorizontalPageBadgePaddingY = 4;
 inline constexpr wchar_t kDefaultCandidateFontFace[] = L"Microsoft YaHei";
@@ -52,10 +52,8 @@ enum class CandidateWindowUpdateKind {
   Style,
 };
 
-inline std::wstring CandidatePageIndicatorText(UINT pageIndex, UINT totalPages) {
-  const UINT safeTotalPages = std::max(1u, totalPages);
-  const UINT safePageIndex = std::min(pageIndex, safeTotalPages - 1);
-  return std::to_wstring(safePageIndex + 1) + L"/" + std::to_wstring(safeTotalPages);
+inline std::wstring CandidatePageIndicatorText(const CandidatePageNavigation& pages) {
+  return std::to_wstring(pages.DisplayPage() + 1) + L"/" + std::to_wstring(pages.DisplayCount());
 }
 
 inline float LinearAnimationProgress(ULONGLONG now, ULONGLONG start, int durationMs) {

@@ -5712,7 +5712,7 @@
 临敌卖阵	lin di mai zhen	2522
 临敌易将	lin di yi jiang	2522
 临文不讳	lin wen bu hui	2522
-临时抱佛	lin shi bao fu	2522
+临时抱佛	lin shi bao fo	2522
 临时许可	lin shi xu ke	2522
 临渊履薄	lin yuan lv bao	2522
 临渴掘井	lin ke jue jing	2522

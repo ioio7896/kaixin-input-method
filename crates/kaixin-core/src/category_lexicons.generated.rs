@@ -55,7 +55,7 @@ pub fn category_lexicon_default_enabled(tag: &str) -> Option<bool> {
         "category_engineering" => Some(false),
         "category_humanities" => Some(false),
         "category_idioms" => Some(false),
-        "people_names" => Some(false),
+        "people_names" => Some(true),
         "category_proper_organizations" => Some(false),
         "category_common_three" => Some(false),
         "category_common_four" => Some(false),

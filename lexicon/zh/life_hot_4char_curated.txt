@@ -114,7 +114,7 @@
 斯里兰卡	si li lan ka	9761
 物理学家	wu li xue jia	9759
 不知不觉	bu zhi bu jue	9756
-哈佛大学	ha fu da xue	9754
+哈佛大学	ha fo da xue	9754
 显而易见	xian er yi jian	9752
 经济效益	jing ji xiao yi	9750
 美国国会	mei guo guo hui	9748

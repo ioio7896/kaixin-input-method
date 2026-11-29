@@ -41,17 +41,25 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       break;
     case WM_WINDOWPOSCHANGED: {
       const auto* position = reinterpret_cast<const WINDOWPOS*>(lParam);
-      if (position && IsWindowVisible(hwnd) &&
-          ((position->flags & SWP_NOMOVE) == 0 || (position->flags & SWP_NOSIZE) == 0)) {
-        NotifyWinEvent(EVENT_OBJECT_IME_CHANGE, hwnd, OBJID_CLIENT, CHILDID_SELF);
-        self->UpdateAccessibility();
+      if (position && ((position->flags & SWP_NOMOVE) == 0 || (position->flags & SWP_NOSIZE) == 0)) {
+        RECT actual = {};
+        if (GetWindowRect(hwnd, &actual)) {
+          self->m_targetWindowRect = actual;
+          self->m_hasTargetWindowRect = true;
+        }
+        if (IsWindowVisible(hwnd)) {
+          NotifyWinEvent(EVENT_OBJECT_IME_CHANGE, hwnd, OBJID_CLIENT, CHILDID_SELF);
+          self->UpdateAccessibility();
+        }
       }
       break;
     }
     case SrfCandidateInputPane::kChangedMessage:
       if (self->m_hasAnchorRect && IsWindowVisible(hwnd)) {
-        self->ApplyWindowRect(
-            self->CalculateWindowRect(self->m_anchorRect, self->m_measuredClientSize));
+        self->ApplyWindowRect(self->CalculateWindowRect(self->m_anchorRect,
+                                                        self->m_measuredCardSize,
+                                                        self->m_shadowInsets));
+        self->PresentLayeredWindow(false);
         self->ScheduleEnvironmentRefresh();
       }
       return 0;
@@ -71,8 +79,6 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       return 0;
     }
     case WM_DESTROY:
-      if (self->m_shadowHwnd && IsWindow(self->m_shadowHwnd)) DestroyWindow(self->m_shadowHwnd);
-      self->m_shadowHwnd = nullptr;
       self->m_inputPane.Detach();
       self->m_accessibility.Destroy();
       self->m_environmentRefreshTimerPending = false;
@@ -83,17 +89,23 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       self->m_hasAnchorRect = false;
       self->m_layoutDirty = true;
       self->m_needsMeasure = true;
+      self->m_layeredContentValid = false;
       break;
     case WM_NCDESTROY:
       SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
       if (self->m_hwnd == hwnd) {
         self->m_hwnd = nullptr;
-        self->m_shadowHwnd = nullptr;
       }
       return DefWindowProcW(hwnd, msg, wParam, lParam);
-    case WM_NCHITTEST:
+    case WM_NCHITTEST: {
       if (self->m_gameOverlay) return HTTRANSPARENT;
+      POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+      if (ScreenToClient(hwnd, &pt) && self->m_cardRect.right > self->m_cardRect.left &&
+          !PtInRect(&self->m_cardRect, pt)) {
+        return HTTRANSPARENT;
+      }
       break;
+    }
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_ERASEBKGND:
@@ -110,9 +122,10 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       if (wParam == kCandidatePendingIndicatorTimerId) {
         self->m_pendingIndicatorTimerPending = false;
         KillTimer(hwnd, kCandidatePendingIndicatorTimerId);
-        if (self->m_pendingVisual) {
-          self->m_staticPaintDirty = true;
-          InvalidateRect(hwnd, nullptr, FALSE);
+        if (self->m_pendingVisual && IsWindowVisible(hwnd)) {
+          self->m_fullPaintDirty = true;
+          self->PresentLayeredWindow(false);
+          if (self->MotionEnabled()) self->ScheduleAnimationFrame();
         }
         return 0;
       }
@@ -150,9 +163,13 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       if (self->m_dpi == 0) self->m_dpi = 96;
       self->m_layoutDirty = true;
       self->m_needsMeasure = true;
-      self->m_measuredClientSize = {};
+      self->m_fullPaintDirty = true;
+      self->m_measuredCardSize = {};
+      self->m_measuredWindowSize = {};
       self->RefreshFonts();
       self->m_itemRects.clear();
+      self->m_pagePrevRect = {};
+      self->m_pageNextRect = {};
       self->m_pinMenuRect = {};
       self->m_pinMenuPinRect = {};
       self->m_pinMenuUnpinRect = {};
@@ -164,16 +181,18 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       self->m_pinMenuItemPinned = false;
       self->m_pinMenuHotCommand = kPinMenuCommandNone;
       self->m_pinMenuPressedCommand = kPinMenuCommandNone;
+      self->m_pageNavHot = 0;
+      self->m_pageNavPressed = 0;
       self->ReleasePaintBuffer();
-      self->ReleaseStaticPaintBuffer();
-      self->ReleaseItemPaintCaches();
       self->ClearMeasuredTextCaches();
       ResetGdiCache();
       RECT* suggested = reinterpret_cast<RECT*>(lParam);
       if (suggested) {
         self->ApplyWindowRect(*suggested);
       }
-      InvalidateRect(hwnd, nullptr, FALSE);
+      if (IsWindowVisible(hwnd)) {
+        self->PresentLayeredWindow(false);
+      }
       self->ScheduleEnvironmentRefresh();
       return 0;
     }
@@ -187,11 +206,13 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
           const bool overMenuCommand =
               self->m_pinMenuVisible && self->HitTestPinMenu(pt) != kPinMenuCommandNone;
+          const bool overPageNav = !self->m_pinMenuVisible && self->HitTestPageNav(pt) != 0;
           const bool overCandidate =
-              !self->m_pinMenuVisible &&
+              !self->m_pinMenuVisible && !overPageNav &&
               (self->m_style.candidateLeftClick || self->m_style.candidateRightClick) &&
               self->HitTest(pt) >= 0;
-          SetCursor(LoadCursorW(nullptr, overMenuCommand || overCandidate ? IDC_HAND : IDC_ARROW));
+          SetCursor(LoadCursorW(
+              nullptr, overMenuCommand || overPageNav || overCandidate ? IDC_HAND : IDC_ARROW));
           return TRUE;
         }
       }
@@ -200,6 +221,7 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
     case WM_MOUSEMOVE: {
       if (!self->m_interactive || !IsWindowVisible(hwnd)) {
         self->UpdatePinMenuHotCommand(kPinMenuCommandNone);
+        self->UpdatePageNavHot(0);
         self->UpdateHotIndex(-1);
         return 0;
       }
@@ -217,10 +239,18 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         const int rawPinCommand = self->HitTestPinMenuRaw(pt);
         self->UpdatePinMenuHotCommand(
             self->PinMenuCommandEnabled(rawPinCommand) ? rawPinCommand : kPinMenuCommandNone);
+        self->UpdatePageNavHot(0);
         self->UpdateHotIndex(-1);
       } else {
         self->UpdatePinMenuHotCommand(kPinMenuCommandNone);
-        self->UpdateHotIndex(self->HitTest(pt));
+        const int pageNav = self->HitTestPageNav(pt);
+        if (pageNav != 0) {
+          self->UpdatePageNavHot(pageNav);
+          self->UpdateHotIndex(-1);
+        } else {
+          self->UpdatePageNavHot(0);
+          self->UpdateHotIndex(self->HitTest(pt));
+        }
       }
       return 0;
     }
@@ -232,6 +262,7 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             self->m_cursorAtShow.x, self->m_cursorAtShow.y, cursor.x, cursor.y);
       }
       self->UpdatePinMenuHotCommand(kPinMenuCommandNone);
+      self->UpdatePageNavHot(0);
       self->UpdateHotIndex(-1);
       return 0;
     }
@@ -247,29 +278,41 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
           SetCapture(hwnd);
           self->UpdatePinMenuHotCommand(pinCommand);
           self->m_pinMenuPressedCommand = pinCommand;
-          InvalidateRect(hwnd, &self->m_pinMenuRect, FALSE);
+          self->PresentLayeredWindow(false);
         } else if (rawPinCommand == kPinMenuCommandNone) {
           self->HidePinMenu();
         } else {
-          InvalidateRect(hwnd, &self->m_pinMenuRect, FALSE);
+          self->PresentLayeredWindow(false);
         }
         return 0;
       }
+      const int pageNav = self->HitTestPageNav(pt);
+      if (pageNav != 0) {
+        if (self->m_events) self->m_events->OnCandidateInteractionStarted();
+        SetCapture(hwnd);
+        self->m_pageNavPressed = pageNav;
+        self->UpdatePageNavHot(pageNav);
+        self->PresentLayeredWindow(false);
+        return 0;
+      }
       if (!self->m_style.candidateLeftClick) return 0;
-      if (self->HitTest(pt) >= 0 && self->m_events) {
+      const int hit = self->HitTest(pt);
+      if (hit >= 0 && self->m_events) {
         self->m_events->OnCandidateInteractionStarted();
       }
       SetCapture(hwnd);
-      self->UpdatePressedIndex(self->HitTest(pt));
+      self->UpdatePressedIndex(hit);
       return 0;
     }
     case WM_LBUTTONUP: {
       if (!self->m_interactive) {
         if (GetCapture() == hwnd) ReleaseCapture();
+        self->m_pageNavPressed = 0;
         self->UpdatePressedIndex(-1);
         return 0;
       }
       const int pressed = self->m_pressedIndex;
+      const int pressedPageNav = self->m_pageNavPressed;
       const int pressedCommand = self->m_pinMenuPressedCommand;
       POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
       if (GetCapture() == hwnd) ReleaseCapture();
@@ -285,7 +328,16 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             self->m_events->OnCandidateMenuCommand(indexInPage, pinCommand);
           }
         } else {
-          InvalidateRect(hwnd, &self->m_pinMenuRect, FALSE);
+          self->PresentLayeredWindow(false);
+        }
+        return 0;
+      }
+      if (pressedPageNav != 0) {
+        const int hitPageNav = self->HitTestPageNav(pt);
+        self->m_pageNavPressed = 0;
+        self->PresentLayeredWindow(false);
+        if (hitPageNav != 0 && hitPageNav == pressedPageNav && self->m_events) {
+          self->m_events->OnCandidatePageRequested(hitPageNav);
         }
         return 0;
       }
@@ -347,6 +399,8 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
     }
     case WM_CAPTURECHANGED:
       self->UpdatePressedIndex(-1);
+      self->UpdatePageNavHot(0);
+      self->m_pageNavPressed = 0;
       self->UpdatePinMenuHotCommand(kPinMenuCommandNone);
       self->m_pinMenuPressedCommand = kPinMenuCommandNone;
       self->m_rightPressedIndex = -1;
@@ -357,17 +411,12 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
       return 0;
     case WM_PAINT: {
       PAINTSTRUCT ps = {};
-      HDC hdc = BeginPaint(hwnd, &ps);
-      if (hdc) {
-        self->Paint(hdc, ps.rcPaint);
-        EndPaint(hwnd, &ps);
-      }
+      BeginPaint(hwnd, &ps);
+      EndPaint(hwnd, &ps);
       return 0;
     }
     case WM_PRINTCLIENT: {
-      RECT client = {};
-      GetClientRect(hwnd, &client);
-      if (wParam) self->Paint(reinterpret_cast<HDC>(wParam), client);
+      if (wParam) self->PaintToDc(reinterpret_cast<HDC>(wParam));
       return 0;
     }
     default:

@@ -82,6 +82,15 @@ void TestClipboardTextColors() {
   Check(ContrastRatio(gradient.text, gradient.windowBg) >= 4.2 &&
             ContrastRatio(gradient.text, gradient.windowBgTo) >= 4.2,
         "VVU corrects unreadable text against both gradient endpoints");
+
+  // Gentle hue-preserving contrast correction nudges near-threshold muted text
+  // without collapsing it to harsh pure black or pure white.
+  const COLORREF softBg = RGB(241, 245, 249);
+  const COLORREF nearSlate = RGB(108, 124, 146);  // ~3.9:1 against #F1F5F9
+  const COLORREF nudged = EnsureReadableTextColor(nearSlate, &softBg, 1, 4.5);
+  Check(ContrastRatio(nudged, softBg) >= 4.5, "nudged muted text reaches target contrast");
+  Check(nudged != RGB(0, 0, 0) && nudged != RGB(255, 255, 255),
+        "near-threshold muted text preserves hue instead of snapping to pure black/white");
 }
 
 std::filesystem::path SkinsRoot() {
@@ -190,8 +199,8 @@ std::vector<std::uint32_t> CaptureCandidatePixels(HWND hwnd) {
 }
 
 void ShowClipboardFixture(CCandidateWindow& window) {
-  window.Show(L"快捷剪贴板", {L"第一项", L"第二项", L"第三项"}, {}, {}, {}, {true, true, true}, 0,
-              1, 0, anchor);
+  window.Show(L"快捷剪贴板", {L"第一项", L"第二项", L"第三项"}, {}, {}, {}, {true, true, true},
+              {0, 1}, 0, anchor);
   window.FlushPendingPaint();
 }
 
@@ -255,11 +264,21 @@ void TestClipboardHoverOnShow() {
     if (CaptureCandidatePixels(hwnd) != initial) break;
   }
   Check(row.y > client.bottom / 2, "fixture has an unselected hoverable clipboard row");
-  window.Hide();
-  Check(GetCursorPos(&cursor), "read stationary screen cursor");
-  ShowClipboardFixture(window);
+  row.y -= 3;  // Stay inside the row even if window placement rounds by a pixel.
+  // WM_SHOWWINDOW samples the screen cursor after the window has rendered.
+  // Only establish the fixture while the pointer is stationary across that show.
+  POINT afterShow = {};
+  bool stationaryAtShow = false;
+  for (int attempt = 0; attempt < 8 && !stationaryAtShow; ++attempt) {
+    window.Hide();
+    Check(GetCursorPos(&cursor), "read screen cursor before reopening");
+    ShowClipboardFixture(window);
+    Check(GetCursorPos(&afterShow), "read screen cursor after reopening");
+    stationaryAtShow = cursor.x == afterShow.x && cursor.y == afterShow.y;
+  }
+  Check(stationaryAtShow, "establish a stationary pointer for the hover test");
   POINT offset = {};
-  ClientToScreen(hwnd, &offset);
+  Check(ClientToScreen(hwnd, &offset), "map client origin to screen");
   RECT frame = {};
   GetWindowRect(hwnd, &frame);
   Check(SetWindowPos(hwnd, nullptr, frame.left + cursor.x - offset.x - row.x,
@@ -267,9 +286,11 @@ void TestClipboardHoverOnShow() {
                      SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER),
         "position the clipboard row beneath the stationary cursor");
   const auto reopened = CaptureCandidatePixels(hwnd);
-  SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(row.x, row.y));
+  POINT stationary = cursor;
+  Check(ScreenToClient(hwnd, &stationary), "map the captured cursor after actual window placement");
+  SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(stationary.x, stationary.y));
   Check(CaptureCandidatePixels(hwnd) == reopened, "opening beneath the cursor does not hover");
-  SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(row.x + 1, row.y));
+  SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(stationary.x + 1, stationary.y));
   Check(CaptureCandidatePixels(hwnd) != reopened, "real cursor movement enables clipboard hover");
 }
 
@@ -300,7 +321,7 @@ void RenderSkinSamples() {
       std::vector<bool> pins(items.size(), false);
       pins[0] = clipboard;
       window.Show(clipboard ? L"\u5feb\u6377\u526a\u8d34\u677f" : L"kaixin", items, comments,
-                  labels, pins, std::vector<bool>(items.size(), clipboard), 0, 2, 0, anchor);
+                  labels, pins, std::vector<bool>(items.size(), clipboard), {0, 2}, 0, anchor);
       window.FlushPendingPaint();
       RECT rect = {};
       GetClientRect(CandidateHwnd(), &rect);
@@ -341,7 +362,7 @@ void RenderSkinSamples() {
 
 void Show(CCandidateWindow& window, const wchar_t* reading,
           const std::vector<std::wstring>& items) {
-  window.Show(reading, items, {}, {}, {}, {}, 0, 1, 0, anchor);
+  window.Show(reading, items, {}, {}, {}, {}, {0, 1}, 0, anchor);
   window.FlushPendingPaint();
 }
 
@@ -547,6 +568,106 @@ void TestTouchKeyboardContract() {
   FreeLibrary(tip);
 }
 
+void TestShadowHitTestAndPageNav() {
+  struct RecordingEvents final : ICandidateWindowEvents {
+    int lastPageDelta = 0;
+    int pageRequests = 0;
+    void OnCandidateClicked(UINT) override {}
+    void OnCandidateRightClicked(UINT, POINT) override {}
+    void OnCandidatePinRequested(UINT, bool) override {}
+    void OnCandidateMenuCommand(UINT, int) override {}
+    void OnCandidateWheel(int) override {}
+    void OnCandidatePageRequested(int pageDelta) override {
+      lastPageDelta = pageDelta;
+      ++pageRequests;
+    }
+    void OnCandidateEnvironmentChanged() override {}
+  };
+
+  RecordingEvents events;
+  CCandidateWindow window;
+  window.SetEvents(&events);
+  SrfUIStyle style = {};
+  style.candidateHorizontal = true;
+  style.candidateReduceMotion = true;
+  style.skinLoaded = true;
+  style.skinShadowEnabled = true;
+  style.skinShadowSize = 10;
+  style.skinShadowOpacity = 0.14f;
+  window.SetStyle(style);
+  window.Show(L"kaixin", {L"开心", L"开新", L"开信"}, {}, {L"1", L"2", L"3"}, {}, {}, {0, 3}, 0,
+              anchor);
+  window.FlushPendingPaint();
+
+  const HWND hwnd = CandidateHwnd();
+  RECT wndRect = {};
+  Check(GetWindowRect(hwnd, &wndRect) != FALSE, "read layered window rect");
+  // Top-left corner of the window is inside the transparent shadow margin.
+  const LRESULT cornerHit =
+      SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(wndRect.left + 1, wndRect.top + 1));
+  Check(cornerHit == HTTRANSPARENT, "shadow margin passes mouse hits through");
+  // Center of the window is inside the visible candidate card.
+  const LRESULT centerHit = SendMessageW(
+      hwnd, WM_NCHITTEST, 0,
+      MAKELPARAM((wndRect.left + wndRect.right) / 2, (wndRect.top + wndRect.bottom) / 2));
+  Check(centerHit == HTCLIENT, "card interior receives normal client hit tests");
+
+  // Click the trailing next-page chevron inside the horizontal card.
+  RECT client = {};
+  GetClientRect(hwnd, &client);
+  bool clickedNext = false;
+  const int cy = (client.top + client.bottom) / 2;
+  for (int x = client.right - 2; x > client.right / 2 && !clickedNext; x -= 3) {
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, cy));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(x, cy));
+    if (events.pageRequests > 0) clickedNext = true;
+  }
+  Check(clickedNext && events.lastPageDelta == 1,
+        "clicking next-page chevron requests next candidate page");
+
+  window.Hide();
+  style.candidateHorizontal = false;
+  style.skinShadowEnabled = false;
+  window.SetStyle(style);
+  auto showClipboard = [&](CandidatePageNavigation pages) {
+    window.Show(L"快捷剪贴板", {L"第一项", L"第二项"}, {}, {}, {}, {true, true}, pages, 0, anchor);
+    window.FlushPendingPaint();
+  };
+  auto clickDirection = [&](POINT pt) {
+    events.lastPageDelta = 0;
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(pt.x, pt.y));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    return events.lastPageDelta;
+  };
+  // Locate both buttons in the actual rendered header with both directions
+  // enabled. Reuse the same points for disabled buttons and cache updates.
+  showClipboard({0, 1, 1, 3});
+  GetClientRect(hwnd, &client);
+  const UINT dpi = DpiForScreenRect(&anchor);
+  POINT prev = {-1, -1}, next = {-1, -1};
+  const int stride = std::max(3, MulDiv(5, dpi, 96));
+  for (int y = stride; y < MulDiv(50, dpi, 96) && (prev.x < 0 || next.x < 0); y += stride) {
+    for (int x = client.right - stride; x >= client.right - MulDiv(110, dpi, 96); x -= stride) {
+      const int direction = clickDirection({x, y});
+      if (direction < 0) prev = {x, y};
+      if (direction > 0) next = {x, y};
+      if (prev.x >= 0 && next.x >= 0) break;
+    }
+  }
+  Check(prev.x >= 0 && next.x >= 0, "clipboard header exposes both batch arrows");
+  showClipboard({0, 2, 0, 3});
+  Check(clickDirection(prev) == 0 && clickDirection(next) == 1, "first page, first batch");
+  showClipboard({1, 2, 0, 3});
+  Check(clickDirection(prev) == -1 && clickDirection(next) == 1,
+        "first batch can return locally or cross its trailing boundary");
+  showClipboard({0, 2, 2, 3});
+  Check(clickDirection(prev) == -1 && clickDirection(next) == 1,
+        "last batch can cross back or visit its remaining local rows");
+  showClipboard({1, 2, 2, 3});
+  Check(clickDirection(prev) == -1 && clickDirection(next) == 0, "last page, last batch");
+  window.Destroy();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -558,6 +679,8 @@ int main(int argc, char** argv) {
   TestConcurrentClipboardRendering();
   std::cout << "test: clipboard hover after show\n";
   TestClipboardHoverOnShow();
+  std::cout << "test: shadow hit-test and clickable pagination\n";
+  TestShadowHitTestAndPageNav();
   std::cout << "test: bundled skin contrast\n";
   try {
     TestSkinContrast();

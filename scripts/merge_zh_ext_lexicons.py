@@ -63,7 +63,7 @@ CATEGORIES = OrderedDict(
         ),
         "people_names.txt": Category(
             "姓氏与人物姓名",
-            ("chinese_surnames.txt", "name1.txt"),
+            ("people_names.txt",),
         ),
         "animals.txt": Category(
             "500 个世界常见动物",
@@ -133,7 +133,9 @@ def merge_category(category: Category) -> list[tuple[str, str, int]]:
 
 
 def write_category(path: Path, category: Category, rows: list[tuple[str, str, int]]) -> None:
-    if path.name.startswith("category_") and category.sources == (path.name,):
+    if category.sources == (path.name,) and (
+        path.name.startswith("category_") or path.name == "people_names.txt"
+    ):
         original = (SOURCE_DIR / path.name).read_bytes()
         source = original.decode("utf-8-sig")
         original_rows = [

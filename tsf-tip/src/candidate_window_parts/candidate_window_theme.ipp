@@ -85,12 +85,30 @@ COLORREF EnsureReadableTextColor(COLORREF preferred, const COLORREF* backgrounds
   const COLORREF black = RGB(0, 0, 0);
   const double whiteMin = MinContrastAgainst(white, backgrounds, count);
   const double blackMin = MinContrastAgainst(black, backgrounds, count);
+  const COLORREF target = whiteMin >= blackMin ? white : black;
+  const double targetMin = std::max(whiteMin, blackMin);
+  if (targetMin < minContrast) return target;
 
-  if (whiteMin >= minContrast || blackMin >= minContrast) {
-    return whiteMin >= blackMin ? white : black;
+  // Gently nudge along the original hue toward black/white until contrast meets minContrast,
+  // preserving soft theme palettes and visual hierarchy instead of snapping to harsh pure black/white.
+  float lo = 0.0f;
+  float hi = 1.0f;
+  COLORREF best = target;
+  for (int iter = 0; iter < 12; ++iter) {
+    const float mid = (lo + hi) * 0.5f;
+    const COLORREF candidate = AlphaBlendColor(target, preferred, mid);
+    if (MinContrastAgainst(candidate, backgrounds, count) >= minContrast) {
+      best = candidate;
+      hi = mid;
+    } else {
+      lo = mid;
+    }
   }
-  // 两者都达不到时，选择最不差的。
-  return whiteMin >= blackMin ? white : black;
+  return best;
+}
+
+bool IsDarkSurface(COLORREF color) {
+  return RelativeLuminance(color) < 0.25;
 }
 
 // Unselected rows have no card fill. Check the actual window/gradient or the

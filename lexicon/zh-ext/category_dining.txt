@@ -347,7 +347,7 @@ XO酱	xo jiang	4600
 低筋面粉	di jin mian fen	4600
 低钠盐	di na yan	4600
 佛手瓜	fo shou gua	4600
-佛跳墙	fu tiao qiang	4600
+佛跳墙	fo tiao qiang	4600
 便当	bian dang	4600
 保宁醋	bao ning cu	4600
 保温杯	bao wen bei	4600
@@ -2679,7 +2679,7 @@ XO酱	xo jiang	4600
 祁门红茶	qi men hong cha	4600
 福寿螺	fu shou luo	4600
 福州鱼丸	fu zhou yu wan	4600
-福建佛跳墙	fu jian fu tiao qiang	4600
+福建佛跳墙	fu jian fo tiao qiang	4600
 福建炒饭	fu jian chao fan	4600
 福鼎白茶	fu ding bai cha	4600
 秀珍菇	xiu zhen gu	4600

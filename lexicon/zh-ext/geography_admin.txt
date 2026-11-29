@@ -129,7 +129,7 @@
 宣州市	xuan zhou shi	4200
 峨眉山市	e mei shan shi	4200
 平川市	ping chuan shi	4200
-库尔勒市	ku er lei shi	4200
+库尔勒市	ku er le shi	4200
 张家港市	zhang jia gang shi	4200
 张家界市	zhang jia jie shi	4200
 德令哈市	de ling ha shi	4200
@@ -174,7 +174,7 @@
 蒲圻市	pu qi shi	4200
 西峰市	xi feng shi	4200
 西市	xi shi	4200
-通什市	tong shen shi	4200
+通什市	tong shi shi	4200
 都江堰市	du jiang yan shi	4200
 防城港市	fang cheng gang shi	4200
 阿克苏市	a ke su shi	4200
@@ -484,7 +484,7 @@
 乌尔城	wu er cheng	2600
 乌尔禾	wu er he	2600
 乌干达	wu gan da	2600
-乌得勒支	wu de lei zhi	2600
+乌得勒支	wu de le zhi	2600
 乌拉圭	wu la gui	2600
 乌拉尔山脉	wu la er shan mai	2600
 乌普萨拉	wu pu sa la	2600
@@ -549,7 +549,7 @@
 伯尔蒂	bo er di	2600
 伯明翰	bo ming han	2600
 伯罗奔尼撒	bo luo ben ni sa	2600
-佛得角	fu de jiao	2600
+佛得角	fo de jiao	2600
 佳木斯	jia mu si	2600
 俄斯特拉发	e si te la fa	2600
 保加利亚	bao jia li ya	2600
@@ -612,7 +612,7 @@
 利马索尔	li ma suo er	2600
 利默里克	li mo li ke	2600
 前门大街	qian men da jie	2600
-加勒比地区	jia lei bi di qu	2600
+加勒比地区	jia le bi di qu	2600
 加尔各答	jia er ge da	2600
 加德满都	jia de man dou	2600
 加拉加斯	jia la jia si	2600
@@ -822,7 +822,7 @@
 埃因霍温	ai yin huo wen	2600
 埃塞俄比亚	ai sai e bi ya	2600
 埃尔多雷特	ai er duo lei te	2600
-埃尔比勒	ai er bi lei	2600
+埃尔比勒	ai er bi le	2600
 埃尔湖	ai er hu	2600
 埃德蒙顿	ai de meng dun	2600
 埃斯卡尔德斯	ai si ka er de si	2600
@@ -857,7 +857,7 @@
 塔比特韦亚	ta bi te wei ya	2600
 塔科拉迪	ta ke la di	2600
 塔纳拉凯	ta na la kai	2600
-塔那那利佛	ta na na li fu	2600
+塔那那利佛	ta na na li fo	2600
 塔里木河	ta li mu he	2600
 塔里木盆地	ta li mu pen di	2600
 塔马利	ta ma li	2600
@@ -1021,7 +1021,7 @@
 巴伦西亚	ba lun xi ya	2600
 巴兰基亚	ba lan ji ya	2600
 巴勒斯坦	ba le si tan	2600
-巴勒莫	ba lei mo	2600
+巴勒莫	ba le mo	2600
 巴哈马	ba ha ma	2600
 巴基斯坦	ba ji si tan	2600
 巴基西梅托	ba ji xi mei tuo	2600
@@ -1061,7 +1061,7 @@
 巴鲁阿利	ba lu a li	2600
 布兰太尔	bu lan tai er	2600
 布利达	bu li da	2600
-布加勒斯特	bu jia lei si te	2600
+布加勒斯特	bu jia le si te	2600
 布哈拉	bu ha la	2600
 布哈河	bu ha he	2600
 布坎南	bu kan nan	2600
@@ -1095,7 +1095,7 @@
 希门尼斯	xi men ni si	2600
 帕利基尔	pa li ji er	2600
 帕利梅	pa li mei	2600
-帕勒姆	pa lei mu	2600
+帕勒姆	pa le mu	2600
 帕拉库	pa la ku	2600
 帕拉马里博	pa la ma li bo	2600
 帕涅韦日斯	pa nie wei ri si	2600
@@ -1122,7 +1122,7 @@
 底格里斯河	di ge li si he	2600
 底特律河	di te lv he	2600
 康塞普西翁	kang sai pu xi weng	2600
-康巴什	kang ba shen	2600
+康巴什	kang ba shi	2600
 康斯坦察	kang si tan cha	2600
 康涅狄格州	kang nie di ge zhou	2600
 延安东路	yan an dong lu	2600
@@ -1139,7 +1139,7 @@
 张家界	zhang jia jie	2600
 得克萨斯州	de ke sa si zhou	2600
 德令哈	de ling ha	2600
-德布勒森	de bu lei sen	2600
+德布勒森	de bu le sen	2600
 德拉克马	de la ke ma	2600
 德拉瓦河	de la wa he	2600
 德桑蒂斯	de sang di si	2600
@@ -1169,7 +1169,7 @@
 扎尔卡	zha er ka	2600
 扎维耶	zha wei ye	2600
 扎赉特	zha lai te	2600
-扎赫勒	zha he lei	2600
+扎赫勒	zha he le	2600
 扎达尔	zha da er	2600
 扎鲁特	za lu te	2600
 托克托	tuo ke tuo	2600
@@ -1213,7 +1213,7 @@
 敦煌石窟	dun huang shi ku	2600
 斯佩茨敦	si pei ci dun	2600
 斯利马	si li ma	2600
-斯卡伯勒	si ka bo lei	2600
+斯卡伯勒	si ka bo le	2600
 斯坦利港	si tan li gang	2600
 斯堪的纳维亚	si kan de na wei ya	2600
 斯塔万格	si ta wan ge	2600
@@ -1263,7 +1263,7 @@
 曹妃甸	cao fei dian	2600
 曼哈顿岛	man ha dun dao	2600
 曼彻斯特	man che si te	2600
-曼德勒	man de lei	2600
+曼德勒	man de le	2600
 曼德维尔	man de wei er	2600
 曼陀罗花	man tuo luo hua	2600
 曼齐尼	man qi ni	2600
@@ -1294,7 +1294,7 @@
 格林纳达	ge lin na da	2600
 格林维尔	ge lin wei er	2600
 格罗德诺	ge luo de nuo	2600
-格罗斯伊斯勒	ge luo si yi si lei	2600
+格罗斯伊斯勒	ge luo si yi si le	2600
 格陵兰岛	ge ling lan dao	2600
 格鲁吉亚	ge lu ji ya	2600
 桑塔纳	sang ta na	2600
@@ -1321,7 +1321,7 @@
 武汉长江大桥	wu han chang jiang da qiao	2600
 武都东	wu du dong	2600
 武陵源	wu ling yuan	2600
-比什凯克	bi shen kai ke	2600
+比什凯克	bi shi kai ke	2600
 比利时	bi li shi	2600
 比利牛斯	bi li niu si	2600
 比勒陀利亚	bi le tuo li ya	2600
@@ -1352,7 +1352,7 @@
 沃特杰	wo te jie	2600
 沃特福德	wo te fu de	2600
 沈北新	shen bei xin	2600
-沙勒罗瓦	sha lei luo wa	2600
+沙勒罗瓦	sha le luo wa	2600
 沙土地	sha tu di	2600
 沙坡头	sha po tou	2600
 沙坪坝	sha ping ba	2600
@@ -1364,7 +1364,7 @@
 河北平原	he bei ping yuan	2600
 河西走廊	he xi zou lang	2600
 法兰克福	fa lan ke fu	2600
-法勒亚	fa lei ya	2600
+法勒亚	fa le ya	2600
 法拉芬尼	fa la fen ni	2600
 法莱乌拉	fa lai wu la	2600
 法马古斯塔	fa ma gu si ta	2600
@@ -1527,7 +1527,7 @@
 第比利斯	di bi li si	2600
 第聂伯河	di nie bo he	2600
 第聂伯罗	di nie bo luo	2600
-米什科尔茨	mi shen ke er ci	2600
+米什科尔茨	mi shi ke er ci	2600
 米内利	mi nei li	2600
 米尔本	mi er ben	2600
 米罗西	mi luo xi	2600
@@ -1552,7 +1552,7 @@
 纳杰夫	na jie fu	2600
 纳米比亚	na mi bi ya	2600
 绍兴城	shao xing cheng	2600
-绍罗什	shao luo shen	2600
+绍罗什	shao luo shi	2600
 绥芬河	sui fen he	2600
 维也纳	wei ye na	2600
 维多利亚	wei duo li ya	2600
@@ -1606,7 +1606,7 @@
 苏黎世	su li shi	2600
 若尔盖	ruo er gai	2600
 英吉沙	ying ji sha	2600
-英格利什港	ying ge li shen gang	2600
+英格利什港	ying ge li shi gang	2600
 英纳格	ying na ge	2600
 茄子河	qie zi he	2600
 茅塞顿开	mao se dun kai	2600
@@ -1629,7 +1629,7 @@
 菲奥伦蒂诺	fei ao lun di nuo	2600
 菲律宾	fei lv bin	2600
 萌渚岭	meng zhu ling	2600
-萨勒特	sa lei te	2600
+萨勒特	sa le te	2600
 萨尔图	sa er tu	2600
 萨尔托	sa er tuo	2600
 萨尔瓦多	sa er wa duo	2600
@@ -1638,7 +1638,7 @@
 萨拉热窝	sa la re wo	2600
 萨摩亚	sa mo ya	2600
 萨摩斯岛	sa mo si dao	2600
-萨格勒布	sa ge lei bu	2600
+萨格勒布	sa ge le bu	2600
 萨武萨武	sa wu sa wu	2600
 萨瓦韦	sa wa wei	2600
 萨福图拉法伊	sa fu tu la fa yi	2600
@@ -1647,7 +1647,7 @@
 葫芦岛	hu lu dao	2600
 蒂华纳	di hua na	2600
 蒂拉斯波尔	di la si bo er	2600
-蒂米什瓦拉	di mi shen wa la	2600
+蒂米什瓦拉	di mi shi wa la	2600
 蒙古国	meng gu guo	2600
 蒙巴萨	meng ba sa	2600
 蒙得维的亚	meng de wei de ya	2600
@@ -1719,7 +1719,7 @@
 达累斯萨拉姆	da lei si sa la mu	2600
 达绍古兹	da shao gu zi	2600
 连云港	lian yun gang	2600
-迪基勒	di ji lei	2600
+迪基勒	di ji le	2600
 迪弗当日	di fu dang ri	2600
 迪德朗日	di de lang ri	2600
 迪斯尼乐园	di si ni le yuan	2600
@@ -1770,8 +1770,8 @@
 门德费拉	men de fei la	2600
 防城港	fang cheng gang	2600
 阳关大道	yang guan da dao	2600
-阿什哈巴德	a shen ha ba de	2600
-阿什杜德	a shen du de	2600
+阿什哈巴德	a shi ha ba de	2600
+阿什杜德	a shi du de	2600
 阿克托别	a ke tuo bie	2600
 阿克拉	a ke la	2600
 阿克苏	a ke su	2600
@@ -1781,7 +1781,7 @@
 阿加尼亚	a jia ni ya	2600
 阿加德兹	a jia de zi	2600
 阿勒泰	a le tai	2600
-阿勒颇	a lei po	2600
+阿勒颇	a le po	2600
 阿合奇	a he qi	2600
 阿图什	a tu shi	2600
 阿塔尔	a ta er	2600
@@ -1861,8 +1861,8 @@
 额尔齐斯河	e er qi si he	2600
 额济纳	e ji na	2600
 香港游	xiang gang you	2600
-马什哈德	ma shen ha de	2600
-马什港	ma shen gang	2600
+马什哈德	ma shi ha de	2600
+马什港	ma shi gang	2600
 马克尼	ma ke ni	2600
 马克思列宁主义	ma ke si lie ning zhu yi	2600
 马六甲海峡	ma liu jia hai xia	2600
@@ -1881,7 +1881,7 @@
 马扎里沙里夫	ma zha li sha li fu	2600
 马托拉	ma tuo la	2600
 马拉博	ma la bo	2600
-马拉卡勒	ma la ka lei	2600
+马拉卡勒	ma la ka le	2600
 马拉喀什	ma la ka shi	2600
 马拉开波	ma la kai bo	2600
 马拉维	ma la wei	2600
@@ -1973,7 +1973,6 @@
 墨西卡利	mo xi ka li	2585
 多云间阴	duo yun jian yin	2585
 大佛湾	da fo wan	2585
-大佛湾	da fu wan	2585
 奥罗亚	ao luo ya	2585
 宁宫西	ning gong xi	2585
 宁平城	ning ping cheng	2585
@@ -2310,12 +2309,12 @@
 印度共和国	yin du gong he guo	2388
 唐古拉山脉	tang gu la shan mai	2388
 圣彼得大教堂	sheng bi de da jiao tang	2388
-圣赫勒拿岛	sheng he lei na dao	2388
+圣赫勒拿岛	sheng he le na dao	2388
 巴尔干地区	ba er gan di qu	2388
 巴西木	ba xi mu	2388
 巽他群岛	xun ta qun dao	2388
 德克萨斯州	de ke sa si zhou	2388
-扎什伦布寺	zha shen lun bu si	2388
+扎什伦布寺	zha shi lun bu si	2388
 桃花铺	tao hua pu	2388
 江河日下	jiang he ri xia	2388
 珠联璧合	zhu lian bi he	2388
@@ -2326,7 +2325,7 @@
 东奔西跑	dong ben xi pao	2371
 乌兰察布盟	wu lan cha bu meng	2371
 五洲四海	wu zhou si hai	2371
-伏尔加格勒	fu er jia ge lei	2371
+伏尔加格勒	fu er jia ge le	2371
 北卡罗来纳	bei ka luo lai na	2371
 堪察加半岛	kan cha jia ban dao	2371
 念青唐古拉山脉	nian qing tang gu la shan mai	2371
@@ -2349,7 +2348,7 @@
 丹尼尔斯	dan ni er si	2353
 乌伦古湖	wu lun gu hu	2353
 云冈石窟	yun gang shi ku	2353
-佛罗里达海峡	fu luo li da hai xia	2353
+佛罗里达海峡	fo luo li da hai xia	2353
 克拉玛依市	ke la ma yi shi	2353
 克里米亚半岛	ke li mi ya ban dao	2353
 厦门路	xia men lu	2353
@@ -2368,7 +2367,7 @@
 马提尼克岛	ma ti ni ke dao	2353
 高加索地区	gao jia suo di qu	2353
 与那国岛	yu na guo dao	2335
-东加勒比元	dong jia lei bi yuan	2335
+东加勒比元	dong jia le bi yuan	2335
 中国台湾地区	zhong guo tai wan di qu	2335
 云山屯	yun shan tun	2335
 亚历山大港	ya li shan da gang	2335
@@ -2492,7 +2491,7 @@
 淠史杭	pi shi hang	2248
 滇东南	dian dong nan	2248
 西孟加拉邦	xi meng jia la bang	2248
-锡林郭勒	xi lin guo lei	2248
+锡林郭勒	xi lin guo le	2248
 青石桥	qing shi qiao	2248
 马丘比丘	ma qiu bi qiu	2248
 骑田岭	qi tian ling	2248
@@ -2873,7 +2872,7 @@
 剑川	jian chuan	2200
 剑河	jian he	2200
 剑阁	jian ge	2200
-加勒	jia lei	2200
+加勒	jia le	2200
 加布	jia bu	2200
 加查	jia cha	2200
 加沙	jia sha	2200
@@ -3222,7 +3221,7 @@
 奉贤	feng xian	2200
 奎屯	kui tun	2200
 奎文	kui wen	2200
-奥什	ao shen	2200
+奥什	ao shi	2200
 奥兰	ao lan	2200
 奥基	ao ji	2200
 如东	ru dong	2200
@@ -3382,7 +3381,7 @@
 尚志	shang zhi	2200
 尤溪	you xi	2200
 尧都	yao du	2200
-尼什	ni shen	2200
+尼什	ni shi	2200
 尼斯	ni si	2200
 尼木	ni mu	2200
 尼玛	ni ma	2200
@@ -5178,7 +5177,7 @@
 英格索兰	ying ge suo lan	2196
 荷兰王国	he lan wang guo	2196
 荷尔德林	he er de lin	2196
-贝拿勒斯	bei na lei si	2196
+贝拿勒斯	bei na le si	2196
 长三甲	zhang san jia	2196
 阿拉伯联盟	a la bo lian meng	2196
 阿特巴拉河	a te ba la he	2196
@@ -5193,7 +5192,7 @@
 南湖大山	nan hu da shan	2167
 南迦巴瓦峰	nan jia ba wa feng	2167
 卢瓦尔河	lu wa er he	2167
-厄加勒斯角	e jia lei si jiao	2167
+厄加勒斯角	e jia le si jiao	2167
 埃及西奈半岛	ai ji xi nai ban dao	2167
 大山顶	da shan ding	2167
 太基城	tai ji cheng	2167
@@ -5229,7 +5228,7 @@
 内布拉斯加	nei bu la si jia	2135
 凤凰树	feng huang shu	2135
 利利索索	li li suo suo	2135
-加里宁格勒州	jia li ning ge lei zhou	2135
+加里宁格勒州	jia li ning ge le zhou	2135
 北京海关	bei jing hai guan	2135
 北海港	bei hai gang	2135
 北西西	bei xi xi	2135
@@ -5294,7 +5293,7 @@
 代县	dai xian	2100
 伦左旗	lun zuo qi	2100
 佳县	jia xian	2100
-克什克腾旗	ke shen ke teng qi	2100
+克什克腾旗	ke shi ke teng qi	2100
 兴县	xing xian	2100
 内乡	nei xiang	2100
 冠县	guan xian	2100
@@ -5486,7 +5485,7 @@
 保亭黎族苗族	bao ting li zu miao zu	1500
 元江哈尼族彝族傣族	yuan jiang ha ni zu yi zu dai zu	1500
 克什克腾	ke shi ke teng	1500
-克孜勒苏柯尔克孜自治州	ke zi lei su ke er ke zi zi zhi zhou	1500
+克孜勒苏柯尔克孜自治州	ke zi le su ke er ke zi zi zhi zhou	1500
 兰坪白族普米族	lan ping bai zu pu mi zu	1500
 关岭布依族苗族	guan ling bu yi zu miao zu	1500
 凉山彝族自治州	liang shan yi zu zi zhi zhou	1500
@@ -5509,7 +5508,7 @@
 土默特左	tu mo te zuo	1500
 城步苗族	cheng bu miao zu	1500
 堆龙德庆	dui long de qing	1500
-塔什库尔干塔吉克	ta shen ku er gan ta ji ke	1500
+塔什库尔干塔吉克	ta shi ku er gan ta ji ke	1500
 墨江哈尼族	mo jiang ha ni zu	1500
 墨竹工卡	mo zhu gong ka	1500
 大兴安岭地区	da xing an ling di qu	1500
@@ -5635,7 +5634,7 @@
 金平苗族瑶族傣族	jin ping miao zu yao zu dai zu	1500
 金秀瑶族	jin xiu yao zu	1500
 锡林浩特	xi lin hao te	1500
-锡林郭勒盟	xi lin guo lei meng	1500
+锡林郭勒盟	xi lin guo le meng	1500
 镇宁布依族苗族	zhen ning bu yi zu miao zu	1500
 镇沅彝族哈尼族拉祜族	zhen yuan yi zu ha ni zu la hu zu	1500
 长白朝鲜族	chang bai chao xian zu	1500

@@ -1151,18 +1151,29 @@ impl PinyinEngine {
         // alternate splits cover full-pinyin, jianpin and mixed routing; the
         // expanded parser is requested below only when that first page is
         // sparse (or when exact parsing failed).
+        let compact_is_exact_single_syllable =
+            is_exact_complete_single_syllable_input(raw, &compact_key, self.syllables.as_ref());
         let preparsed_variants =
             preparsed_variants.or_else(|| self.parse_exact_variants_cached(raw).ok());
         let exact_full_pinyin_syllables = preparsed_variants.as_ref().and_then(|variants| {
-            variants
-                .iter()
-                .find(|variant| {
-                    variant.source == ParseVariantSource::Exact
-                        && variant.tail.is_none()
-                        && !variant.syllables.is_empty()
-                        && variant.syllables.join("") == compact_key
+            (!compact_is_exact_single_syllable)
+                .then(|| {
+                    self.preferred_exact_complete_multi_variant(variants)
+                        .filter(|variant| variant.syllables.join("") == compact_key)
+                        .map(|variant| variant.syllables)
                 })
-                .map(|variant| variant.syllables.clone())
+                .flatten()
+                .or_else(|| {
+                    variants
+                        .iter()
+                        .find(|variant| {
+                            variant.source == ParseVariantSource::Exact
+                                && variant.tail.is_none()
+                                && !variant.syllables.is_empty()
+                                && variant.syllables.join("") == compact_key
+                        })
+                        .map(|variant| variant.syllables.clone())
+                })
         });
         let exact_complete_full_pinyin = exact_full_pinyin_syllables.is_some();
         let prefix_pinyin_route = preparsed_variants.as_ref().and_then(|variants| {
@@ -1185,8 +1196,6 @@ impl PinyinEngine {
                         .map(|tail| (variant.syllables.clone(), tail.clone()))
                 })
         });
-        let compact_is_exact_single_syllable =
-            is_exact_complete_single_syllable_input(raw, &compact_key, self.syllables.as_ref());
         let exact_user_hotword_syllables = exact_full_pinyin_syllables
             .as_ref()
             .map(Vec::len)
@@ -2423,13 +2432,33 @@ impl PinyinEngine {
 
         let mut error = None;
         let mut typo_variant_merged = MergedCandidateMap::default();
+        // A backtracked spelling can still be a typo. Keep corrections available
+        // unless the selected complete split has a matching dictionary phrase.
+        let confident_exact_parse = |variants: &[ParseVariant]| {
+            variants.iter().any(|variant| {
+                variant.source == ParseVariantSource::Exact
+                    && (!variant.backtracked
+                        || exact_full_pinyin_syllables
+                            .as_ref()
+                            .is_some_and(|syllables| {
+                                self.phrase_lexicon
+                                    .as_deref()
+                                    .and_then(|lex| lex.lookup_pinyin(&compact_key))
+                                    .is_some_and(|entries| {
+                                        entries.iter().any(|entry| {
+                                            phrase_char_count(&entry.phrase) == syllables.len()
+                                                && !self
+                                                    .user_lexicon
+                                                    .phrase_is_blocked(&entry.phrase)
+                                        })
+                                    })
+                            }))
+            })
+        };
         let parse_result = if let Some(preparsed) = preparsed_variants {
             let page_size =
                 candidate_prefs::get_effective_candidate_page_size().clamp(3, TSF_PAGE_SIZE);
-            let has_exact_variant = preparsed
-                .iter()
-                .any(|variant| variant.source == ParseVariantSource::Exact);
-            if has_exact_variant && merged.len() >= page_size {
+            if confident_exact_parse(&preparsed) && merged.len() >= page_size {
                 Ok(preparsed)
             } else if compact_key.chars().count() > LONG_INPUT_COMPACT_CHAR_LIMIT {
                 Err("long lookup skipped expanded parse".to_string())
@@ -2450,13 +2479,7 @@ impl PinyinEngine {
         let correction_enabled = correction_prefs.enabled;
         let has_exact_parse = parse_result
             .as_ref()
-            .ok()
-            .map(|variants| {
-                variants
-                    .iter()
-                    .any(|variant| variant.source == ParseVariantSource::Exact)
-            })
-            .unwrap_or(false);
+            .is_ok_and(|variants| confident_exact_parse(variants));
         if parse_failed || (!has_exact_parse && compact_key.len() >= 4) {
             preserved_direct_phrases.extend(merge_ascii_completion_candidates(
                 raw,
@@ -2542,10 +2565,13 @@ impl PinyinEngine {
                 for (variant_rank, variant) in
                     variants.into_iter().take(MAX_PARSE_VARIANTS).enumerate()
                 {
-                    let exact_complete_variant = variant.source == ParseVariantSource::Exact
-                        && variant.tail.is_none()
+                    let exact_complete_variant = matches!(
+                        variant.source,
+                        ParseVariantSource::Exact | ParseVariantSource::AlternateSplit
+                    ) && variant.tail.is_none()
                         && !variant.syllables.is_empty()
-                        && variant.syllables.join("") == compact_key;
+                        && exact_full_pinyin_syllables.as_deref()
+                            == Some(variant.syllables.as_slice());
                     if exact_complete_variant && exact_primary_decoded {
                         continue;
                     }

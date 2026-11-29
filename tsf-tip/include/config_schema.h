@@ -97,7 +97,7 @@ inline constexpr Entry entries[] = {
 {L"input",L"page_comma_period",L"1"},
 {L"engine",L"retry_on_failure",L"1"},
 {L"engine",L"long_lookup_soft_budget_ms",L"4"},
-{L"general",L"config_version",L"14"},
+{L"general",L"config_version",L"15"},
 {L"input",L"default_ascii",L"0"},
 {L"general",L"global_ascii",L"0"},
 {L"input",L"default_full_shape",L"0"},

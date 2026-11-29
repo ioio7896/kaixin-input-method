@@ -28,7 +28,7 @@
 - 上游 npm 包：<https://github.com/stevemao/chinese-surnames>
 - 版本：`1.0.0`（npm 归档：`chinese-surnames-1.0.0.tgz`）
 - 许可证：MIT，原文见 `data_sources/chinese_surnames/LICENSE`
-- 本项目处理：从上游 `index.json` 生成 `data_sources/lexicon_fragments/zh-ext/chinese_surnames.txt`，补充无声调普通话拼音及姓氏专用异读；合并后的运行时词库为 `lexicon/zh-ext/people_names.txt`，同一姓氏的多个读音分别保留。
+- 本项目处理：从上游 `index.json` 生成 `data_sources/lexicon_fragments/zh-ext/chinese_surnames.txt`，补充无声调普通话拼音及姓氏专用异读。该片段用于保留历史来源记录。
 
 ## wordfreq
 
@@ -46,6 +46,7 @@
 - `kaixin/recall_phrases.tsv`：从高优先级基础候选移出的低优先级词语和单字读音。
 - `kaixin/pronunciation_aliases.tsv`：运行时可接受读音与多音字表；同一个词语或单字可以用不同拼音和独立权重出现多次，不会传播到其他词条。
 - `kaixin/common_phrases.tsv`：基础日常候选覆盖表；用于补足分类词表不覆盖的常用词和候选质量回归用例。
+- `lexicon_fragments/zh-ext/people_names.txt` 保存现行人物姓名与复姓的读音和排序分数。分类重建从此表生成 `lexicon/zh-ext/people_names.txt`。
 - `lexicon_fragments/zh-ext/animal_common_5000.txt`：项目作者使用生成式 AI 辅助生成、整理并人工筛选的
   动物候选池；运行时 `animals.txt` 只取高频优先的前 500 条，权重统一为 6000。
 - 上述项目自维护表，以及行政区划和杭州本地词库，由项目作者使用生成式 AI 辅助添加、

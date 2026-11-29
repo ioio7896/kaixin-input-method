@@ -14,6 +14,7 @@
 #include "ime_model.h"
 #include "candidate_accessibility.h"
 #include "candidate_input_pane.h"
+#include "clipboard_quick_policy.h"
 
 struct CandidateColors;
 
@@ -56,25 +57,20 @@ struct MeasuredTextCache {
   }
 };
 
-/// 单个候选项的位图缓存。用于把 normal/selected/hover/pressed 的渲染结果暂存，
-/// 状态切换时直接 BitBlt，减少重复绘制。
-struct CandidateItemPaintCache {
-  HDC memDc = nullptr;
-  HBITMAP bitmap = nullptr;
-  HBITMAP oldBitmap = nullptr;
-  int w = 0;
-  int h = 0;
-  size_t itemIndex = SIZE_MAX;
-  ULONGLONG generation = 0;
-  ULONGLONG contentRevision = 0;
-  RECT sourceRect = {};
-  bool selected = false;
-  bool hot = false;
-  bool pressed = false;
-  bool valid = false;
+/// 单层透明候选窗四周为柔和双层投影预留的像素边距。
+struct CandidateShadowInsets {
+  int left = 0;
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+  int spread = 0;
+  int offsetY = 0;
 
-  void Release();
-  bool Ensure(HDC refDc, int width, int height);
+  bool operator==(const CandidateShadowInsets& other) const {
+    return left == other.left && top == other.top && right == other.right &&
+           bottom == other.bottom && spread == other.spread && offsetY == other.offsetY;
+  }
+  bool operator!=(const CandidateShadowInsets& other) const { return !(*this == other); }
 };
 
 UINT DpiForScreenRect(const RECT* rect);
@@ -101,6 +97,7 @@ struct ICandidateWindowEvents {
   virtual void OnCandidatePinRequested(UINT indexInPage, bool pinned) = 0;
   virtual void OnCandidateMenuCommand(UINT indexInPage, int command) = 0;
   virtual void OnCandidateWheel(int wheelDelta) = 0;
+  virtual void OnCandidatePageRequested(int pageDelta) { (void)pageDelta; }
   virtual void OnCandidateEnvironmentChanged() = 0;
 };
 
@@ -120,7 +117,7 @@ class CCandidateWindow {
   void Show(const std::wstring& title, const std::vector<std::wstring>& pageItems,
             const std::vector<std::wstring>& pageComments,
             const std::vector<std::wstring>& pageLabels, const std::vector<bool>& pagePinnedItems,
-            const std::vector<bool>& pageClipboardItems, UINT pageIndex, UINT totalPages,
+            const std::vector<bool>& pageClipboardItems, CandidatePageNavigation pages,
             UINT selectedInPage, const RECT& anchorRect,
             const std::vector<std::wstring>& modeTags = {}, bool interactive = true,
             bool pendingVisual = false);
@@ -133,7 +130,6 @@ class CCandidateWindow {
 
  private:
   HWND m_hwnd = nullptr;
-  HWND m_shadowHwnd = nullptr;
   HWND m_ownerHwnd = nullptr;
   SrfCandidateAccessibility m_accessibility;
   SrfCandidateInputPane m_inputPane;
@@ -149,13 +145,16 @@ class CCandidateWindow {
   std::vector<std::wstring> m_displayItems;
   std::vector<ClipboardCommentParts> m_clipboardCommentParts;
   std::vector<RECT> m_itemRects;
-  std::vector<std::array<CandidateItemPaintCache, 4>> m_itemPaintCaches;
-  std::vector<ULONGLONG> m_itemPaintRevisions;
-  UINT m_pageIndex = 0;
-  UINT m_totalPages = 0;
+  CandidateShadowInsets m_shadowInsets = {};
+  RECT m_cardRect = {};
+  mutable RECT m_pagePrevRect = {};
+  mutable RECT m_pageNextRect = {};
+  CandidatePageNavigation m_pages;
   UINT m_selectedInPage = 0;
   int m_hotIndex = -1;
   int m_pressedIndex = -1;
+  int m_pageNavHot = 0;
+  int m_pageNavPressed = 0;
   bool m_pinMenuVisible = false;
   UINT m_pinMenuIndex = 0;
   bool m_pinMenuItemPinned = false;
@@ -188,13 +187,10 @@ class CCandidateWindow {
   HDC m_paintMemDc = nullptr;
   HBITMAP m_paintBitmap = nullptr;
   HBITMAP m_paintOldBitmap = nullptr;
+  void* m_paintBits = nullptr;
   int m_paintBufferW = 0;
   int m_paintBufferH = 0;
-  HDC m_staticMemDc = nullptr;
-  HBITMAP m_staticBitmap = nullptr;
-  HBITMAP m_staticOldBitmap = nullptr;
-  int m_staticBufferW = 0;
-  int m_staticBufferH = 0;
+  bool m_layeredContentValid = false;
   bool m_trackingMouse = false;
   bool m_ignoreStationaryMouse = false;
   POINT m_cursorAtShow = {};
@@ -207,7 +203,6 @@ class CCandidateWindow {
   HWND m_overlayTargetHwnd = nullptr;
   bool m_layoutDirty = true;
   bool m_fullPaintDirty = true;
-  bool m_staticPaintDirty = true;
   bool m_fontsDirty = true;
   bool m_needsMeasure = true;
   bool m_resourcesPrepared = false;
@@ -216,7 +211,8 @@ class CCandidateWindow {
   bool m_pendingLayoutStyleUpdate = false;
   bool m_lastLayoutHorizontal = false;
   SrfCandidateLayoutVariant m_lastLayoutVariant = SrfCandidateLayoutVariant::Classic;
-  SIZE m_measuredClientSize = {};
+  SIZE m_measuredCardSize = {};
+  SIZE m_measuredWindowSize = {};
   ULONGLONG m_lastShowTick = 0;
   RECT m_targetWindowRect = {};
   bool m_hasTargetWindowRect = false;
@@ -236,8 +232,6 @@ class CCandidateWindow {
   MeasuredTextCache m_pageTextSizeCache;
   std::vector<MeasuredTextCache> m_labelSizeCache;
   UINT m_lastDisplayAbbreviateLength = 0;
-  HRGN m_pendingDirtyRgn = nullptr;
-  bool m_hasPendingDirtyRgn = false;
   unsigned long long m_paintCount = 0;
   unsigned long long m_fullPaintCount = 0;
   bool m_perfLogging = false;
@@ -261,7 +255,6 @@ class CCandidateWindow {
   ULONGLONG m_pressAnimationStart = 0;
   int m_pressAnimationDurationMs = 0;
   bool m_pageAnimationActive = false;
-  int m_pageAnimationDirection = 0;
   ULONGLONG m_pageAnimationStart = 0;
   int m_pageAnimationDurationMs = 0;
 
@@ -276,38 +269,42 @@ class CCandidateWindow {
   std::wstring m_lastFontFile;
 
   bool EnsureWindow();
-  bool EnsureShadowWindow();
-  void UpdateShadowWindow();
   void RefreshSystemAppearance();
+  CandidateShadowInsets ComputeShadowInsets() const;
   int ShadowMargin() const;
-  void ShowShadowWindow();
-  void HideShadowWindow();
+  BYTE CurrentWindowAlpha() const;
   void ApplyMouseTransparency();
-  void ApplyWindowOpacity();
   void RefreshFonts();
   bool PrimeRenderResources();
   void DestroyFonts();
   void RebuildDisplayItems();
   int Scale(int value) const;
-  SIZE MeasureClientSize(int maxWidth, std::vector<RECT>* outRects);
-  RECT CalculateWindowRect(const RECT& anchorRect, SIZE content);
-  void ApplyWindowRegion(int width, int height, bool redraw);
+  SIZE MeasureCardAndLayout(int maxWidth, std::vector<RECT>* outRects,
+                            CandidateShadowInsets* outInsets = nullptr,
+                            RECT* outCardRect = nullptr);
+  RECT CalculateWindowRect(const RECT& anchorRect, SIZE cardSize,
+                           const CandidateShadowInsets& insets);
   void ApplyWindowRect(const RECT& rect);
   void ApplyAnimatedWindowRect(float showProgress);
-  void Paint(HDC hdc, const RECT& paintRect);
-  void PaintFull(HDC memDc, const RECT& client, const RECT* dirtyRect = nullptr);
-  void PaintStaticLayer(HDC dc, const RECT& client, bool clipboardMode);
-  struct RowPaint;
-  void PaintHorizontalRow(const RowPaint& row);
-  void PaintVerticalRow(const RowPaint& row);
+  void PresentLayeredWindow(bool opacityOnly = false);
+  void PaintToDc(HDC hdc);
+  bool RenderToPaintBuffer(int w, int h);
+  bool PaintD2DFrame(HDC dibDc, int w, int h);
+  void PaintGdiFallback(HDC dibDc, int w, int h);
+  void PaintPageControlsD2D(HDC measureDc, const RECT& areaRect, float strokePx,
+                            float badgeRadiusPx, float alpha);
+  void PaintVerticalHeaderD2D(HDC measureDc, const RECT& cardRect, float cardRadiusPx,
+                              float strokePx, float badgeRadiusPx);
+  void PaintSelectionIndicatorD2D(const RECT& rect, std::wstring_view indicator,
+                                  int accentWidthPx, float itemRadiusPx, float strokePx,
+                                  COLORREF accentColor, float alpha);
+  void PaintPinMenuD2D(float strokePx, float itemRadiusPx);
   void ReleasePaintBuffer();
-  void ReleaseStaticPaintBuffer();
-  void ReleaseItemPaintCaches();
-  void InvalidateItemPaintCacheAt(size_t index);
-  void FlushPendingInvalidates();
+  bool EnsurePaintBuffer(int w, int h);
   void ScheduleDeferredPaint(ULONGLONG now);
   void FlushDeferredPaint();
   void UpdatePendingIndicatorTimer(bool pendingVisual);
+  bool ShouldAnimatePendingIndicator(ULONGLONG now) const;
   void ScheduleEnvironmentRefresh();
   void ScheduleOverlayEnvironmentPoll();
   void CancelEnvironmentRefresh();
@@ -315,24 +312,24 @@ class CCandidateWindow {
   bool OverlayEnvironmentChanged();
   void CaptureOverlayEnvironment();
   void CancelPendingHorizontalShrink();
-  void SchedulePendingHorizontalShrink(const RECT& anchorRect, SIZE clientSize,
+  void SchedulePendingHorizontalShrink(const RECT& anchorRect, SIZE cardSize,
                                        const std::vector<RECT>& itemRects);
   void FlushPendingHorizontalShrink();
-  bool EnsurePaintBuffer(HDC hdc, int w, int h);
-  bool EnsureStaticPaintBuffer(HDC hdc, int w, int h);
   SIZE MeasureSingleLineCached(HDC hdc, HFONT font, const std::wstring& text);
   SIZE MeasureLabelCached(HDC hdc, const std::wstring& text, size_t index);
   void ClearMeasuredTextCaches();
   int HitTest(POINT pt) const;
+  int HitTestPageNav(POINT pt) const;
+  bool PageNavEnabled(int direction) const;
   int HitTestPinMenuRaw(POINT pt) const;
   int HitTestPinMenu(POINT pt) const;
   bool PinMenuCommandEnabled(int command) const;
   void ShowPinMenu(UINT indexInPage);
   void HidePinMenu();
-  void LayoutPinMenuRect(int clientWidth, int contentBottom) const;
-  void InvalidateCandidateIndex(int index);
+  void LayoutPinMenuRect(const RECT& cardRect, int contentBottom) const;
   void UpdateHotIndex(int hotIndex);
   void UpdatePressedIndex(int pressedIndex);
+  void UpdatePageNavHot(int direction);
   void UpdatePinMenuHotCommand(int command);
   void BeginTrackMouseLeave();
   bool MotionEnabled() const;
@@ -341,7 +338,7 @@ class CCandidateWindow {
   void StartSelectionAnimation(int previousIndex, int nextIndex);
   void StartHoverAnimation(int previousIndex, int nextIndex);
   void StartPressAnimation(int previousIndex, int nextIndex);
-  void StartPageAnimation(int previousPage, int nextPage);
+  void StartPageAnimation();
   void CancelAnimations(bool restoreWindowState);
   void ScheduleAnimationFrame();
   void AdvanceAnimations();

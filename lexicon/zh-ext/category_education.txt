@@ -2255,7 +2255,7 @@
 青骄课堂	qing jiao ke tang	2462
 高途课堂	gao tu ke tang	2462
 不喝奶粉	bu he nai fen	2424
-平凹散文	ping ao san wen	2385
+平凹散文	ping wa san wen	2385
 琦君散文	qi jun san wen	2385
 财贸学校	cai mao xue xiao	2347
 标点符号	biao dian fu hao	2346

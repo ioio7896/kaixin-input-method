@@ -683,6 +683,2610 @@
       "phrase": "给排水",
       "rejected": "gei pai shui",
       "reading": "ji pai shui"
+    },
+    {
+      "phrase": "曾国藩",
+      "rejected": "ceng guo fan",
+      "reading": "zeng guo fan",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾荫权",
+      "rejected": "ceng yin quan",
+      "reading": "zeng yin quan",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾庆红",
+      "rejected": "ceng qing hong",
+      "reading": "zeng qing hong",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾俊华",
+      "rejected": "ceng jun hua",
+      "reading": "zeng jun hua",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾志伟",
+      "rejected": "ceng zhi wei",
+      "reading": "zeng zhi wei",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾金燕",
+      "rejected": "ceng jin yan",
+      "reading": "zeng jin yan",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾培炎",
+      "rejected": "ceng pei yan",
+      "reading": "zeng pei yan",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾侯乙",
+      "rejected": "ceng hou yi",
+      "reading": "zeng hou yi",
+      "reason": "曾侯乙之曾读 zeng"
+    },
+    {
+      "phrase": "曾国荃",
+      "rejected": "ceng guo quan",
+      "reading": "zeng guo quan",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾沛慈",
+      "rejected": "ceng pei ci",
+      "reading": "zeng pei ci",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾宪梓",
+      "rejected": "ceng xian zi",
+      "reading": "zeng xian zi",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾纪泽",
+      "rejected": "ceng ji ze",
+      "reading": "zeng ji ze",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾思玉",
+      "rejected": "ceng si yu",
+      "reading": "zeng si yu",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾公亮",
+      "rejected": "ceng gong liang",
+      "reading": "zeng gong liang",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾希圣",
+      "rejected": "ceng xi sheng",
+      "reading": "zeng xi sheng",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾之乔",
+      "rejected": "ceng zhi qiao",
+      "reading": "zeng zhi qiao",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾铭宗",
+      "rejected": "ceng ming zong",
+      "reading": "zeng ming zong",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾宝仪",
+      "rejected": "ceng bao yi",
+      "reading": "zeng bao yi",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾健超",
+      "rejected": "ceng jian chao",
+      "reading": "zeng jian chao",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾仕强",
+      "rejected": "ceng shi qiang",
+      "reading": "zeng shi qiang",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾氏",
+      "rejected": "ceng shi",
+      "reading": "zeng shi",
+      "reason": "姓氏曾读 zeng"
+    },
+    {
+      "phrase": "曾文溪",
+      "rejected": "ceng wen xi",
+      "reading": "zeng wen xi",
+      "reason": "人名与地名曾读 zeng"
+    },
+    {
+      "phrase": "曾都区",
+      "rejected": "ceng dou qu",
+      "reading": "zeng du qu",
+      "reason": "随州曾都区读 zeng du qu"
+    },
+    {
+      "phrase": "朴槿惠",
+      "rejected": "pu jin hui",
+      "reading": "piao jin hui",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴正熙",
+      "rejected": "pu zheng xi",
+      "reading": "piao zheng xi",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴信惠",
+      "rejected": "pu xin hui",
+      "reading": "piao xin hui",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴灿烈",
+      "rejected": "pu can lie",
+      "reading": "piao can lie",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴永训",
+      "rejected": "pu yong xun",
+      "reading": "piao yong xun",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴智星",
+      "rejected": "pu zhi xing",
+      "reading": "piao zhi xing",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴敏英",
+      "rejected": "pu min ying",
+      "reading": "piao min ying",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴成哲",
+      "rejected": "pu cheng zhe",
+      "reading": "piao cheng zhe",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴廷桓",
+      "rejected": "pu ting huan",
+      "reading": "piao ting huan",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴海镇",
+      "rejected": "pu hai zhen",
+      "reading": "piao hai zhen",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴泰桓",
+      "rejected": "pu tai huan",
+      "reading": "piao tai huan",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "朴赞郁",
+      "rejected": "pu zan yu",
+      "reading": "piao zan yu",
+      "reason": "姓氏朴读 piao"
+    },
+    {
+      "phrase": "单田芳",
+      "rejected": "dan tian fang",
+      "reading": "shan tian fang",
+      "reason": "姓氏单读 shan"
+    },
+    {
+      "phrase": "单霁翔",
+      "rejected": "dan ji xiang",
+      "reading": "shan ji xiang",
+      "reason": "姓氏单读 shan"
+    },
+    {
+      "phrase": "单雄信",
+      "rejected": "dan xiong xin",
+      "reading": "shan xiong xin",
+      "reason": "姓氏单读 shan"
+    },
+    {
+      "phrase": "单立文",
+      "rejected": "dan li wen",
+      "reading": "shan li wen",
+      "reason": "姓氏单读 shan"
+    },
+    {
+      "phrase": "翟志刚",
+      "rejected": "di zhi gang",
+      "reading": "zhai zhi gang",
+      "reason": "姓氏翟读 zhai"
+    },
+    {
+      "phrase": "翟天临",
+      "rejected": "di tian lin",
+      "reading": "zhai tian lin",
+      "reason": "姓氏翟读 zhai"
+    },
+    {
+      "phrase": "仇士良",
+      "rejected": "chou shi liang",
+      "reading": "qiu shi liang",
+      "reason": "姓氏仇读 qiu"
+    },
+    {
+      "phrase": "仇保兴",
+      "rejected": "chou bao xing",
+      "reading": "qiu bao xing",
+      "reason": "姓氏仇读 qiu"
+    },
+    {
+      "phrase": "查良镛",
+      "rejected": "cha liang yong",
+      "reading": "zha liang yong",
+      "reason": "姓氏查读 zha"
+    },
+    {
+      "phrase": "查继佐",
+      "rejected": "cha ji zuo",
+      "reading": "zha ji zuo",
+      "reason": "姓氏查读 zha"
+    },
+    {
+      "phrase": "查慎行",
+      "rejected": "cha shen xing",
+      "reading": "zha shen xing",
+      "reason": "姓氏查读 zha"
+    },
+    {
+      "phrase": "查亚峰",
+      "rejected": "cha ya feng",
+      "reading": "zha ya feng",
+      "reason": "姓氏查读 zha"
+    },
+    {
+      "phrase": "查嗣庭",
+      "rejected": "cha si ting",
+      "reading": "zha si ting",
+      "reason": "姓氏查读 zha"
+    },
+    {
+      "phrase": "解振华",
+      "rejected": "jie zhen hua",
+      "reading": "xie zhen hua",
+      "reason": "姓氏解读 xie"
+    },
+    {
+      "phrase": "薄熙来",
+      "rejected": "bao xi lai",
+      "reading": "bo xi lai",
+      "reason": "姓氏薄读 bo"
+    },
+    {
+      "phrase": "薄一波",
+      "rejected": "bao yi bo",
+      "reading": "bo yi bo",
+      "reason": "姓氏薄读 bo"
+    },
+    {
+      "phrase": "薄瑞光",
+      "rejected": "bao rui guang",
+      "reading": "bo rui guang",
+      "reason": "姓氏薄读 bo"
+    },
+    {
+      "phrase": "薄太后",
+      "rejected": "bao tai hou",
+      "reading": "bo tai hou",
+      "reason": "姓氏薄读 bo"
+    },
+    {
+      "phrase": "薄伽丘",
+      "rejected": "bao ga qiu",
+      "reading": "bo jia qiu",
+      "reason": "薄伽丘读 bo jia qiu"
+    },
+    {
+      "phrase": "薄伽梵",
+      "rejected": "bao ga fan",
+      "reading": "bo jia fan",
+      "reason": "薄伽梵读 bo jia fan"
+    },
+    {
+      "phrase": "盖叫天",
+      "rejected": "gai jiao tian",
+      "reading": "ge jiao tian",
+      "reason": "姓氏盖读 ge"
+    },
+    {
+      "phrase": "盖丽丽",
+      "rejected": "gai li li",
+      "reading": "ge li li",
+      "reason": "姓氏盖读 ge"
+    },
+    {
+      "phrase": "尉健行",
+      "rejected": "yu jian xing",
+      "reading": "wei jian xing",
+      "reason": "尉健行的姓读 wei，新华社英文稿采用 Wei Jianxing"
+    },
+    {
+      "phrase": "塞缪尔",
+      "rejected": "sai mou er",
+      "reading": "sai miu er",
+      "reason": "人名音译缪读 miu"
+    },
+    {
+      "phrase": "萨缪尔",
+      "rejected": "sa mou er",
+      "reading": "sa miu er",
+      "reason": "人名音译缪读 miu"
+    },
+    {
+      "phrase": "缪斯",
+      "rejected": "mou si",
+      "reading": "miu si",
+      "reason": "人名音译缪读 miu"
+    },
+    {
+      "phrase": "加缪",
+      "rejected": "jia mou",
+      "reading": "jia miu",
+      "reason": "人名音译缪读 miu"
+    },
+    {
+      "phrase": "缪荃孙",
+      "rejected": "mou quan sun",
+      "reading": "miao quan sun",
+      "reason": "姓氏缪读 miao"
+    },
+    {
+      "phrase": "贾平凹",
+      "rejected": "jia ping ao",
+      "reading": "jia ping wa",
+      "reason": "作家贾平凹的凹读 wa"
+    },
+    {
+      "phrase": "平凹散文",
+      "rejected": "ping ao san wen",
+      "reading": "ping wa san wen",
+      "reason": "作家贾平凹的凹读 wa"
+    },
+    {
+      "phrase": "钱伟长",
+      "rejected": "qian wei zhang",
+      "reading": "qian wei chang",
+      "reason": "钱伟长的长读 chang"
+    },
+    {
+      "phrase": "吉尔伽",
+      "rejected": "ji er ga",
+      "reading": "ji er jia",
+      "reason": "人名音译伽读 jia"
+    },
+    {
+      "phrase": "僧伽罗",
+      "rejected": "seng ga luo",
+      "reading": "seng jia luo",
+      "reason": "僧伽罗的伽读 jia"
+    },
+    {
+      "phrase": "僧伽",
+      "rejected": "seng ga",
+      "reading": "seng jia",
+      "reason": "僧伽的伽读 jia"
+    },
+    {
+      "phrase": "伽师县",
+      "rejected": "ga shi xian",
+      "reading": "jia shi xian",
+      "reason": "地名伽师的伽读 jia"
+    },
+    {
+      "phrase": "潘玮柏",
+      "rejected": "pan wei bai",
+      "reading": "pan wei bo",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "井柏然",
+      "rejected": "jing bai ran",
+      "reading": "jing bo ran",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "郝柏村",
+      "rejected": "hao bai cun",
+      "reading": "hao bo cun",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "蒋友柏",
+      "rejected": "jiang you bai",
+      "reading": "jiang you bo",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "陈柏霖",
+      "rejected": "chen bai lin",
+      "reading": "chen bo lin",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "周柏豪",
+      "rejected": "zhou bai hao",
+      "reading": "zhou bo hao",
+      "reason": "人名柏读 bo"
+    },
+    {
+      "phrase": "柏格森",
+      "rejected": "bai ge sen",
+      "reading": "bo ge sen",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏辽兹",
+      "rejected": "bai liao zi",
+      "reading": "bo liao zi",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏克莱",
+      "rejected": "bai ke lai",
+      "reading": "bo ke lai",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏柏尔",
+      "rejected": "bai bai er",
+      "reading": "bo bo er",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "史匹柏",
+      "rejected": "shi pi bai",
+      "reading": "shi pi bo",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "阿古柏",
+      "rejected": "a gu bai",
+      "reading": "a gu bo",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏金斯",
+      "rejected": "bai jin si",
+      "reading": "bo jin si",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏克曼",
+      "rejected": "bai ke man",
+      "reading": "bo ke man",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏金逊",
+      "rejected": "bai jin xun",
+      "reading": "bo jin xun",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "贾斯柏",
+      "rejected": "jia si bai",
+      "reading": "jia si bo",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏格",
+      "rejected": "bai ge",
+      "reading": "bo ge",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏斯",
+      "rejected": "bai si",
+      "reading": "bo si",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "库柏",
+      "rejected": "ku bai",
+      "reading": "ku bo",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "柏克",
+      "rejected": "bai ke",
+      "reading": "bo ke",
+      "reason": "外文音译柏读 bo"
+    },
+    {
+      "phrase": "布什",
+      "rejected": "bu shen",
+      "reading": "bu shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "泰勒",
+      "rejected": "tai lei",
+      "reading": "tai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "哈佛",
+      "rejected": "ha fu",
+      "reading": "ha fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "勒斯",
+      "rejected": "lei si",
+      "reading": "le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "米勒",
+      "rejected": "mi lei",
+      "reading": "mi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "丹佛",
+      "rejected": "dan fu",
+      "reading": "dan fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "纳什",
+      "rejected": "na shen",
+      "reading": "na shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "阿勒",
+      "rejected": "a lei",
+      "reading": "a le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "柔佛",
+      "rejected": "rou fu",
+      "reading": "rou fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "成佛",
+      "rejected": "cheng fu",
+      "reading": "cheng fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "大佛",
+      "rejected": "da fu",
+      "reading": "da fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "穆勒",
+      "rejected": "mu lei",
+      "reading": "mu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "卡什",
+      "rejected": "ka shen",
+      "reading": "ka shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "库什",
+      "rejected": "ku shen",
+      "reading": "ku shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "阿什",
+      "rejected": "a shen",
+      "reading": "a shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "格勒",
+      "rejected": "ge lei",
+      "reading": "ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "德勒",
+      "rejected": "de lei",
+      "reading": "de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "比勒",
+      "rejected": "bi lei",
+      "reading": "bi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "蒂勒",
+      "rejected": "di lei",
+      "reading": "di le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛州",
+      "rejected": "fu zhou",
+      "reading": "fo zhou",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "席勒",
+      "rejected": "xi lei",
+      "reading": "xi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "卡勒",
+      "rejected": "ka lei",
+      "reading": "ka le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "巴勒",
+      "rejected": "ba lei",
+      "reading": "ba le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "胡佛",
+      "rejected": "hu fu",
+      "reading": "hu fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "多佛",
+      "rejected": "duo fu",
+      "reading": "duo fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛利",
+      "rejected": "fu li",
+      "reading": "fo li",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "凯勒",
+      "rejected": "kai lei",
+      "reading": "kai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加勒",
+      "rejected": "jia lei",
+      "reading": "jia le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "特勒",
+      "rejected": "te lei",
+      "reading": "te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "奥勒",
+      "rejected": "ao lei",
+      "reading": "ao le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塞勒",
+      "rejected": "sai lei",
+      "reading": "sai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "罗什",
+      "rejected": "luo shen",
+      "reading": "luo shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "波勒",
+      "rejected": "bo lei",
+      "reading": "bo le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒曼",
+      "rejected": "lei man",
+      "reading": "le man",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "维勒",
+      "rejected": "wei lei",
+      "reading": "wei le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒姆",
+      "rejected": "lei mu",
+      "reading": "le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒庞",
+      "rejected": "lei pang",
+      "reading": "le pang",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "学佛",
+      "rejected": "xue fu",
+      "reading": "xue fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛朗",
+      "rejected": "fu lang",
+      "reading": "fo lang",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "广佛",
+      "rejected": "guang fu",
+      "reading": "guang fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "拉什",
+      "rejected": "la shen",
+      "reading": "la shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "惠勒",
+      "rejected": "hui lei",
+      "reading": "hui le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "图勒",
+      "rejected": "tu lei",
+      "reading": "tu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛拉",
+      "rejected": "fu la",
+      "reading": "fo la",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "哈勒",
+      "rejected": "ha lei",
+      "reading": "ha le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "迦勒",
+      "rejected": "jia lei",
+      "reading": "jia le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "信佛",
+      "rejected": "xin fu",
+      "reading": "xin fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "海勒",
+      "rejected": "hai lei",
+      "reading": "hai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛牌",
+      "rejected": "fu pai",
+      "reading": "fo pai",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "哈什",
+      "rejected": "ha shen",
+      "reading": "ha shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "富勒",
+      "rejected": "fu lei",
+      "reading": "fu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "福勒",
+      "rejected": "fu lei",
+      "reading": "fu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "普勒",
+      "rejected": "pu lei",
+      "reading": "pu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "诸佛",
+      "rejected": "zhu fu",
+      "reading": "zhu fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "基什",
+      "rejected": "ji shen",
+      "reading": "ji shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "克勒",
+      "rejected": "ke lei",
+      "reading": "ke le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "马什",
+      "rejected": "ma shen",
+      "reading": "ma shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "勒夫",
+      "rejected": "lei fu",
+      "reading": "le fu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "崔佛",
+      "rejected": "cui fu",
+      "reading": "cui fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛道",
+      "rejected": "fu dao",
+      "reading": "fo dao",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "布勒",
+      "rejected": "bu lei",
+      "reading": "bu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "耶佛",
+      "rejected": "ye fu",
+      "reading": "ye fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛尔",
+      "rejected": "fu er",
+      "reading": "fo er",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "吉勒",
+      "rejected": "ji lei",
+      "reading": "ji le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "约什",
+      "rejected": "yue shen",
+      "reading": "yue shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛斯",
+      "rejected": "fu si",
+      "reading": "fo si",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "尼什",
+      "rejected": "ni shen",
+      "reading": "ni shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "盖勒",
+      "rejected": "gai lei",
+      "reading": "gai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "内勒",
+      "rejected": "nei lei",
+      "reading": "nei le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "尔勒",
+      "rejected": "er lei",
+      "reading": "er le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "石勒",
+      "rejected": "shi lei",
+      "reading": "shi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "梅勒",
+      "rejected": "mei lei",
+      "reading": "mei le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塔什",
+      "rejected": "ta shen",
+      "reading": "ta shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "希勒",
+      "rejected": "xi lei",
+      "reading": "xi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "库勒",
+      "rejected": "ku lei",
+      "reading": "ku le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "乔什",
+      "rejected": "qiao shen",
+      "reading": "qiao shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛国",
+      "rejected": "fu guo",
+      "reading": "fo guo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "塔勒",
+      "rejected": "ta lei",
+      "reading": "ta le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "法勒",
+      "rejected": "fa lei",
+      "reading": "fa le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "艾什",
+      "rejected": "ai shen",
+      "reading": "ai shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "撒勒",
+      "rejected": "sa lei",
+      "reading": "sa le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛说",
+      "rejected": "fu shuo",
+      "reading": "fo shuo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "勒尔",
+      "rejected": "lei er",
+      "reading": "le er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "艾勒",
+      "rejected": "ai lei",
+      "reading": "ai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "卡佛",
+      "rejected": "ka fu",
+      "reading": "ka fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "沃什",
+      "rejected": "wo shen",
+      "reading": "wo shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "沃勒",
+      "rejected": "wo lei",
+      "reading": "wo le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒内",
+      "rejected": "lei nei",
+      "reading": "le nei",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒纳",
+      "rejected": "lei na",
+      "reading": "le na",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "达什",
+      "rejected": "da shen",
+      "reading": "da shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "儒勒",
+      "rejected": "ru lei",
+      "reading": "ru le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒诺",
+      "rejected": "lei nuo",
+      "reading": "le nuo",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "希特勒",
+      "rejected": "xi te lei",
+      "reading": "xi te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加勒比",
+      "rejected": "jia lei bi",
+      "reading": "jia le bi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "什叶派",
+      "rejected": "shen ye pai",
+      "reading": "shi ye pai",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "巴特勒",
+      "rejected": "ba te lei",
+      "reading": "ba te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "奥利佛",
+      "rejected": "ao li fu",
+      "reading": "ao li fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "托勒密",
+      "rejected": "tuo lei mi",
+      "reading": "tuo le mi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒布朗",
+      "rejected": "lei bu lang",
+      "reading": "le bu lang",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "戴姆勒",
+      "rejected": "dai mu lei",
+      "reading": "dai mu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "费德勒",
+      "rejected": "fei de lei",
+      "reading": "fei de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "钱德勒",
+      "rejected": "qian de lei",
+      "reading": "qian de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "辛德勒",
+      "rejected": "xin de lei",
+      "reading": "xin de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "多普勒",
+      "rejected": "duo pu lei",
+      "reading": "duo pu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "克勒斯",
+      "rejected": "ke lei si",
+      "reading": "ke le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "普什图",
+      "rejected": "pu shen tu",
+      "reading": "pu shi tu",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "珍妮佛",
+      "rejected": "zhen ni fu",
+      "reading": "zhen ni fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛朗哥",
+      "rejected": "fu lang ge",
+      "reading": "fo lang ge",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "奥立佛",
+      "rejected": "ao li fu",
+      "reading": "ao li fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "俄勒冈",
+      "rejected": "e lei gang",
+      "reading": "e le gang",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "开普勒",
+      "rejected": "kai pu lei",
+      "reading": "kai pu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛罗多",
+      "rejected": "fu luo duo",
+      "reading": "fo luo duo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "格列佛",
+      "rejected": "ge lie fu",
+      "reading": "ge lie fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "什刹海",
+      "rejected": "shen sha hai",
+      "reading": "shi cha hai",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "塞勒斯",
+      "rejected": "sai lei si",
+      "reading": "sai le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "柔佛州",
+      "rejected": "rou fu zhou",
+      "reading": "rou fo zhou",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛兰德",
+      "rejected": "fu lan de",
+      "reading": "fo lan de",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "阿什利",
+      "rejected": "a shen li",
+      "reading": "a shi li",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "小布什",
+      "rejected": "xiao bu shen",
+      "reading": "xiao bu shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛罗里",
+      "rejected": "fu luo li",
+      "reading": "fo luo li",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "沃尔什",
+      "rejected": "wo er shen",
+      "reading": "wo er shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛蒙特",
+      "rejected": "fu meng te",
+      "reading": "fo meng te",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "杰佛逊",
+      "rejected": "jie fu xun",
+      "reading": "jie fo xun",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "周佛海",
+      "rejected": "zhou fu hai",
+      "reading": "zhou fo hai",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "杜勒斯",
+      "rejected": "du lei si",
+      "reading": "du le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杰佛瑞",
+      "rejected": "jie fu rui",
+      "reading": "jie fo rui",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "米迦勒",
+      "rejected": "mi jia lei",
+      "reading": "mi jia le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "齐格勒",
+      "rejected": "qi ge lei",
+      "reading": "qi ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "老布什",
+      "rejected": "lao bu shen",
+      "reading": "lao bu shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "萨赫勒",
+      "rejected": "sa he lei",
+      "reading": "sa he le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "巴勒斯",
+      "rejected": "ba lei si",
+      "reading": "ba le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "印古什",
+      "rejected": "yin gu shen",
+      "reading": "yin gu shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛莱迪",
+      "rejected": "fu lai di",
+      "reading": "fo lai di",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛罗伦",
+      "rejected": "fu luo lun",
+      "reading": "fo luo lun",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "泰勒斯",
+      "rejected": "tai lei si",
+      "reading": "tai le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "雪佛龙",
+      "rejected": "xue fu long",
+      "reading": "xue fo long",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "千佛洞",
+      "rejected": "qian fu dong",
+      "reading": "qian fo dong",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "阿什顿",
+      "rejected": "a shen dun",
+      "reading": "a shi dun",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "丹佛斯",
+      "rejected": "dan fu si",
+      "reading": "dan fo si",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "勒克斯",
+      "rejected": "lei ke si",
+      "reading": "le ke si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加勒特",
+      "rejected": "jia lei te",
+      "reading": "jia le te",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒拿河",
+      "rejected": "lei na he",
+      "reading": "le na he",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "富勒姆",
+      "rejected": "fu lei mu",
+      "reading": "fu le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塞勒姆",
+      "rejected": "sai lei mu",
+      "reading": "sai le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杨杏佛",
+      "rejected": "yang xing fu",
+      "reading": "yang xing fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "达勒姆",
+      "rejected": "da lei mu",
+      "reading": "da le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "文格勒",
+      "rejected": "wen ge lei",
+      "reading": "wen ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "桑德勒",
+      "rejected": "sang de lei",
+      "reading": "sang de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "惠斯勒",
+      "rejected": "hui si lei",
+      "reading": "hui si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿佛洛",
+      "rejected": "a fu luo",
+      "reading": "a fo luo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "什科夫",
+      "rejected": "shen ke fu",
+      "reading": "shi ke fu",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "什维利",
+      "rejected": "shen wei li",
+      "reading": "shi wei li",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "多佛尔",
+      "rejected": "duo fu er",
+      "reading": "duo fo er",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "阿德勒",
+      "rejected": "a de lei",
+      "reading": "a de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "丹佛市",
+      "rejected": "dan fu shi",
+      "reading": "dan fo shi",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛拉芒",
+      "rejected": "fu la mang",
+      "reading": "fo la mang",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "石勒苏",
+      "rejected": "shi lei su",
+      "reading": "shi le su",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛跳墙",
+      "rejected": "fu tiao qiang",
+      "reading": "fo tiao qiang",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "艾佛森",
+      "rejected": "ai fu sen",
+      "reading": "ai fo sen",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "勒克瑙",
+      "rejected": "lei ke nao",
+      "reading": "le ke nao",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杰勒德",
+      "rejected": "jie lei de",
+      "reading": "jie le de",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "四面佛",
+      "rejected": "si mian fu",
+      "reading": "si mian fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "牟尼佛",
+      "rejected": "mou ni fu",
+      "reading": "mou ni fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "哈斯勒",
+      "rejected": "ha si lei",
+      "reading": "ha si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "帕勒莫",
+      "rejected": "pa lei mo",
+      "reading": "pa le mo",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "药师佛",
+      "rejected": "yao shi fu",
+      "reading": "yao shi fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "西什库",
+      "rejected": "xi shen ku",
+      "reading": "xi shi ku",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "什一税",
+      "rejected": "shen yi shui",
+      "reading": "shi yi shui",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "哈勒姆",
+      "rejected": "ha lei mu",
+      "reading": "ha le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "乌得勒",
+      "rejected": "wu de lei",
+      "reading": "wu de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "什邡市",
+      "rejected": "shen fang shi",
+      "reading": "shi fang shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "特勒斯",
+      "rejected": "te lei si",
+      "reading": "te le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒贝格",
+      "rejected": "lei bei ge",
+      "reading": "le bei ge",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "蔡李佛",
+      "rejected": "cai li fu",
+      "reading": "cai li fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "凯斯勒",
+      "rejected": "kai si lei",
+      "reading": "kai si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛冈县",
+      "rejected": "fu gang xian",
+      "reading": "fo gang xian",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "托夫勒",
+      "rejected": "tuo fu lei",
+      "reading": "tuo fu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "科特勒",
+      "rejected": "ke te lei",
+      "reading": "ke te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "赫勒拿",
+      "rejected": "he lei na",
+      "reading": "he le na",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "德勒斯",
+      "rejected": "de lei si",
+      "reading": "de le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿里什",
+      "rejected": "a li shen",
+      "reading": "a li shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "乔佛里",
+      "rejected": "qiao fu li",
+      "reading": "qiao fo li",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "布什尔",
+      "rejected": "bu shen er",
+      "reading": "bu shi er",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "格什温",
+      "rejected": "ge shen wen",
+      "reading": "ge shi wen",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "奥什州",
+      "rejected": "ao shen zhou",
+      "reading": "ao shi zhou",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "撒勒人",
+      "rejected": "sa lei ren",
+      "reading": "sa le ren",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒贝尔",
+      "rejected": "lei bei er",
+      "reading": "le bei er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "艾斯勒",
+      "rejected": "ai si lei",
+      "reading": "ai si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "莱佛士",
+      "rejected": "lai fu shi",
+      "reading": "lai fo shi",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "陈之佛",
+      "rejected": "chen zhi fu",
+      "reading": "chen zhi fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "富勒烯",
+      "rejected": "fu lei xi",
+      "reading": "fu le xi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "温克勒",
+      "rejected": "wen ke lei",
+      "reading": "wen ke le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛莱明",
+      "rejected": "fu lai ming",
+      "reading": "fo lai ming",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "卡迈勒",
+      "rejected": "ka mai lei",
+      "reading": "ka mai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "哈勒尔",
+      "rejected": "ha lei er",
+      "reading": "ha le er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "恩格勒",
+      "rejected": "en ge lei",
+      "reading": "en ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "什维克",
+      "rejected": "shen wei ke",
+      "reading": "shi wei ke",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛坪县",
+      "rejected": "fu ping xian",
+      "reading": "fo ping xian",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "策勒县",
+      "rejected": "ce lei xian",
+      "reading": "ce le xian",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿尔佛",
+      "rejected": "a er fu",
+      "reading": "a er fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "什切青",
+      "rejected": "shen qie qing",
+      "reading": "shi qie qing",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "蒙特勒",
+      "rejected": "meng te lei",
+      "reading": "meng te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "吕勒奥",
+      "rejected": "lv lei ao",
+      "reading": "lv le ao",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "千佛岩",
+      "rejected": "qian fu yan",
+      "reading": "qian fo yan",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "饶勒斯",
+      "rejected": "rao lei si",
+      "reading": "rao le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "萨德勒",
+      "rejected": "sa de lei",
+      "reading": "sa de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "林格勒",
+      "rejected": "lin ge lei",
+      "reading": "lin ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "米勒兰",
+      "rejected": "mi lei lan",
+      "reading": "mi le lan",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛里曼",
+      "rejected": "fu li man",
+      "reading": "fo li man",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "广佛华",
+      "rejected": "guang fu hua",
+      "reading": "guang fo hua",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "阿尔勒",
+      "rejected": "a er lei",
+      "reading": "a er le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "连卡佛",
+      "rejected": "lian ka fu",
+      "reading": "lian ka fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "斯蒂勒",
+      "rejected": "si di lei",
+      "reading": "si di le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛格森",
+      "rejected": "fu ge sen",
+      "reading": "fo ge sen",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "克孜勒",
+      "rejected": "ke zi lei",
+      "reading": "ke zi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "彭加勒",
+      "rejected": "peng jia lei",
+      "reading": "peng jia le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "欢喜佛",
+      "rejected": "huan xi fu",
+      "reading": "huan xi fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛香阁",
+      "rejected": "fu xiang ge",
+      "reading": "fo xiang ge",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "拉什迪",
+      "rejected": "la shen di",
+      "reading": "la shi di",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "瓦勒拉",
+      "rejected": "wa lei la",
+      "reading": "wa le la",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "米勒德",
+      "rejected": "mi lei de",
+      "reading": "mi le de",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "乌德勒",
+      "rejected": "wu de lei",
+      "reading": "wu de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "麦佛莱",
+      "rejected": "mai fu lai",
+      "reading": "mai fo lai",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "加勒斯",
+      "rejected": "jia lei si",
+      "reading": "jia le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "库勒湖",
+      "rejected": "ku lei hu",
+      "reading": "ku le hu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "托勒尔",
+      "rejected": "tuo lei er",
+      "reading": "tuo le er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "艾佛瑞",
+      "rejected": "ai fu rui",
+      "reading": "ai fo rui",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "范佛里",
+      "rejected": "fan fu li",
+      "reading": "fan fo li",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "克里什",
+      "rejected": "ke li shen",
+      "reading": "ke li shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "米德勒",
+      "rejected": "mi de lei",
+      "reading": "mi de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "伦斯勒",
+      "rejected": "lun si lei",
+      "reading": "lun si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杰佛里",
+      "rejected": "jie fu li",
+      "reading": "jie fo li",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "别勒古",
+      "rejected": "bie lei gu",
+      "reading": "bie le gu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "勒梅尔",
+      "rejected": "lei mei er",
+      "reading": "le mei er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "特勒姆",
+      "rejected": "te lei mu",
+      "reading": "te le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿努什",
+      "rejected": "a nu shen",
+      "reading": "a nu shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "佛莱契",
+      "rejected": "fu lai qi",
+      "reading": "fo lai qi",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "威斯勒",
+      "rejected": "wei si lei",
+      "reading": "wei si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "能成佛",
+      "rejected": "neng cheng fu",
+      "reading": "neng cheng fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛诞节",
+      "rejected": "fu dan jie",
+      "reading": "fo dan jie",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "萨勒诺",
+      "rejected": "sa lei nuo",
+      "reading": "sa le nuo",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿勒颇",
+      "rejected": "a lei po",
+      "reading": "a le po",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛得角",
+      "rejected": "fu de jiao",
+      "reading": "fo de jiao",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "哈佛大学",
+      "rejected": "ha fu da xue",
+      "reading": "ha fo da xue",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "佛罗里达",
+      "rejected": "fu luo li da",
+      "reading": "fo luo li da",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "阿卜杜勒",
+      "rejected": "a bo du lei",
+      "reading": "a bo du le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "列宁格勒",
+      "rejected": "lie ning ge lei",
+      "reading": "lie ning ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "洛克菲勒",
+      "rejected": "luo ke fei lei",
+      "reading": "luo ke fei le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "俄勒冈州",
+      "rejected": "e lei gang zhou",
+      "reading": "e le gang zhou",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "克莱斯勒",
+      "rejected": "ke lai si lei",
+      "reading": "ke lai si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛蒙特州",
+      "rejected": "fu meng te zhou",
+      "reading": "fo meng te zhou",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "比什凯克",
+      "rejected": "bi shen kai ke",
+      "reading": "bi shi kai ke",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "斯大林格勒",
+      "rejected": "si da lin ge lei",
+      "reading": "si da lin ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "福建佛跳墙",
+      "rejected": "fu jian fu tiao qiang",
+      "reading": "fu jian fo tiao qiang",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "临时抱佛",
+      "rejected": "lin shi bao fu",
+      "reading": "lin shi bao fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "美国哈佛大学",
+      "rejected": "mei guo ha fu da xue",
+      "reading": "mei guo ha fo da xue",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "列宁格勒大学",
+      "rejected": "lie ning ge lei da xue",
+      "reading": "lie ning ge le da xue",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "哈佛商学院",
+      "rejected": "ha fu shang xue yuan",
+      "reading": "ha fo shang xue yuan",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "泰勒展开",
+      "rejected": "tai lei zhan kai",
+      "reading": "tai le zhan kai",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "库尔勒市",
+      "rejected": "ku er lei shi",
+      "reading": "ku er le shi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "通什市",
+      "rejected": "tong shen shi",
+      "reading": "tong shi shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "乌得勒支",
+      "rejected": "wu de lei zhi",
+      "reading": "wu de le zhi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加勒比地区",
+      "rejected": "jia lei bi di qu",
+      "reading": "jia le bi di qu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "埃尔比勒",
+      "rejected": "ai er bi lei",
+      "reading": "ai er bi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塔那那利佛",
+      "rejected": "ta na na li fu",
+      "reading": "ta na na li fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "巴勒莫",
+      "rejected": "ba lei mo",
+      "reading": "ba le mo",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "布加勒斯特",
+      "rejected": "bu jia lei si te",
+      "reading": "bu jia le si te",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "帕勒姆",
+      "rejected": "pa lei mu",
+      "reading": "pa le mu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "康巴什",
+      "rejected": "kang ba shen",
+      "reading": "kang ba shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "德布勒森",
+      "rejected": "de bu lei sen",
+      "reading": "de bu le sen",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "扎赫勒",
+      "rejected": "zha he lei",
+      "reading": "zha he le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "斯卡伯勒",
+      "rejected": "si ka bo lei",
+      "reading": "si ka bo le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "曼德勒",
+      "rejected": "man de lei",
+      "reading": "man de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "格罗斯伊斯勒",
+      "rejected": "ge luo si yi si lei",
+      "reading": "ge luo si yi si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "沙勒罗瓦",
+      "rejected": "sha lei luo wa",
+      "reading": "sha le luo wa",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "法勒亚",
+      "rejected": "fa lei ya",
+      "reading": "fa le ya",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "米什科尔茨",
+      "rejected": "mi shen ke er ci",
+      "reading": "mi shi ke er ci",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "绍罗什",
+      "rejected": "shao luo shen",
+      "reading": "shao luo shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "英格利什港",
+      "rejected": "ying ge li shen gang",
+      "reading": "ying ge li shi gang",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "萨勒特",
+      "rejected": "sa lei te",
+      "reading": "sa le te",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "萨格勒布",
+      "rejected": "sa ge lei bu",
+      "reading": "sa ge le bu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "蒂米什瓦拉",
+      "rejected": "di mi shen wa la",
+      "reading": "di mi shi wa la",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "迪基勒",
+      "rejected": "di ji lei",
+      "reading": "di ji le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "阿什哈巴德",
+      "rejected": "a shen ha ba de",
+      "reading": "a shi ha ba de",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "阿什杜德",
+      "rejected": "a shen du de",
+      "reading": "a shi du de",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "马什哈德",
+      "rejected": "ma shen ha de",
+      "reading": "ma shi ha de",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "马什港",
+      "rejected": "ma shen gang",
+      "reading": "ma shi gang",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "马拉卡勒",
+      "rejected": "ma la ka lei",
+      "reading": "ma la ka le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "大佛湾",
+      "rejected": "da fu wan",
+      "reading": "da fo wan",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "圣赫勒拿岛",
+      "rejected": "sheng he lei na dao",
+      "reading": "sheng he le na dao",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "扎什伦布寺",
+      "rejected": "zha shen lun bu si",
+      "reading": "zha shi lun bu si",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "伏尔加格勒",
+      "rejected": "fu er jia ge lei",
+      "reading": "fu er jia ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "佛罗里达海峡",
+      "rejected": "fu luo li da hai xia",
+      "reading": "fo luo li da hai xia",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "东加勒比元",
+      "rejected": "dong jia lei bi yuan",
+      "reading": "dong jia le bi yuan",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "锡林郭勒",
+      "rejected": "xi lin guo lei",
+      "reading": "xi lin guo le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "奥什",
+      "rejected": "ao shen",
+      "reading": "ao shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "贝拿勒斯",
+      "rejected": "bei na lei si",
+      "reading": "bei na le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "厄加勒斯角",
+      "rejected": "e jia lei si jiao",
+      "reading": "e jia le si jiao",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加里宁格勒州",
+      "rejected": "jia li ning ge lei zhou",
+      "reading": "jia li ning ge le zhou",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "克什克腾旗",
+      "rejected": "ke shen ke teng qi",
+      "reading": "ke shi ke teng qi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "克孜勒苏柯尔克孜自治州",
+      "rejected": "ke zi lei su ke er ke zi zi zhi zhou",
+      "reading": "ke zi le su ke er ke zi zi zhi zhou",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塔什库尔干塔吉克",
+      "rejected": "ta shen ku er gan ta ji ke",
+      "reading": "ta shi ku er gan ta ji ke",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "锡林郭勒盟",
+      "rejected": "xi lin guo lei meng",
+      "reading": "xi lin guo le meng",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "云寺佛",
+      "rejected": "yun si fu",
+      "reading": "yun si fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "克佩勒",
+      "rejected": "ke pei lei",
+      "reading": "ke pei le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "克勒尔",
+      "rejected": "ke lei er",
+      "reading": "ke le er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "克勒青",
+      "rejected": "ke lei qing",
+      "reading": "ke le qing",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "加异勒",
+      "rejected": "jia yi lei",
+      "reading": "jia yi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "包勒德",
+      "rejected": "bao lei de",
+      "reading": "bao le de",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "卡尔迈勒",
+      "rejected": "ka er mai lei",
+      "reading": "ka er mai le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "和修佛",
+      "rejected": "he xiu fu",
+      "reading": "he xiu fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "哈勒欣",
+      "rejected": "ha lei xin",
+      "reading": "ha le xin",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "埃勒格",
+      "rejected": "ai lei ge",
+      "reading": "ai le ge",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "塞佛特",
+      "rejected": "sai fu te",
+      "reading": "sai fo te",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "奥斯勒",
+      "rejected": "ao si lei",
+      "reading": "ao si le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "布勒斯",
+      "rejected": "bu lei si",
+      "reading": "bu le si",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "布雪勒",
+      "rejected": "bu xue lei",
+      "reading": "bu xue le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "张德勒",
+      "rejected": "zhang de lei",
+      "reading": "zhang de le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "彼得格勒",
+      "rejected": "bi de ge lei",
+      "reading": "bi de ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "拉什科",
+      "rejected": "la shen ke",
+      "reading": "la shi ke",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "斯居勒季",
+      "rejected": "si ju lei ji",
+      "reading": "si ju le ji",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "斯琴格勒",
+      "rejected": "si qin ge lei",
+      "reading": "si qin ge le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "施蒂勒",
+      "rejected": "shi di lei",
+      "reading": "shi di le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "昌废佛",
+      "rejected": "chang fei fu",
+      "reading": "chang fei fo",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "普勒著",
+      "rejected": "pu lei zhu",
+      "reading": "pu le zhu",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杜伊勒",
+      "rejected": "du yi lei",
+      "reading": "du yi le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "杜勒西",
+      "rejected": "du lei xi",
+      "reading": "du le xi",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "格则勒",
+      "rejected": "ge ze lei",
+      "reading": "ge ze le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "格卢勒",
+      "rejected": "ge lu lei",
+      "reading": "ge lu le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "梅勒章",
+      "rejected": "mei lei zhang",
+      "reading": "mei le zhang",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "比勒菲",
+      "rejected": "bi lei fei",
+      "reading": "bi le fei",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "沃勒贝克",
+      "rejected": "wo lei bei ke",
+      "reading": "wo le bei ke",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "泽鲁阿勒",
+      "rejected": "ze lu a lei",
+      "reading": "ze lu a le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "海特勒",
+      "rejected": "hai te lei",
+      "reading": "hai te le",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "熊佛西",
+      "rejected": "xiong fu xi",
+      "reading": "xiong fo xi",
+      "reason": "专名、译名与佛教词中的佛读 fo"
+    },
+    {
+      "phrase": "爱勒特",
+      "rejected": "ai lei te",
+      "reading": "ai le te",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "特勒克",
+      "rejected": "te lei ke",
+      "reading": "te le ke",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "王勒尔",
+      "rejected": "wang lei er",
+      "reading": "wang le er",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "瓦勒海",
+      "rejected": "wa lei hai",
+      "reading": "wa le hai",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "瓦赫什",
+      "rejected": "wa he shen",
+      "reading": "wa he shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "科迪勒拉",
+      "rejected": "ke di lei la",
+      "reading": "ke di le la",
+      "reason": "外文译名与专名中的勒读 le"
+    },
+    {
+      "phrase": "穆列什",
+      "rejected": "mu lie shen",
+      "reading": "mu lie shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "米克洛什",
+      "rejected": "mi ke luo shen",
+      "reading": "mi ke luo shi",
+      "reason": "译名与专名中的什读 shi"
+    },
+    {
+      "phrase": "夫差",
+      "rejected": "fu cha",
+      "reading": "fu chai",
+      "reason": "吴王夫差读 fu chai"
     }
   ],
   "three_char_score_overrides": [
@@ -693,7 +3297,7 @@
     },
     {
       "phrase": "希特勒",
-      "reading": "xi te lei",
+      "reading": "xi te le",
       "score": 1200
     },
     {

@@ -201,7 +201,7 @@
 华东师范大学	hua dong shi fan da xue	2840
 高通公司	gao tong gong si	2840
 中央人民广播电台	zhong yang ren min guang bo dian tai	2835
-美国哈佛大学	mei guo ha fu da xue	2830
+美国哈佛大学	mei guo ha fo da xue	2830
 全国台联	quan guo tai lian	2827
 华中科大	hua zhong ke da	2827
 中华全国总工会	zhong hua quan guo zong gong hui	2825
@@ -832,7 +832,7 @@
 中国第一历史档案馆	zhong guo di yi li shi dang an guan	2272
 克林顿政府	ke lin dun zheng fu	2272
 全国青联	quan guo qing lian	2272
-列宁格勒大学	lie ning ge lei da xue	2272
+列宁格勒大学	lie ning ge le da xue	2272
 创维集团	chuang wei ji tuan	2272
 北京人艺	bei jing ren yi	2272
 北京大学第一医院	bei jing da xue di yi yi yuan	2272
@@ -1017,7 +1017,7 @@
 北方交通大学	bei fang jiao tong da xue	2167
 南京艺术学院	nan jing yi shu xue yuan	2167
 印度人民党	yin du ren min dang	2167
-哈佛商学院	ha fu shang xue yuan	2167
+哈佛商学院	ha fo shang xue yuan	2167
 哈医大	ha yi da	2167
 哈药集团	ha yao ji tuan	2167
 国家医药管理局	guo jia yi yao guan li ju	2167

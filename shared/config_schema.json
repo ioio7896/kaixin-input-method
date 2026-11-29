@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "rust_modules": {
     "section": {
       "STYLE": {
@@ -756,7 +756,7 @@
     {
       "section": "general",
       "key": "config_version",
-      "default": "14",
+      "default": "15",
       "type": "integer",
       "aliases": []
     },

@@ -28,7 +28,7 @@
   "chip_active_bg": "#405BDF",
   "chip_active_border": "#7F96FF",
   "chip_active_text": "#FFFFFF",
-  "selected_outline": "#091029",
+  "selected_outline": "#9BB2FF",
   "selected_accent_width": 3,
   "selected_ring_opacity": 0.2,
   "border_opacity": 0.9,

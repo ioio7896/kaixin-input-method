@@ -2028,7 +2028,7 @@
 冷冷清清	leng leng qing qing	4064
 含含糊糊	han han hu hu	4064
 大风大浪	da feng da lang	4064
-斯大林格勒	si da lin ge lei	4064
+斯大林格勒	si da lin ge le	4064
 耐火材料	nai huo cai liao	4064
 节肢动物	jie zhi dong wu	4064
 过氧化苯甲酰	guo yang hua ben jia xian	4064

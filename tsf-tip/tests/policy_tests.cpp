@@ -322,6 +322,27 @@ void TestClipboardQuickPolicy() {
   Check(!ClipboardQuickBatchHasNext(0, 1), "single batch cannot advance past its end");
   Check(ClipboardQuickBatchHasNext(0, 2), "two batches allow one forward transition");
   Check(!ClipboardQuickBatchHasNext(1, 2), "last batch cannot advance past its end");
+
+  std::wstring target;
+  Check(!ClipboardQuickBatchTarget({0, 2, 0, 3}, true, L"项目", target) && target.empty(),
+        "advance through the visible rows before changing the filtered clipboard query");
+  Check(ClipboardQuickBatchTarget({1, 2, 0, 3}, true, L"项目", target) && target == L"vvu p2 项目",
+        "next from the last local page requests the next filtered batch");
+  Check(ClipboardQuickBatchTarget({0, 2, 2, 3}, false, L"项目", target) && target == L"vvu p2 项目",
+        "back from the first local page requests the preceding filtered batch");
+  Check(ClipboardQuickBatchTarget({0, 1, 1, 3}, false, L"项目", target) && target == L"vvu 项目",
+        "return to the first batch preserves the filter");
+  Check(ClipboardQuickBatchTarget({0, 1, 0, 2}, true, L"", target) && target == L"vvu2" &&
+            ClipboardQuickBatchTarget({0, 1, 1, 2}, false, L"", target) && target == L"vvu",
+        "unfiltered one-page batches advance and return to the original query");
+  Check(!ClipboardQuickBatchTarget({1, 2, 0, 3}, false, L"", target) && target.empty(),
+        "back within the first batch stays on the same query");
+  Check(ClipboardQuickBatchTarget({0, 2, 0, 3}, false, L"", target) && target.empty() &&
+            ClipboardQuickBatchTarget({1, 2, 2, 3}, true, L"", target) && target.empty(),
+        "neither history boundary requests a nonexistent batch");
+  const CandidatePageNavigation singleBatch(1, 2);
+  Check(singleBatch.DisplayPage() == 1 && singleBatch.DisplayCount() == 2,
+        "a single batch split by monitor height shows its local page numbers");
 }
 
 void TestInputModePolicy() {
@@ -342,6 +363,10 @@ void TestCandidateLayoutPolicy() {
         "vertical layout never delays horizontal shrink");
   Check(ShouldShowCandidateComment(false, true, false), "vertical clipboard comment is visible");
   Check(!ShouldShowCandidateComment(true, true, true), "horizontal comment remains one line");
+  Check(DefaultCandidateSelectedIndicator(true) == L"bottom_bar",
+        "horizontal layout defaults to bottom pill indicator");
+  Check(DefaultCandidateSelectedIndicator(false) == L"left_bar",
+        "vertical layout defaults to left pill indicator");
   Check(ShouldAnimateCandidateWindow(false, true, false, false, true),
         "animations run when all policies allow them");
   Check(!ShouldAnimateCandidateWindow(true, true, false, false, true),

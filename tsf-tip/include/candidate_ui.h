@@ -45,6 +45,7 @@ class CSrfCandidateListUIElement : public ITfCandidateListUIElementBehavior,
   void OnCandidatePinRequested(UINT indexInPage, bool pinned) override;
   void OnCandidateMenuCommand(UINT indexInPage, int command) override;
   void OnCandidateWheel(int wheelDelta) override;
+  void OnCandidatePageRequested(int pageDelta) override;
   void OnCandidateEnvironmentChanged() override;
   void OnCandidateAnchorRefreshed();
   void OnExternalOverlayStatusChanged();
@@ -134,8 +135,7 @@ class CSrfCandidateListUIElement : public ITfCandidateListUIElementBehavior,
   std::vector<bool> m_cachedPagePinnedItems;
   std::vector<bool> m_cachedPageClipboardItems;
   RECT m_cachedRenderAnchor = {};
-  UINT m_cachedRenderPage = 0;
-  UINT m_cachedRenderTotalPages = 0;
+  CandidatePageNavigation m_cachedRenderPages;
   UINT m_cachedRenderSelected = 0;
   bool m_externalOverlayVisible = false;
   uint64_t m_externalOverlayOwnerId = 0;

@@ -114,7 +114,7 @@
 斯里兰卡	si li lan ka	9761
 物理学家	wu li xue jia	9759
 不知不觉	bu zhi bu jue	9756
-哈佛大学	ha fu da xue	9754
+哈佛大学	ha fo da xue	9754
 显而易见	xian er yi jian	9752
 经济效益	jing ji xiao yi	9750
 美国国会	mei guo guo hui	9748
@@ -322,7 +322,7 @@
 颁奖典礼	ban jiang dian li	9312
 下定决心	xia ding jue xin	9310
 佛罗伦萨	fo luo lun sa	9308
-佛罗里达	fu luo li da	9306
+佛罗里达	fo luo li da	9306
 公安机关	gong an ji guan	9304
 太平天国	tai ping tian guo	9302
 并不知道	bing bu zhi dao	9299
@@ -1020,7 +1020,7 @@
 统治阶级	tong zhi jie ji	7829
 脱口而出	tuo kou er chu	7827
 长大成人	zhang da cheng ren	7825
-阿卜杜勒	a bo du lei	7823
+阿卜杜勒	a bo du le	7823
 一事无成	yi shi wu cheng	7821
 一针见血	yi zhen jian xie	7819
 三个代表	san ge dai biao	7817
@@ -1203,7 +1203,7 @@
 全球华人	quan qiu hua ren	7439
 公共安全	gong gong an quan	7437
 六中全会	liu zhong quan hui	7435
-列宁格勒	lie ning ge lei	7433
+列宁格勒	lie ning ge le	7433
 南方周末	nan fang zhou mo	7431
 卫生部长	wei sheng bu zhang	7429
 印度政府	yin du zheng fu	7426
@@ -1446,7 +1446,7 @@
 教育部门	jiao yu bu men	6918
 斯图加特	si tu jia te	6916
 昨天下午	zuo tian xia wu	6913
-洛克菲勒	luo ke fei lei	6911
+洛克菲勒	luo ke fei le	6911
 深恶痛绝	shen wu tong jue	6909
 现实主义	xian shi zhu yi	6907
 相似之处	xiang si zhi chu	6905
@@ -2206,7 +2206,7 @@
 主权国家	zhu quan guo jia	5362
 事实真相	shi shi zhen xiang	5359
 令人担忧	ling ren dan you	5357
-俄勒冈州	e lei gang zhou	5355
+俄勒冈州	e le gang zhou	5355
 信息产业	xin xi chan ye	5353
 倾盆大雨	qing pen da yu	5351
 充分利用	chong fen li yong	5349
@@ -2526,7 +2526,7 @@
 令人发指	ling ren fa zhi	4732
 众矢之的	zhong shi zhi di	4732
 优秀学生	you xiu xue sheng	4730
-克莱斯勒	ke lai si lei	4728
+克莱斯勒	ke lai si le	4728
 共同语言	gong tong yu yan	4726
 刑事拘留	xing shi ju liu	4724
 前一阵子	qian yi zhen zi	4721
@@ -2668,7 +2668,7 @@
 今年以来	jin nian yi lai	4454
 令人讨厌	ling ren tao yan	4452
 传统媒体	chuan tong mei ti	4450
-佛蒙特州	fu meng te zhou	4448
+佛蒙特州	fo meng te zhou	4448
 保护意识	bao hu yi shi	4445
 信口开河	xin kou kai he	4443
 倒行逆施	dao xing ni shi	4443
@@ -6647,7 +6647,7 @@
 不要出来	bu yao chu lai	2342
 朝思暮想	zhao si mu xiang	2342
 木已成舟	mu yi cheng zhou	2342
-比什凯克	bi shen kai ke	2342
+比什凯克	bi shi kai ke	2342
 他们可以	ta men ke yi	2341
 欲盖弥彰	yu gai mi zhang	2341
 求贤若渴	qiu xian ruo ke	2341

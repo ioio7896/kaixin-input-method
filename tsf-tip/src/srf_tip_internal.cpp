@@ -1220,18 +1220,6 @@ bool ParseClipboardQuickReading(const std::wstring& reading, UINT* outPage,
   return true;
 }
 
-std::wstring BuildClipboardQuickReading(UINT page, const std::wstring& filter) {
-  if (page == 0 && filter.empty()) return L"vvu";
-  if (page > 0 && filter.empty()) return L"vvu" + std::to_wstring(page + 1);
-  std::wstring out = L"vvu ";
-  if (page > 0) {
-    out += filter.empty() ? std::to_wstring(page + 1) : (L"p" + std::to_wstring(page + 1));
-    if (!filter.empty()) out += L" ";
-  }
-  out += filter;
-  return out;
-}
-
 bool IsAsciiPunctuationChar(wchar_t ch) {
   return ch >= 0x21 && ch <= 0x7e && !iswalnum(static_cast<wint_t>(ch));
 }

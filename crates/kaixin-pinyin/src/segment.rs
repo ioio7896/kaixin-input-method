@@ -132,6 +132,8 @@ pub struct ParseVariant {
     pub tail: Option<String>,
     pub source: ParseVariantSource,
     pub corrected_input: Option<String>,
+    /// The complete split had to give up a longer valid syllable to reach the end.
+    pub backtracked: bool,
 }
 
 fn strip_tone_digits(s: &str) -> String {
@@ -291,17 +293,13 @@ fn parse_exact_variant_prefix(
                 tail,
                 source: ParseVariantSource::Exact,
                 corrected_input: None,
+                backtracked: false,
             });
         }
     }
 
-    match split_full_pinyin_with_tail(trimmed, syllable_set) {
-        Ok((syllables, tail)) => variants.push(ParseVariant {
-            syllables,
-            tail,
-            source: ParseVariantSource::Exact,
-            corrected_input: None,
-        }),
+    match split_full_pinyin_variant(trimmed, syllable_set) {
+        Ok(variant) => variants.push(variant),
         Err(error) => base_err = Some(error),
     }
 
@@ -370,13 +368,29 @@ fn split_full_pinyin_with_tail(
     trimmed: &str,
     syllable_set: &HashSet<String>,
 ) -> Result<(Vec<String>, Option<String>), String> {
+    split_full_pinyin_variant(trimmed, syllable_set)
+        .map(|variant| (variant.syllables, variant.tail))
+}
+
+fn split_full_pinyin_variant(
+    trimmed: &str,
+    syllable_set: &HashSet<String>,
+) -> Result<ParseVariant, String> {
     let normalized: String = trimmed.chars().map(map_syllable_separator_chars).collect();
     let t = normalized.trim();
-    if t.chars().any(char::is_whitespace) {
-        split_with_whitespace(t, syllable_set)
+    let (syllables, tail, backtracked) = if t.chars().any(char::is_whitespace) {
+        let (syllables, tail) = split_with_whitespace(t, syllable_set)?;
+        (syllables, tail, false)
     } else {
-        split_continuous(t, syllable_set)
-    }
+        split_continuous(t, syllable_set)?
+    };
+    Ok(ParseVariant {
+        syllables,
+        tail,
+        source: ParseVariantSource::Exact,
+        corrected_input: None,
+        backtracked,
+    })
 }
 
 fn split_with_whitespace(
@@ -415,12 +429,14 @@ fn split_with_whitespace(
 fn split_continuous(
     trimmed: &str,
     syllable_set: &HashSet<String>,
-) -> Result<(Vec<String>, Option<String>), String> {
+) -> Result<(Vec<String>, Option<String>, bool), String> {
     let s = normalize_token(trimmed);
     let b = s.as_bytes();
-    // A greedy alias such as "nue" can consume the e in "nu er". Prefer a
-    // complete split over an alias that leaves an incomplete or invalid tail.
-    let complete = if s.is_ascii() && has_umlaut_alias(&s) {
+    // Greedy longest-match can consume one letter across a syllable boundary
+    // (for example "nue" in "nu er", "bie" in "bi er gai ci", or "hang" in
+    // "han guo"). Prefer a complete valid syllable segmentation whenever one
+    // exists, while keeping greedy/prefix behavior for incomplete or typo input.
+    let complete = if s.is_ascii() {
         let mut suffix = vec![false; b.len() + 1];
         suffix[b.len()] = true;
         for start in (0..b.len()).rev() {
@@ -434,6 +450,7 @@ fn split_continuous(
     };
     let mut i = 0;
     let mut out = Vec::new();
+    let mut backtracked = false;
     while i < b.len() {
         let mut found = None;
         for len in (1..=6).rev() {
@@ -443,12 +460,14 @@ fn split_continuous(
             let piece =
                 std::str::from_utf8(&b[i..i + len]).map_err(|_| "invalid utf-8".to_string())?;
             let syllable = canonical_pinyin_syllable(piece);
-            if syllable_set.contains(syllable)
-                && complete.as_ref().is_none_or(|suffix| suffix[i + len])
-            {
+            if !syllable_set.contains(syllable) {
+                continue;
+            }
+            if complete.as_ref().is_none_or(|suffix| suffix[i + len]) {
                 found = Some((syllable.to_string(), len));
                 break;
             }
+            backtracked = true;
         }
         if let Some((sy, len)) = found {
             out.push(sy);
@@ -456,12 +475,12 @@ fn split_continuous(
         } else {
             let tail = std::str::from_utf8(&b[i..]).unwrap_or_default();
             if prefix_is_valid_syllable(tail, syllable_set) {
-                return Ok((out, Some(tail.to_string())));
+                return Ok((out, Some(tail.to_string()), false));
             }
             return Err(format!("cannot split at tail: {}", tail));
         }
     }
-    Ok((out, None))
+    Ok((out, None, backtracked))
 }
 
 /// Form the lookup key after resolving aliases within explicit input boundaries.
@@ -473,7 +492,7 @@ pub fn compact_pinyin_key(input: &str, syllable_set: &HashSet<String>) -> String
     let mut key = String::with_capacity(normalized.len());
     for part in normalized.split(|ch: char| !ch.is_ascii_alphabetic()) {
         if has_umlaut_alias(part) {
-            if let Ok((syllables, tail)) = split_continuous(part, syllable_set) {
+            if let Ok((syllables, tail, _)) = split_continuous(part, syllable_set) {
                 for syllable in syllables {
                     key.push_str(&syllable);
                 }
@@ -505,6 +524,31 @@ fn umlaut_aliases_respect_syllable_boundaries() {
         assert_eq!(tail, None, "{input}");
         assert_eq!(compact_pinyin_key(input, &syllables), expected.concat());
     }
+}
+
+#[test]
+fn continuous_split_backtracks_across_boundary_traps_without_hiding_typos() {
+    let syllables = load_syllables(
+        "bi\nbie\ner\ngai\nci\nqiu\nji\njie\nfu\nla\nmi\nmie\nluo\nbo\nsi\n\
+         han\nhang\nguo\npan\npang\ngu\nchen\ncheng\nguang\nban\nbang\ngong\nshi\n\
+         suan\nsu\na\nni\nbei\njing\n",
+    );
+    for (input, expected) in [
+        ("biergaici", &["bi", "er", "gai", "ci"][..]),
+        ("qiujier", &["qiu", "ji", "er"]),
+        ("fulajimier", &["fu", "la", "ji", "mi", "er"]),
+        ("luobosibier", &["luo", "bo", "si", "bi", "er"]),
+        ("hanguo", &["han", "guo"]),
+        ("pangu", &["pan", "gu"]),
+        ("chenguang", &["chen", "guang"]),
+        ("bangongshi", &["ban", "gong", "shi"]),
+    ] {
+        let (parsed, tail) = split_full_pinyin_with_tail(input, &syllables).unwrap();
+        assert_eq!(parsed, expected, "{input}");
+        assert_eq!(tail, None, "{input}");
+    }
+    assert!(split_full_pinyin_with_tail("jisuanij", &syllables).is_err());
+    assert!(split_full_pinyin_with_tail("bejing", &syllables).is_err());
 }
 
 /// 枚举连续串的所有合法「完整」音节切分（如 `xian` → `xian` 与 `xi+an`），用于消歧常用词（西安等）。
@@ -608,6 +652,7 @@ fn merge_alternate_continuous_splittings(
             tail: None,
             source: ParseVariantSource::AlternateSplit,
             corrected_input: None,
+            backtracked: false,
         });
     }
 }
@@ -668,6 +713,7 @@ fn merge_phonetic_confusion_variants(
                 tail: None,
                 source: ParseVariantSource::SyllableConfusion,
                 corrected_input: Some(corrected),
+                backtracked: false,
             });
             added += 1;
             if added >= max_extra {
@@ -692,6 +738,7 @@ fn merge_phonetic_confusion_variants(
                     tail: None,
                     source: ParseVariantSource::PhoneticTypo,
                     corrected_input: Some(corrected),
+                    backtracked: false,
                 });
                 added += 1;
                 if added >= max_extra {
@@ -724,6 +771,7 @@ fn merge_input_typo_variants(
                     tail,
                     source: ParseVariantSource::KeyboardTypo,
                     corrected_input: Some(candidate),
+                    backtracked: false,
                 });
                 if seen.len() >= max_extra {
                     break;
@@ -1069,6 +1117,7 @@ fn expand_fuzzy_variants(
                 tail: None,
                 source,
                 corrected_input: variant.corrected_input.clone(),
+                backtracked: variant.backtracked,
             });
             if out.len() >= max_variants {
                 break;

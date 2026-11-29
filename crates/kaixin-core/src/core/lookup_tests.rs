@@ -619,3 +619,67 @@ fn published_lookup_state_is_stable_while_the_writer_learns_and_clears() {
     decoder.refresh_lookup_snapshot(&writer.lookup_snapshot());
     assert!(decoder.user_lexicon.lookup_input("kaixinceshi").is_none());
 }
+
+#[test]
+fn common_people_names_are_recalled_via_full_pinyin_without_hijacking_short_abbrev() {
+    let repo_lexicon = std::path::Path::new(env!("KAIXIN_SOURCE_DIR"))
+        .parent()
+        .expect("repository root")
+        .join("lexicon");
+    let mut engine = PinyinEngine::with_phrase_dir(Some(&repo_lexicon));
+    engine.clear_user_lexicon_for_eval();
+    engine.set_mode_flags(crate::core::MODE_JIANPIN | crate::core::MODE_MIXED_PINYIN);
+
+    for (input, expected) in [
+        ("geerbaqiaofu", "戈尔巴乔夫"),
+        ("yalishiduode", "亚里士多德"),
+        ("tuosituoyefusiji", "陀思妥耶夫斯基"),
+        ("chaikefusiji", "柴可夫斯基"),
+        ("mikailangjiluo", "米开朗基罗"),
+        ("maikeerjiekexun", "迈克尔杰克逊"),
+        ("biergaici", "比尔盖茨"),
+        ("qiujier", "丘吉尔"),
+        ("luobosibier", "罗伯斯庇尔"),
+        ("fulajimier", "弗拉基米尔"),
+        ("guailing", "谷爱凌"),
+        ("tuyouyou", "屠呦呦"),
+        ("qianlong", "乾隆"),
+        ("zengguofan", "曾国藩"),
+        ("zengzhiwei", "曾志伟"),
+        ("piaojinhui", "朴槿惠"),
+        ("shantianfang", "单田芳"),
+        ("zhaizhigang", "翟志刚"),
+        ("jiapingwa", "贾平凹"),
+        ("qianweichang", "钱伟长"),
+        ("xitele", "希特勒"),
+        ("feidele", "费德勒"),
+        ("bushier", "布什尔"),
+        ("saimiuer", "塞缪尔"),
+        ("hafodaxue", "哈佛大学"),
+    ] {
+        let candidates = engine.lookup_tsf_candidates(input);
+        assert_eq!(
+            candidates.first().map(String::as_str),
+            Some(expected),
+            "expected {expected} at #1 for {input}, got {:?}",
+            candidates.iter().take(5).collect::<Vec<_>>()
+        );
+    }
+
+    // Ensure default-enabled people_names does not crowd out high-frequency everyday words.
+    assert_eq!(
+        engine
+            .lookup_tsf_candidates("libai")
+            .first()
+            .map(String::as_str),
+        Some("礼拜")
+    );
+    let daily = engine.lookup_full("jqzx").0;
+    assert!(
+        daily
+            .iter()
+            .take(crate::core::TSF_PAGE_SIZE)
+            .any(|(phrase, _)| phrase == "敬请知悉"),
+        "daily four-char abbrev regressed: {daily:?}"
+    );
+}

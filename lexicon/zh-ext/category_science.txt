@@ -291,7 +291,7 @@
 波函数	bo han shu	6000
 波动	bo dong	6000
 波粒二象性	bo li er xiang xing	6000
-泰勒展开	tai lei zhan kai	6000
+泰勒展开	tai le zhan kai	6000
 洛伦兹力	luo lun zi li	6000
 活化能	huo hua neng	6000
 消去反应	xiao qu fan ying	6000

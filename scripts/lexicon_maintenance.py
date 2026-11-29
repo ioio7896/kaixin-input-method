@@ -24,6 +24,7 @@ FOLD_TARGETS = {
 REVIEWED_READING_SOURCES = {
     "lexicon/core/kaixin_polyphone.txt": "data_sources/kaixin/reviewed_core_polyphones.tsv",
     "lexicon/zh/kaixin_recall.txt": "data_sources/kaixin/reviewed_recall_readings.tsv",
+    "lexicon/zh-ext/people_names.txt": "data_sources/lexicon_fragments/zh-ext/people_names.txt",
 }
 
 

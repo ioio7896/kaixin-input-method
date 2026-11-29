@@ -1473,6 +1473,15 @@ fn read_config_version(config: &IniDoc) -> usize {
 
 fn apply_pre_model_config_migrations(config: &mut IniDoc) -> bool {
     let mut changed = canonicalize_legacy_app_rule_keys(config);
+    if config
+        .get("lexicon", "lexicon_people_names")
+        .is_some_and(|value| {
+            kaixin_common::is_legacy_people_names_default(read_config_version(config), value)
+        })
+    {
+        config.remove_key("lexicon", "lexicon_people_names");
+        changed = true;
+    }
     changed |= repair_legacy_mojibake_directory(config, "screenshot", "save_dir");
     changed |= repair_legacy_mojibake_directory(config, "screenshot", "silent_copy_dir");
     changed |= repair_legacy_mojibake_directory(config, "ocr", "screenshot_save_dir");

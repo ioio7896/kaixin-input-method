@@ -34,10 +34,12 @@ namespace {
 
 }  // namespace
 
-SIZE MeasureSingleLine(HDC hdc, HFONT font, const std::wstring& text, UINT dpiOverride = 0) {
+SIZE MeasureSingleLine(HDC hdc, HFONT font, const std::wstring& text, UINT dpiOverride = 0,
+                       bool tabularNums = false) {
   if (!hdc || !font || text.empty()) return {};
   SIZE dwriteSize = {};
-  if (GetDirectTextRenderer().MeasureSingleLine(hdc, font, text, &dwriteSize, dpiOverride)) {
+  if (GetDirectTextRenderer().MeasureSingleLine(hdc, font, text, &dwriteSize, dpiOverride,
+                                                tabularNums)) {
     return dwriteSize;
   }
   font = ResolveTextFont(font, text);
@@ -48,59 +50,20 @@ SIZE MeasureSingleLine(HDC hdc, HFONT font, const std::wstring& text, UINT dpiOv
   return size;
 }
 
-void CandidateItemPaintCache::Release() {
-  if (memDc && oldBitmap) {
-    SelectObject(memDc, oldBitmap);
-    oldBitmap = nullptr;
-  }
-  DeleteGdiObject(bitmap);
-  bitmap = nullptr;
-  if (memDc) {
-    DeleteDC(memDc);
-    memDc = nullptr;
-  }
-  w = 0;
-  h = 0;
-  itemIndex = SIZE_MAX;
-  generation = 0;
-  contentRevision = 0;
-  sourceRect = {};
-  selected = false;
-  hot = false;
-  pressed = false;
-  valid = false;
-}
-
-bool CandidateItemPaintCache::Ensure(HDC refDc, int width, int height) {
-  if (width <= 0 || height <= 0) return false;
-  if (memDc && bitmap && w == width && h == height) return true;
-  Release();
-  memDc = CreateCompatibleDC(refDc);
-  if (!memDc) return false;
-  bitmap = CreateCompatibleBitmap(refDc, width, height);
-  if (!bitmap) {
-    DeleteDC(memDc);
-    memDc = nullptr;
-    return false;
-  }
-  oldBitmap = static_cast<HBITMAP>(SelectObject(memDc, bitmap));
-  w = width;
-  h = height;
-  return true;
-}
-
 SIZE CCandidateWindow::MeasureSingleLineCached(HDC hdc, HFONT font, const std::wstring& text) {
   if (!hdc || !font || text.empty()) return {};
   MeasuredTextCache* cache = nullptr;
+  bool tabular = false;
   if (font == m_titleFont) {
     cache = &m_titleSizeCache;
   } else if (font == m_metaFont) {
     cache = &m_pageTextSizeCache;
+    tabular = true;
   }
   if (cache && cache->Matches(font, m_dpi, text)) {
     return cache->size;
   }
-  SIZE size = MeasureSingleLine(hdc, font, text, m_dpi);
+  SIZE size = MeasureSingleLine(hdc, font, text, m_dpi, tabular);
   if (cache) {
     cache->text = text;
     cache->font = font;
@@ -117,7 +80,7 @@ SIZE CCandidateWindow::MeasureLabelCached(HDC hdc, const std::wstring& text, siz
   if (cache.Matches(m_labelFont, m_dpi, text)) {
     return cache.size;
   }
-  SIZE size = MeasureSingleLine(hdc, m_labelFont, text, m_dpi);
+  SIZE size = MeasureSingleLine(hdc, m_labelFont, text, m_dpi, true);
   cache.text = text;
   cache.font = m_labelFont;
   cache.dpi = m_dpi;
@@ -536,9 +499,6 @@ bool FontSupportsProbeText(HDC dc, HFONT font) {
   return false;
 }
 
-void DrawTextBlock(HDC hdc, HFONT font, COLORREF color, const std::wstring& text, RECT rect,
-                   UINT format, UINT dpiOverride = 0);
-
 bool PrimeCandidateRenderResources(HFONT titleFont, HFONT bodyFont, HFONT bodyStrongFont,
                                    HFONT metaFont, HFONT labelFont, HFONT chipFont) {
   if (!titleFont || !bodyFont || !bodyStrongFont || !metaFont || !labelFont || !chipFont) {
@@ -548,8 +508,17 @@ bool PrimeCandidateRenderResources(HFONT titleFont, HFONT bodyFont, HFONT bodySt
   HDC screenDc = GetDC(nullptr);
   if (!screenDc) return false;
 
-  HDC memDc = CreateCompatibleDC(screenDc);
-  HBITMAP bitmap = memDc ? CreateCompatibleBitmap(screenDc, 64, 64) : nullptr;
+  BITMAPINFO bmi = {};
+  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth = 64;
+  bmi.bmiHeader.biHeight = -64;
+  bmi.bmiHeader.biPlanes = 1;
+  bmi.bmiHeader.biBitCount = 32;
+  bmi.bmiHeader.biCompression = BI_RGB;
+  void* bits = nullptr;
+  HDC memDc = CreateCompatibleDC(nullptr);
+  HBITMAP bitmap = memDc ? CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0)
+                         : nullptr;
   HGDIOBJ oldBitmap = nullptr;
   if (memDc && bitmap) oldBitmap = SelectObject(memDc, bitmap);
 
@@ -564,8 +533,8 @@ bool PrimeCandidateRenderResources(HFONT titleFont, HFONT bodyFont, HFONT bodySt
       MeasureSingleLine(screenDc, titleFont, L"1 / 9").cx > 0 &&
       MeasureSingleLine(screenDc, bodyFont, L"\u5f00\u5fc3\u8f93\u5165\u6cd5").cx > 0 &&
       MeasureSingleLine(screenDc, bodyStrongFont, L"\u5f00\u5fc3\u8f93\u5165\u6cd5").cx > 0 &&
-      MeasureSingleLine(screenDc, metaFont, L"1 / 1").cx > 0 &&
-      MeasureSingleLine(screenDc, labelFont, L"ni").cx > 0 &&
+      MeasureSingleLine(screenDc, metaFont, L"1/1", 0, true).cx > 0 &&
+      MeasureSingleLine(screenDc, labelFont, L"1", 0, true).cx > 0 &&
       MeasureSingleLine(screenDc, chipFont, L"ABC").cx > 0;
 
   const RECT bounds = {0, 0, 64, 64};
@@ -580,13 +549,28 @@ bool PrimeCandidateRenderResources(HFONT titleFont, HFONT bodyFont, HFONT bodySt
 
 #include "candidate_window_parts/candidate_window_layout.ipp"
 
-int CCandidateWindow::ShadowMargin() const {
+CandidateShadowInsets CCandidateWindow::ComputeShadowInsets() const {
   const CandidateColors& colors = *m_colors;
   if (!colors.shadowEnabled || colors.shadowOpacity <= 0.001f || colors.shadowSize <= 0 ||
       m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast) {
-    return 0;
+    return {};
   }
-  return ScaleForDpi(std::clamp(colors.shadowSize, 0, 24), m_dpi);
+  const int spread = std::max(Scale(4), Scale(std::clamp(colors.shadowSize, 1, 24)));
+  const int offsetY = std::clamp(Scale(3), 1, std::max(2, spread / 2));
+  const int tail = Scale(2);
+  CandidateShadowInsets insets = {};
+  insets.spread = spread;
+  insets.offsetY = offsetY;
+  insets.left = spread + tail;
+  insets.right = spread + tail;
+  insets.top = std::max(Scale(2), spread - offsetY / 2 + tail);
+  insets.bottom = spread + offsetY + tail;
+  return insets;
+}
+
+int CCandidateWindow::ShadowMargin() const {
+  const CandidateShadowInsets insets = ComputeShadowInsets();
+  return std::max({insets.left, insets.top, insets.right, insets.bottom});
 }
 
 int ResolveFontWeight(int value, int fallback, int minWeight = 300, int maxWeight = 800) {
@@ -611,59 +595,7 @@ int MeasureWrappedHeight(HDC hdc, HFONT font, const std::wstring& text, int widt
   return std::max(0, static_cast<int>(rc.bottom - rc.top));
 }
 
-void DrawTextBlock(HDC hdc, HFONT font, COLORREF color, const std::wstring& text, RECT rect,
-                   UINT format, UINT dpiOverride) {
-  if (!hdc || !font || text.empty()) return;
-  if (GetDirectTextRenderer().DrawTextBlock(hdc, font, color, text, rect, format | DT_NOPREFIX,
-                                            dpiOverride)) {
-    return;
-  }
-  font = ResolveTextFont(font, text);
-  HGDIOBJ oldFont = SelectObject(hdc, font);
-  SetBkMode(hdc, TRANSPARENT);
-  SetTextColor(hdc, color);
-  DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rect, format | DT_NOPREFIX);
-  if (oldFont) SelectObject(hdc, oldFont);
-}
-
-void DrawTextBlockWithOutline(HDC hdc, HFONT font, COLORREF color, COLORREF outline,
-                              const std::wstring& text, RECT rect, UINT format) {
-  if (!hdc || !font || text.empty()) return;
-  bool dwriteComplete = true;
-  for (int dy = -1; dy <= 1; ++dy) {
-    for (int dx = -1; dx <= 1; ++dx) {
-      if (dx == 0 && dy == 0) continue;
-      RECT shadowRect = rect;
-      OffsetRect(&shadowRect, dx, dy);
-      dwriteComplete = GetDirectTextRenderer().DrawTextBlock(hdc, font, outline, text, shadowRect,
-                                                             format | DT_NOPREFIX) &&
-                       dwriteComplete;
-    }
-  }
-  dwriteComplete =
-      GetDirectTextRenderer().DrawTextBlock(hdc, font, color, text, rect, format | DT_NOPREFIX) &&
-      dwriteComplete;
-  if (dwriteComplete) return;
-
-  font = ResolveTextFont(font, text);
-  HGDIOBJ oldFont = SelectObject(hdc, font);
-  SetBkMode(hdc, TRANSPARENT);
-  for (int dy = -1; dy <= 1; ++dy) {
-    for (int dx = -1; dx <= 1; ++dx) {
-      if (dx == 0 && dy == 0) continue;
-      RECT shadowRect = rect;
-      OffsetRect(&shadowRect, dx, dy);
-      SetTextColor(hdc, outline);
-      DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &shadowRect,
-                format | DT_NOPREFIX);
-    }
-  }
-  SetTextColor(hdc, color);
-  DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rect, format | DT_NOPREFIX);
-  if (oldFont) SelectObject(hdc, oldFont);
-}
-
-// Bounded per-thread GDI handles. Restore selected objects before another lookup.
+// Bounded per-thread GDI handles used by the safety fallback path.
 struct GdiCache {
   struct BrushSlot {
     COLORREF color = CLR_INVALID;
@@ -722,240 +654,15 @@ void srf_candidate_window_detail::ResetGdiCache() {
   GetGdiCache().Reset();
 }
 
-void FillBorderedRoundRect(HDC hdc, const RECT& rect, COLORREF fill, COLORREF border, int radius,
-                           int strokeWidth) {
-  HBRUSH brush = CreateSolidBrush(fill);
-  HPEN pen = CreatePen(PS_SOLID, std::max(1, strokeWidth), border);
-  HGDIOBJ oldBrush = SelectObject(hdc, brush);
-  HGDIOBJ oldPen = SelectObject(hdc, pen);
-  RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-  if (oldPen) SelectObject(hdc, oldPen);
-  if (oldBrush) SelectObject(hdc, oldBrush);
-  DeleteGdiObject(pen);
-  DeleteGdiObject(brush);
-}
-
-void FillSolidRect(HDC hdc, const RECT& rect, COLORREF color) {
-  FillRect(hdc, &rect, GetGdiCache().GetBrush(color));
-}
-
-void FillGradientRect(HDC hdc, const RECT& rect, COLORREF colorTop, COLORREF colorBottom) {
-  TRIVERTEX vertex[2] = {};
-  vertex[0].x = rect.left;
-  vertex[0].y = rect.top;
-  vertex[0].Red = GetRValue(colorTop) << 8;
-  vertex[0].Green = GetGValue(colorTop) << 8;
-  vertex[0].Blue = GetBValue(colorTop) << 8;
-  vertex[0].Alpha = 0xff00;
-  vertex[1].x = rect.right;
-  vertex[1].y = rect.bottom;
-  vertex[1].Red = GetRValue(colorBottom) << 8;
-  vertex[1].Green = GetGValue(colorBottom) << 8;
-  vertex[1].Blue = GetBValue(colorBottom) << 8;
-  vertex[1].Alpha = 0xff00;
-  GRADIENT_RECT gRect = {0, 1};
-  GradientFill(hdc, vertex, 2, &gRect, 1, GRADIENT_FILL_RECT_V);
-}
-
-void FillBackground(HDC hdc, const RECT& rect, const CandidateColors& colors) {
-  if (colors.windowBgTo != CLR_INVALID) {
-    FillGradientRect(hdc, rect, colors.windowBg, colors.windowBgTo);
-  } else {
-    FillSolidRect(hdc, rect, colors.windowBg);
-  }
-}
-
-void FillHeaderBackground(HDC hdc, const RECT& rect, const CandidateColors& colors) {
-  if (colors.headerBgTo != CLR_INVALID) {
-    FillGradientRect(hdc, rect, colors.headerBg, colors.headerBgTo);
-  } else {
-    FillSolidRect(hdc, rect, colors.headerBg);
-  }
-}
-
-void DrawDivider(HDC hdc, int y, int left, int right, const CandidateColors& colors,
-                 int strokeWidth) {
-  if (colors.divider == CLR_INVALID) return;
-  const COLORREF divColor = AlphaBlendColor(colors.divider, colors.windowBg, colors.dividerOpacity);
-  HPEN pen = GetGdiCache().GetPen(divColor, strokeWidth);
-  HGDIOBJ oldPen = SelectObject(hdc, pen);
-  MoveToEx(hdc, left, y, nullptr);
-  LineTo(hdc, right, y);
-  if (oldPen) SelectObject(hdc, oldPen);
-}
-
-double SignedDistanceToRoundedRect(double x, double y, double left, double top, double right,
-                                   double bottom, double radius) {
-  const double cx = (left + right) * 0.5;
-  const double cy = (top + bottom) * 0.5;
-  const double hx = std::max(0.0, (right - left) * 0.5);
-  const double hy = std::max(0.0, (bottom - top) * 0.5);
-  const double r = std::clamp(radius, 0.0, std::min(hx, hy));
-  const double qx = std::abs(x - cx) - (hx - r);
-  const double qy = std::abs(y - cy) - (hy - r);
-  if (qx <= 0.0 || qy <= 0.0) return std::max(qx, qy) - r;
-  return std::sqrt(qx * qx + qy * qy) - r;
-}
-
-struct SoftShadowCache {
-  HDC memDc = nullptr;
-  HBITMAP bitmap = nullptr;
-  HBITMAP oldBitmap = nullptr;
-  int bitmapW = 0;
-  int bitmapH = 0;
-  int rectW = 0;
-  int rectH = 0;
-  int radius = 0;
-  int spread = 0;
-  int maxAlpha = 0;
-
-  ~SoftShadowCache() { Reset(); }
-
-  void Reset() {
-    if (memDc && oldBitmap) {
-      SelectObject(memDc, oldBitmap);
-      oldBitmap = nullptr;
-    }
-    DeleteGdiObject(bitmap);
-    bitmap = nullptr;
-    if (memDc) {
-      DeleteDC(memDc);
-      memDc = nullptr;
-    }
-    bitmapW = 0;
-    bitmapH = 0;
-    rectW = 0;
-    rectH = 0;
-    radius = 0;
-    spread = 0;
-    maxAlpha = 0;
-  }
-
-  bool Ensure(int nextRectW, int nextRectH, int nextRadius, int nextSpread, int nextMaxAlpha) {
-    if (bitmap && memDc && rectW == nextRectW && rectH == nextRectH && radius == nextRadius &&
-        spread == nextSpread && maxAlpha == nextMaxAlpha) {
-      return true;
-    }
-    Reset();
-    if (nextRectW <= 0 || nextRectH <= 0 || nextSpread <= 0 || nextMaxAlpha <= 0) return false;
-
-    bitmapW = nextRectW + nextSpread * 2;
-    bitmapH = nextRectH + nextSpread * 2;
-    BITMAPINFO bmi = {};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = bitmapW;
-    bmi.bmiHeader.biHeight = -bitmapH;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* rawBits = nullptr;
-    bitmap = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &rawBits, nullptr, 0);
-    if (!bitmap || !rawBits) {
-      Reset();
-      return false;
-    }
-
-    auto* pixels = static_cast<std::uint32_t*>(rawBits);
-    const double left = static_cast<double>(nextSpread);
-    const double top = static_cast<double>(nextSpread);
-    const double right = left + static_cast<double>(nextRectW);
-    const double bottom = top + static_cast<double>(nextRectH);
-    const double spreadD = static_cast<double>(nextSpread);
-    const double radiusD = static_cast<double>(nextRadius);
-    for (int y = 0; y < bitmapH; ++y) {
-      for (int x = 0; x < bitmapW; ++x) {
-        const double distance =
-            SignedDistanceToRoundedRect(static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5,
-                                        left, top, right, bottom, radiusD);
-        // Only the area outside the rounded rect is allowed to receive shadow
-        // alpha. The candidate window currently paints into its client rect,
-        // so giving the inside area alpha would darken the whole candidate bar.
-        if (distance <= 0.0 || distance > spreadD) {
-          pixels[y * bitmapW + x] = 0;
-          continue;
-        }
-        const double t = std::clamp(1.0 - std::max(0.0, distance) / spreadD, 0.0, 1.0);
-        const int alpha = std::clamp(static_cast<int>(std::lround(nextMaxAlpha * t * t)), 0, 255);
-        pixels[y * bitmapW + x] = static_cast<std::uint32_t>(alpha) << 24;
-      }
-    }
-
-    memDc = CreateCompatibleDC(nullptr);
-    if (!memDc) {
-      Reset();
-      return false;
-    }
-    oldBitmap = static_cast<HBITMAP>(SelectObject(memDc, bitmap));
-    rectW = nextRectW;
-    rectH = nextRectH;
-    radius = nextRadius;
-    spread = nextSpread;
-    maxAlpha = nextMaxAlpha;
-    return true;
-  }
-};
-
-SoftShadowCache& GetSoftShadowCache() {
-  thread_local SoftShadowCache cache;
-  return cache;
-}
-
-void FillBorderedRoundRectCached(HDC hdc, const RECT& rect, COLORREF fill, COLORREF border,
-                                 int radius, int strokeWidth) {
-  GdiCache& cache = GetGdiCache();
-  HGDIOBJ oldBrush = SelectObject(hdc, cache.GetBrush(fill));
-  HGDIOBJ oldPen = SelectObject(hdc, cache.GetPen(border, strokeWidth));
-  RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-  if (oldPen) SelectObject(hdc, oldPen);
-  if (oldBrush) SelectObject(hdc, oldBrush);
-}
-
-void DrawRoundRectBorderCached(HDC hdc, const RECT& rect, COLORREF border, int radius,
-                               int strokeWidth) {
-  GdiCache& cache = GetGdiCache();
-  HGDIOBJ oldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-  HGDIOBJ oldPen = SelectObject(hdc, cache.GetPen(border, strokeWidth));
-  RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-  if (oldPen) SelectObject(hdc, oldPen);
-  if (oldBrush) SelectObject(hdc, oldBrush);
-}
-
-void FillBackgroundClippedToRoundRect(HDC hdc, const RECT& rect, const CandidateColors& colors,
-                                      int radius) {
-  if (radius <= 0) {
-    FillBackground(hdc, rect, colors);
-    return;
-  }
-  HRGN clip =
-      CreateRoundRectRgn(rect.left, rect.top, rect.right + 1, rect.bottom + 1, radius, radius);
-  if (!clip) {
-    FillBackground(hdc, rect, colors);
-    return;
-  }
-  const int saved = SaveDC(hdc);
-  SelectClipRgn(hdc, clip);
-  FillBackground(hdc, rect, colors);
-  if (saved != 0) RestoreDC(hdc, saved);
-  DeleteObject(clip);
-}
-
-void FillHeaderBackgroundClippedToRoundRect(HDC hdc, const RECT& rect,
-                                            const CandidateColors& colors, int radius) {
-  if (radius <= 0) {
-    FillHeaderBackground(hdc, rect, colors);
-    return;
-  }
-  HRGN clip =
-      CreateRoundRectRgn(rect.left, rect.top, rect.right + 1, rect.bottom + 1, radius, radius);
-  if (!clip) {
-    FillHeaderBackground(hdc, rect, colors);
-    return;
-  }
-  const int saved = SaveDC(hdc);
-  SelectClipRgn(hdc, clip);
-  FillHeaderBackground(hdc, rect, colors);
-  if (saved != 0) RestoreDC(hdc, saved);
-  DeleteObject(clip);
+void DrawTextGdiFallback(HDC hdc, HFONT font, COLORREF color, const std::wstring& text, RECT rect,
+                         UINT format) {
+  if (!hdc || !font || text.empty()) return;
+  font = ResolveTextFont(font, text);
+  HGDIOBJ oldFont = SelectObject(hdc, font);
+  SetBkMode(hdc, TRANSPARENT);
+  SetTextColor(hdc, color);
+  DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rect, format | DT_NOPREFIX);
+  if (oldFont) SelectObject(hdc, oldFont);
 }
 
 bool CandidateWindowResourceStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) {
@@ -1112,7 +819,8 @@ bool CandidateWindowLayoutStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) 
          a.candidateScalePercent == b.candidateScalePercent &&
          a.candidateOverlayAnchor == b.candidateOverlayAnchor &&
          a.candidateFullscreenPlacement == b.candidateFullscreenPlacement &&
-         a.skinFontWeight == b.skinFontWeight &&
+         a.skinShadowEnabled == b.skinShadowEnabled && a.skinShadowSize == b.skinShadowSize &&
+         a.skinShadowOpacity == b.skinShadowOpacity && a.skinFontWeight == b.skinFontWeight &&
          a.skinSelectedFontWeight == b.skinSelectedFontWeight &&
          a.skinLabelFontWeight == b.skinLabelFontWeight &&
          a.skinChipFontWeight == b.skinChipFontWeight && a.skinOuterPadX == b.skinOuterPadX &&
@@ -1220,14 +928,18 @@ void CCandidateWindow::RefreshSystemAppearance() {
                L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &bytes);
   m_systemTheme = m_systemHighContrast ? SrfThemeMode::HighContrast
                                        : (light ? SrfThemeMode::Light : SrfThemeMode::Dark);
+  const CandidateShadowInsets oldInsets = m_shadowInsets;
   *m_colors = ResolveColors(m_style, m_systemTheme);
+  const CandidateShadowInsets nextInsets = ComputeShadowInsets();
   ++m_paintGeneration;
-  m_staticPaintDirty = true;
   m_fullPaintDirty = true;
+  if (oldInsets != nextInsets) {
+    m_layoutDirty = true;
+    m_needsMeasure = true;
+  }
   if (m_hwnd) {
     if (!MotionEnabled()) CancelAnimations(true);
-    UpdateShadowWindow();
-    InvalidateRect(m_hwnd, nullptr, FALSE);
+    if (IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
   }
 }
 
@@ -1263,13 +975,16 @@ void CCandidateWindow::SetGameOverlay(bool enabled, bool fullscreen, HWND target
     CancelAnimations(true);
     m_hotIndex = -1;
     m_pressedIndex = -1;
+    m_pageNavHot = 0;
+    m_pageNavPressed = 0;
     m_rightPressedIndex = -1;
     m_trackingMouse = false;
   }
   if (placementChanged) {
     m_layoutDirty = true;
     m_needsMeasure = true;
-    m_measuredClientSize = {};
+    m_measuredCardSize = {};
+    m_measuredWindowSize = {};
   }
   ApplyMouseTransparency();
 }
@@ -1282,17 +997,16 @@ void CCandidateWindow::SetStyle(const SrfUIStyle& style) {
   const bool abbreviateChanged =
       m_style.candidateAbbreviateLength != style.candidateAbbreviateLength;
   const bool horizontalChanged = m_style.candidateHorizontal != style.candidateHorizontal;
-  const bool cornerRadiusChanged = m_style.skinLoaded != style.skinLoaded ||
-                                   m_style.skinCornerRadius != style.skinCornerRadius ||
-                                   m_style.candidateLayoutVariant != style.candidateLayoutVariant;
   const bool layoutChanged = !CandidateWindowLayoutStyleEquals(m_style, style);
   const bool fontChanged = !CandidateWindowResourceStyleEquals(m_style, style);
   const bool paintChanged = !CandidateWindowPaintStyleEquals(m_style, style);
+  const CandidateShadowInsets oldInsets = m_shadowInsets;
   m_style = style;
   *m_colors = ResolveColors(m_style, m_systemTheme);
+  const bool shadowInsetsChanged = oldInsets != ComputeShadowInsets();
   ++m_paintGeneration;
   m_pendingStyleUpdate = true;
-  m_pendingLayoutStyleUpdate = layoutChanged;
+  m_pendingLayoutStyleUpdate = layoutChanged || shadowInsetsChanged;
   if (!m_style.candidateRightClick && m_pinMenuVisible) {
     m_pinMenuVisible = false;
     m_pinMenuIndex = 0;
@@ -1306,26 +1020,25 @@ void CCandidateWindow::SetStyle(const SrfUIStyle& style) {
     m_pinMenuBlockRect = {};
     m_pinMenuSourceRect = {};
     m_layoutDirty = true;
-    m_staticPaintDirty = true;
   }
   if (abbreviateChanged || horizontalChanged) RebuildDisplayItems();
-  if (layoutChanged) {
+  if (layoutChanged || shadowInsetsChanged) {
     m_layoutDirty = true;
     m_needsMeasure = true;
-    m_staticPaintDirty = true;
-    m_measuredClientSize = {};
+    m_fullPaintDirty = true;
+    m_measuredCardSize = {};
+    m_measuredWindowSize = {};
     m_itemRects.clear();
+    m_pagePrevRect = {};
+    m_pageNextRect = {};
     m_pinMenuRect = {};
     m_pinMenuPinRect = {};
     m_pinMenuUnpinRect = {};
     m_pinMenuRemoveRect = {};
     m_pinMenuBlockRect = {};
     m_pinMenuSourceRect = {};
-    ReleaseItemPaintCaches();
   } else if (paintChanged || fontChanged) {
     m_fullPaintDirty = true;
-    m_staticPaintDirty = true;
-    ReleaseItemPaintCaches();
   }
   if (fontChanged) m_fontsDirty = true;
   if (!MotionEnabled() &&
@@ -1333,25 +1046,17 @@ void CCandidateWindow::SetStyle(const SrfUIStyle& style) {
        m_pressAnimationActive || m_pageAnimationActive)) {
     CancelAnimations(true);
   }
-  if (opacityChanged) {
-    ApplyWindowOpacity();
-    UpdateShadowWindow();
-  }
   if (topmostChanged && m_hwnd) {
     SetWindowPos(m_hwnd, m_style.candidateTopmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-    if (m_shadowHwnd) {
-      SetWindowPos(m_shadowHwnd, m_hwnd, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+  }
+  if (m_hwnd && IsWindowVisible(m_hwnd)) {
+    if (opacityChanged && !layoutChanged && !shadowInsetsChanged && !paintChanged && !fontChanged) {
+      PresentLayeredWindow(true);
+    } else if (paintChanged || fontChanged || layoutChanged || shadowInsetsChanged) {
+      PresentLayeredWindow(false);
     }
   }
-  if (cornerRadiusChanged && m_hwnd) {
-    RECT client = {};
-    GetClientRect(m_hwnd, &client);
-    ApplyWindowRegion(client.right - client.left, client.bottom - client.top, TRUE);
-    UpdateShadowWindow();
-  }
-  if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 void CCandidateWindow::PrepareResources() {
@@ -1372,8 +1077,8 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
                             const std::vector<std::wstring>& pageComments,
                             const std::vector<std::wstring>& pageLabels,
                             const std::vector<bool>& pagePinnedItems,
-                            const std::vector<bool>& pageClipboardItems, UINT pageIndex,
-                            UINT totalPages, UINT selectedInPage, const RECT& anchorRect,
+                            const std::vector<bool>& pageClipboardItems, CandidatePageNavigation pages,
+                            UINT selectedInPage, const RECT& anchorRect,
                             const std::vector<std::wstring>& modeTags, bool interactive,
                             bool pendingVisual) {
   if (!EnsureWindow()) return;
@@ -1383,6 +1088,8 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     if (GetCapture() == m_hwnd) ReleaseCapture();
     m_hotIndex = -1;
     m_pressedIndex = -1;
+    m_pageNavHot = 0;
+    m_pageNavPressed = 0;
     m_rightPressedIndex = -1;
     m_pinMenuVisible = false;
     m_pinMenuIndex = 0;
@@ -1408,10 +1115,7 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     if (i < pagePinnedItems.size()) nextPinned[i] = pagePinnedItems[i];
     if (i < pageClipboardItems.size()) nextClipboard[i] = pageClipboardItems[i];
   }
-  const UINT nextTotalPages = std::max(1u, totalPages);
-  // The window keeps a zero-based page index. Callers that expose a page
-  // number to users convert to 1-based only when formatting the badge.
-  const UINT nextPageIndex = std::min(pageIndex, nextTotalPages - 1);
+  const bool pageChanged = m_pages.localPage != pages.localPage || m_pages.batch != pages.batch;
   const UINT nextSelectedInPage =
       pageItems.empty() ? 0 : std::min(selectedInPage, static_cast<UINT>(pageItems.size() - 1));
   const bool selectionChangesClipboardLayout =
@@ -1420,7 +1124,7 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
   if (m_pinMenuVisible &&
       (m_title != title || m_items != pageItems || m_comments != nextComments ||
        m_labels != nextLabels || m_pinnedItems != nextPinned || m_clipboardItems != nextClipboard ||
-       m_modeTags != modeTags || m_pageIndex != nextPageIndex || m_totalPages != nextTotalPages ||
+       m_modeTags != modeTags || !(m_pages == pages) ||
        m_pinMenuIndex >= pageItems.size() || m_pinMenuIndex != nextSelectedInPage)) {
     m_pinMenuVisible = false;
     m_pinMenuIndex = 0;
@@ -1436,10 +1140,11 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     m_layoutDirty = true;
   }
 
+  // Fast path: selection-only or pure style update on an already visible identical page.
   if (wasVisible && !m_needsMeasure && !selectionChangesClipboardLayout && !m_layoutDirty &&
       m_hasAnchorRect && m_title == title && m_items == pageItems && m_comments == nextComments &&
       m_labels == nextLabels && m_pinnedItems == nextPinned && m_clipboardItems == nextClipboard &&
-      m_modeTags == modeTags && m_pageIndex == nextPageIndex && m_totalPages == nextTotalPages &&
+      m_modeTags == modeTags && m_pages == pages &&
       m_interactive == interactive && m_pendingVisual == pendingVisual &&
       EqualRect(&m_anchorRect, &anchorRect) && m_dpi == nextDpi &&
       m_lastLayoutHorizontal == m_style.candidateHorizontal &&
@@ -1464,29 +1169,16 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     const bool deferImmediatePaint =
         ShouldDeferImmediatePaint(updateKind, wasVisible, m_lastShowTick, showTick);
     if (!deferImmediatePaint) m_lastShowTick = showTick;
-    if (!IsWindowVisible(m_hwnd)) {
-      StartShowAnimation();
-      ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-      ShowShadowWindow();
-    } else {
-      ShowShadowWindow();
-    }
     ScheduleOverlayEnvironmentPoll();
     if (previousSelected != m_selectedInPage) {
+      m_fullPaintDirty = true;
       StartSelectionAnimation(static_cast<int>(previousSelected),
                               static_cast<int>(m_selectedInPage));
-      if (!needsFullPaint) {
-        InvalidateCandidateIndex(static_cast<int>(previousSelected));
-        InvalidateCandidateIndex(static_cast<int>(m_selectedInPage));
-      }
-    }
-    if (needsFullPaint) {
-      InvalidateRect(m_hwnd, nullptr, FALSE);
     }
     if ((previousSelected != m_selectedInPage || needsFullPaint) && !deferImmediatePaint) {
-      FlushPendingInvalidates();
-      UpdateWindow(m_hwnd);
+      PresentLayeredWindow(false);
     } else if ((previousSelected != m_selectedInPage || needsFullPaint) && deferImmediatePaint) {
+      m_fullPaintDirty = true;
       ScheduleDeferredPaint(showTick);
     }
     m_pendingStyleUpdate = false;
@@ -1499,13 +1191,14 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
 
   const bool previousHadAnchor = m_hasAnchorRect;
   const bool sameCandidatePage = wasVisible && m_hasAnchorRect && m_title == title &&
-                                 m_modeTags == modeTags && m_pageIndex == nextPageIndex &&
+                                 m_modeTags == modeTags && !pageChanged &&
                                  m_dpi == nextDpi && EqualRect(&m_anchorRect, &anchorRect) &&
                                  !m_pendingStyleUpdate && !m_layoutDirty &&
                                  m_lastLayoutHorizontal == m_style.candidateHorizontal &&
                                  m_lastLayoutVariant == m_style.candidateLayoutVariant;
   const bool sameInteractiveContext = m_hasAnchorRect && m_title == title &&
-                                      m_modeTags == modeTags && m_totalPages == nextTotalPages &&
+                                      m_modeTags == modeTags &&
+                                      m_pages.DisplayCount() == pages.DisplayCount() &&
                                       EqualRect(&m_anchorRect, &anchorRect) && m_dpi == nextDpi &&
                                       m_lastLayoutHorizontal == m_style.candidateHorizontal &&
                                       m_lastLayoutVariant == m_style.candidateLayoutVariant;
@@ -1517,7 +1210,7 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
              m_dpi != nextDpi || m_lastLayoutHorizontal != m_style.candidateHorizontal ||
              m_lastLayoutVariant != m_style.candidateLayoutVariant) {
     updateKind = CandidateWindowUpdateKind::Layout;
-  } else if (sameInteractiveContext && m_pageIndex != nextPageIndex) {
+  } else if (sameInteractiveContext && pageChanged) {
     updateKind = CandidateWindowUpdateKind::Page;
   }
   if (updateKind == CandidateWindowUpdateKind::Content ||
@@ -1533,50 +1226,22 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
   if (!deferImmediatePaint) m_lastShowTick = showTick;
 
   const bool itemsChanged = m_items != pageItems;
-  if ((!sameCandidatePage || itemsChanged) && (m_pressedIndex >= 0 || m_rightPressedIndex >= 0)) {
-    // A new reading can replace the list between mouse-down and mouse-up.
-    // Never reinterpret that old press as a click on the new phrase.
+  if ((!sameCandidatePage || itemsChanged) &&
+      (m_pressedIndex >= 0 || m_rightPressedIndex >= 0 || m_pageNavPressed != 0)) {
     if (GetCapture() == m_hwnd) ReleaseCapture();
     UpdatePressedIndex(-1);
     m_rightPressedIndex = -1;
+    m_pageNavPressed = 0;
   }
   const bool commentsChanged = m_comments != nextComments;
   const bool labelsChanged = m_labels != nextLabels;
   const bool clipboardItemsChanged = m_clipboardItems != nextClipboard;
   const bool pinnedItemsChanged = m_pinnedItems != nextPinned;
   const bool abbreviateChanged = m_lastDisplayAbbreviateLength != m_style.candidateAbbreviateLength;
-  const SIZE previousMeasuredClientSize = m_measuredClientSize;
+  const SIZE previousMeasuredCardSize = m_measuredCardSize;
   const std::vector<RECT> previousItemRects = m_itemRects;
   const UINT previousSelectedInPage = m_selectedInPage;
-  const UINT previousPageIndex = m_pageIndex;
-  const bool staticLayerUnchanged =
-      m_style.candidateHorizontal
-          ? (m_pageIndex == nextPageIndex && m_totalPages == nextTotalPages &&
-             m_pendingVisual == pendingVisual)
-          : (m_title == title && m_modeTags == modeTags && m_pageIndex == nextPageIndex &&
-             m_totalPages == nextTotalPages);
-  std::vector<size_t> changedItemIndices;
-  if (m_items.size() == pageItems.size() && m_comments.size() == nextComments.size() &&
-      m_labels.size() == nextLabels.size() && m_clipboardItems.size() == nextClipboard.size()) {
-    for (size_t i = 0; i < pageItems.size(); ++i) {
-      if (m_items[i] != pageItems[i] || m_comments[i] != nextComments[i] ||
-          m_labels[i] != nextLabels[i] || m_clipboardItems[i] != nextClipboard[i]) {
-        changedItemIndices.push_back(i);
-      }
-    }
-  }
-  const bool itemPaintCacheFullyInvalid =
-      m_layoutDirty || m_items.size() != pageItems.size() || abbreviateChanged ||
-      clipboardItemsChanged || pinnedItemsChanged || interactionChanged || m_dpi != nextDpi ||
-      m_lastLayoutHorizontal != m_style.candidateHorizontal ||
-      m_lastLayoutVariant != m_style.candidateLayoutVariant;
-  if (itemPaintCacheFullyInvalid) {
-    ReleaseItemPaintCaches();
-  } else if (itemsChanged || commentsChanged || labelsChanged || clipboardItemsChanged) {
-    for (size_t index : changedItemIndices) {
-      InvalidateItemPaintCacheAt(index);
-    }
-  }
+
   m_title = title;
   m_items = pageItems;
   m_comments = std::move(nextComments);
@@ -1592,8 +1257,7 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
       selectionChangesClipboardLayout) {
     RebuildDisplayItems();
   }
-  m_pageIndex = nextPageIndex;
-  m_totalPages = nextTotalPages;
+  m_pages = pages;
   m_anchorRect = anchorRect;
   m_hasAnchorRect = true;
   const UINT previousDpi = m_dpi;
@@ -1607,98 +1271,74 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
   }
 
   const RECT work = PlacementAreaForAnchor(&anchorRect, m_fullscreenOverlayPlacement);
-  const int screenInset = std::max(Scale(10), ShadowMargin());
+  const int screenInset = Scale(10);
   const int maxWidth =
       std::max(Scale(260), static_cast<int>((work.right - work.left) - screenInset * 2));
-  m_measuredClientSize = MeasureClientSize(maxWidth, &m_itemRects);
-  const SIZE naturalMeasuredClientSize = m_measuredClientSize;
+  m_measuredCardSize =
+      MeasureCardAndLayout(maxWidth, &m_itemRects, &m_shadowInsets, &m_cardRect);
+  const SIZE naturalMeasuredCardSize = m_measuredCardSize;
   const std::vector<RECT> naturalItemRects = m_itemRects;
-  // Keep visible content updates from shrinking the popup while lookup results are still
-  // churning. 3-4 character readings can produce several complete candidate passes with
-  // different widths; resizing on every pass reads as flicker.
-  // Keep the old geometry briefly so an asynchronous pass cannot move a
-  // clickable item, then apply the latest natural width once results settle.
-  // Same-page batches must also refresh the shrink target: retaining the old
-  // width while cancelling this timer would leave permanent trailing space.
+
   const bool delayHorizontalShrink = ShouldDelayHorizontalCandidateShrink(
-      m_style.candidateHorizontal, wasVisible, previousHadAnchor, previousMeasuredClientSize.cx,
-      naturalMeasuredClientSize.cx, updateKind == CandidateWindowUpdateKind::Content);
+      m_style.candidateHorizontal, wasVisible, previousHadAnchor, previousMeasuredCardSize.cx,
+      naturalMeasuredCardSize.cx, updateKind == CandidateWindowUpdateKind::Content);
   const bool keepPreviousWidth =
-      wasVisible && previousHadAnchor && previousMeasuredClientSize.cx > 0 &&
+      wasVisible && previousHadAnchor && previousMeasuredCardSize.cx > 0 &&
       ((!m_style.candidateHorizontal && sameCandidatePage) || delayHorizontalShrink ||
        (!m_style.candidateHorizontal && updateKind != CandidateWindowUpdateKind::Style));
   if (keepPreviousWidth) {
-    m_measuredClientSize.cx =
+    m_measuredCardSize.cx =
         std::min<LONG>(static_cast<LONG>(maxWidth),
-                       std::max<LONG>(m_measuredClientSize.cx, previousMeasuredClientSize.cx));
+                       std::max<LONG>(m_measuredCardSize.cx, previousMeasuredCardSize.cx));
   }
   if (sameCandidatePage && !HasClipboardCandidateItems(m_clipboardItems)) {
-    // Complete batches may change footer/page counts. Keep the current page's
-    // outer size until the reading/page changes; growth remains allowed.
-    m_measuredClientSize.cy =
-        std::max<LONG>(m_measuredClientSize.cy, previousMeasuredClientSize.cy);
+    m_measuredCardSize.cy =
+        std::max<LONG>(m_measuredCardSize.cy, previousMeasuredCardSize.cy);
     if (!itemsChanged && !commentsChanged && !labelsChanged && !abbreviateChanged &&
         !pinnedItemsChanged && previousItemRects.size() == m_itemRects.size()) {
       m_itemRects = previousItemRects;
     }
   }
+  m_cardRect = {m_shadowInsets.left, m_shadowInsets.top,
+                m_shadowInsets.left + m_measuredCardSize.cx,
+                m_shadowInsets.top + m_measuredCardSize.cy};
+  m_measuredWindowSize = {m_measuredCardSize.cx + m_shadowInsets.left + m_shadowInsets.right,
+                          m_measuredCardSize.cy + m_shadowInsets.top + m_shadowInsets.bottom};
+
   if (delayHorizontalShrink) {
-    SchedulePendingHorizontalShrink(anchorRect, naturalMeasuredClientSize, naturalItemRects);
+    SchedulePendingHorizontalShrink(anchorRect, naturalMeasuredCardSize, naturalItemRects);
   } else {
     CancelPendingHorizontalShrink();
   }
   m_needsMeasure = false;
+  m_layoutDirty = true;
+  m_fullPaintDirty = true;
   m_lastLayoutHorizontal = m_style.candidateHorizontal;
   m_lastLayoutVariant = m_style.candidateLayoutVariant;
-  const RECT rect = CalculateWindowRect(anchorRect, m_measuredClientSize);
+
+  const RECT rect = CalculateWindowRect(anchorRect, m_measuredCardSize, m_shadowInsets);
   ApplyWindowRect(rect);
-  const bool geometryUnchanged = wasVisible && previousHadAnchor &&
-                                 updateKind == CandidateWindowUpdateKind::Content &&
-                                 !m_fullPaintDirty && !m_staticPaintDirty &&
-                                 previousMeasuredClientSize.cx == m_measuredClientSize.cx &&
-                                 previousMeasuredClientSize.cy == m_measuredClientSize.cy &&
-                                 RectVectorEquals(previousItemRects, m_itemRects);
-  const bool canPartialRepaintContent =
-      geometryUnchanged && staticLayerUnchanged && !itemPaintCacheFullyInvalid &&
-      (itemsChanged || commentsChanged || labelsChanged || clipboardItemsChanged ||
-       pinnedItemsChanged || interactionChanged || previousSelectedInPage != m_selectedInPage);
-  m_layoutDirty = !canPartialRepaintContent;
-  if (!canPartialRepaintContent) {
-    m_staticPaintDirty = true;
-  }
-  if (canPartialRepaintContent) {
-    for (size_t index : changedItemIndices) {
-      InvalidateCandidateIndex(static_cast<int>(index));
-    }
-    if (previousSelectedInPage != m_selectedInPage) {
-      InvalidateCandidateIndex(static_cast<int>(previousSelectedInPage));
-      InvalidateCandidateIndex(static_cast<int>(m_selectedInPage));
-    }
-  } else {
-    InvalidateRect(m_hwnd, nullptr, FALSE);
-  }
+
   if (!wasVisible) {
     StartShowAnimation();
+    PresentLayeredWindow(false);
     ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-    ShowShadowWindow();
   } else {
-    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-    ShowShadowWindow();
     if (updateKind == CandidateWindowUpdateKind::Page) {
-      StartPageAnimation(static_cast<int>(previousPageIndex), static_cast<int>(m_pageIndex));
+      StartPageAnimation();
     } else if (previousSelectedInPage != m_selectedInPage &&
                RectVectorEquals(previousItemRects, m_itemRects)) {
       StartSelectionAnimation(static_cast<int>(previousSelectedInPage),
                               static_cast<int>(m_selectedInPage));
     }
+    if (!deferImmediatePaint) {
+      PresentLayeredWindow(false);
+    } else {
+      ScheduleDeferredPaint(showTick);
+    }
+    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
   }
   ScheduleOverlayEnvironmentPoll();
-  if (!deferImmediatePaint) {
-    FlushPendingInvalidates();
-    UpdateWindow(m_hwnd);
-  } else {
-    ScheduleDeferredPaint(showTick);
-  }
   m_pendingStyleUpdate = false;
   m_pendingLayoutStyleUpdate = false;
   UpdateAccessibility();
@@ -1716,6 +1356,8 @@ void CCandidateWindow::Hide() {
   if (m_hwnd && GetCapture() == m_hwnd) ReleaseCapture();
   m_hotIndex = -1;
   m_pressedIndex = -1;
+  m_pageNavHot = 0;
+  m_pageNavPressed = 0;
   m_rightPressedIndex = -1;
   m_trackingMouse = false;
   m_pinMenuVisible = false;
@@ -1729,13 +1371,16 @@ void CCandidateWindow::Hide() {
   m_pinMenuRemoveRect = {};
   m_pinMenuBlockRect = {};
   m_pinMenuSourceRect = {};
-  // Start the next composition from its natural dimensions.
-  m_measuredClientSize = {};
+  m_pagePrevRect = {};
+  m_pageNextRect = {};
+  m_measuredCardSize = {};
+  m_measuredWindowSize = {};
+  m_cardRect = {};
   m_itemRects.clear();
   m_needsMeasure = true;
+  m_layeredContentValid = false;
   if (m_hwnd) ShowWindow(m_hwnd, SW_HIDE);
   m_accessibility.Hide();
-  HideShadowWindow();
 }
 
 bool CCandidateWindow::IsVisible() const {
@@ -1743,8 +1388,8 @@ bool CCandidateWindow::IsVisible() const {
 }
 
 bool CCandidateWindow::HasPendingPaint() const {
-  return m_hwnd && (m_paintTimerPending || m_animationTimerPending || m_hasPendingDirtyRgn ||
-                    m_layoutDirty || m_fullPaintDirty || m_staticPaintDirty);
+  return m_hwnd &&
+         (m_paintTimerPending || m_animationTimerPending || m_layoutDirty || m_fullPaintDirty);
 }
 
 void CCandidateWindow::FlushPendingPaint() {
@@ -1753,11 +1398,9 @@ void CCandidateWindow::FlushPendingPaint() {
     KillTimer(m_hwnd, kCandidatePaintTimerId);
     m_paintTimerPending = false;
   }
-  FlushPendingInvalidates();
-  if (m_layoutDirty || m_fullPaintDirty || m_staticPaintDirty) {
-    InvalidateRect(m_hwnd, nullptr, FALSE);
+  if (m_layoutDirty || m_fullPaintDirty || !m_layeredContentValid) {
+    PresentLayeredWindow(false);
   }
-  UpdateWindow(m_hwnd);
   m_lastShowTick = GetTickCount64();
 }
 
@@ -1767,6 +1410,8 @@ void CCandidateWindow::SetPresentationState(bool interactive, bool pendingVisual
     if (GetCapture() == m_hwnd) ReleaseCapture();
     m_hotIndex = -1;
     m_pressedIndex = -1;
+    m_pageNavHot = 0;
+    m_pageNavPressed = 0;
     m_rightPressedIndex = -1;
     m_pinMenuVisible = false;
     m_pinMenuIndex = 0;
@@ -1783,12 +1428,9 @@ void CCandidateWindow::SetPresentationState(bool interactive, bool pendingVisual
   UpdatePendingIndicatorTimer(pendingVisual);
   m_interactive = interactive;
   m_pendingVisual = pendingVisual;
-  ReleaseItemPaintCaches();
   UpdateAccessibility();
-  m_staticPaintDirty = true;
   m_fullPaintDirty = true;
   if (!m_hwnd || !IsWindowVisible(m_hwnd)) return;
-  InvalidateRect(m_hwnd, nullptr, FALSE);
   ScheduleDeferredPaint(GetTickCount64());
 }
 
@@ -1797,16 +1439,10 @@ void CCandidateWindow::Destroy() {
   m_inputPane.Detach();
   m_accessibility.Destroy();
   ReleasePaintBuffer();
-  ReleaseStaticPaintBuffer();
-  ReleaseItemPaintCaches();
   DestroyFonts();
   if (m_hwnd) {
     DestroyWindow(m_hwnd);
     m_hwnd = nullptr;
-  }
-  if (m_shadowHwnd) {
-    DestroyWindow(m_shadowHwnd);
-    m_shadowHwnd = nullptr;
   }
 }
 
@@ -1819,105 +1455,39 @@ bool CCandidateWindow::EnsureWindow() {
                         (m_style.candidateTopmost ? WS_EX_TOPMOST : 0);
   m_hwnd = CreateWindowExW(exStyle, kCandidateWndClass, L"", WS_POPUP, CW_USEDEFAULT, CW_USEDEFAULT,
                            0, 0, m_ownerHwnd, nullptr, DllOrFallbackInstance(), this);
-  ApplyWindowOpacity();
   if (m_hwnd) m_inputPane.Attach(m_hwnd, m_ownerHwnd);
   return m_hwnd != nullptr;
 }
 
 void CCandidateWindow::SetOwnerWindow(HWND owner) {
   owner = owner && IsWindow(owner) ? GetAncestor(owner, GA_ROOT) : nullptr;
-  if (owner && (owner == m_hwnd || owner == m_shadowHwnd)) return;
+  if (owner && owner == m_hwnd) return;
   if (m_ownerHwnd == owner) return;
-  // Withdraw the previous field's frame before changing ownership.
   if (IsVisible()) Hide();
   m_ownerHwnd = owner;
   if (m_hwnd) {
     SetWindowLongPtrW(m_hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
-    if (m_shadowHwnd)
-      SetWindowLongPtrW(m_shadowHwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
     m_inputPane.Attach(m_hwnd, owner);
   }
 }
 
 void CCandidateWindow::UpdateAccessibility() {
   if (!m_hwnd) return;
-  m_accessibility.Update(m_hwnd, m_title, m_items, m_comments, m_itemRects, m_pageIndex,
+  m_accessibility.Update(m_hwnd, m_title, m_items, m_comments, m_itemRects, m_pages.DisplayPage(),
                          m_selectedInPage, m_interactive && !m_pendingVisual);
 }
 
-bool CCandidateWindow::EnsureShadowWindow() {
-  if (m_shadowHwnd) return true;
-  const DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT |
-                        (m_style.candidateTopmost ? WS_EX_TOPMOST : 0);
-  m_shadowHwnd = CreateWindowExW(exStyle, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, m_ownerHwnd,
-                                 nullptr, DllOrFallbackInstance(), nullptr);
-  return m_shadowHwnd != nullptr;
-}
-
-void CCandidateWindow::UpdateShadowWindow() {
-  if (!m_hwnd) return;
-  const CandidateColors& colors = *m_colors;
-  if (!colors.shadowEnabled || colors.shadowSize <= 0 || colors.shadowOpacity <= 0.001f ||
-      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast) {
-    HideShadowWindow();
-    return;
-  }
-  if (!EnsureShadowWindow()) return;
-
-  RECT windowRect = {};
-  if (!GetWindowRect(m_hwnd, &windowRect)) return;
-  const int width = windowRect.right - windowRect.left;
-  const int height = windowRect.bottom - windowRect.top;
-  if (width <= 0 || height <= 0) return;
-
-  const LayoutSpec spec = ResolveLayoutSpec(m_style);
-  const int radius = SnapGdiRadiusForDpi(
-      Scale(m_style.skinLoaded && m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
-                                                                : spec.cornerRadius),
-      m_dpi);
-  const int spread = std::max(1, Scale(colors.shadowSize));
-  const int maxAlpha =
-      std::clamp(static_cast<int>(std::lround(colors.shadowOpacity * 255.0f * 2.6f)), 1, 96);
-  SoftShadowCache& cache = GetSoftShadowCache();
-  if (!cache.Ensure(width, height, std::max(1, radius), spread, maxAlpha)) {
-    HideShadowWindow();
-    return;
-  }
-
-  float showProgress = 1.0f;
-  if (m_showAnimationActive) {
-    showProgress = EaseOutCubic(
-        LinearAnimationProgress(GetTickCount64(), m_showAnimationStart, m_showAnimationDurationMs));
-  }
+BYTE CCandidateWindow::CurrentWindowAlpha() const {
   const UINT opacity = std::clamp(m_style.candidateOpacity, 70u, 100u);
-  const BYTE sourceAlpha = static_cast<BYTE>(
-      std::clamp(static_cast<int>(std::lround(255.0f * showProgress * opacity / 100.0f)), 0, 255));
-  POINT destination = {windowRect.left - spread, windowRect.top - spread};
-  SIZE size = {cache.bitmapW, cache.bitmapH};
-  POINT source = {};
-  BLENDFUNCTION blend = {};
-  blend.BlendOp = AC_SRC_OVER;
-  blend.SourceConstantAlpha = sourceAlpha;
-  blend.AlphaFormat = AC_SRC_ALPHA;
-  HDC screenDc = GetDC(nullptr);
-  const BOOL updated = UpdateLayeredWindow(m_shadowHwnd, screenDc, &destination, &size, cache.memDc,
-                                           &source, 0, &blend, ULW_ALPHA);
-  if (screenDc) ReleaseDC(nullptr, screenDc);
-  if (!updated) {
-    HideShadowWindow();
-    return;
+  float progress = 1.0f;
+  if (m_showAnimationActive) {
+    const float raw = EaseOutCubic(
+        LinearAnimationProgress(GetTickCount64(), m_showAnimationStart, m_showAnimationDurationMs));
+    progress = 0.35f + 0.65f * raw;
   }
-  SetWindowPos(m_shadowHwnd, m_hwnd, 0, 0, 0, 0,
-               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-  if (IsWindowVisible(m_hwnd)) ShowWindow(m_shadowHwnd, SW_SHOWNOACTIVATE);
-}
-
-void CCandidateWindow::ShowShadowWindow() {
-  UpdateShadowWindow();
-}
-
-void CCandidateWindow::HideShadowWindow() {
-  if (m_shadowHwnd) ShowWindow(m_shadowHwnd, SW_HIDE);
+  return static_cast<BYTE>(std::clamp(
+      static_cast<int>(std::lround(MulDiv(static_cast<int>(opacity), 255, 100) * progress)), 0,
+      255));
 }
 
 void CCandidateWindow::ApplyMouseTransparency() {
@@ -1930,20 +1500,6 @@ void CCandidateWindow::ApplyMouseTransparency() {
   SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER |
                    SWP_FRAMECHANGED);
-}
-
-void CCandidateWindow::ApplyWindowOpacity() {
-  if (!m_hwnd) return;
-  const UINT opacity = std::clamp(m_style.candidateOpacity, 70u, 100u);
-  float progress = 1.0f;
-  if (m_showAnimationActive) {
-    progress = EaseOutCubic(
-        LinearAnimationProgress(GetTickCount64(), m_showAnimationStart, m_showAnimationDurationMs));
-  }
-  const BYTE alpha = static_cast<BYTE>(std::clamp(
-      static_cast<int>(std::lround(MulDiv(static_cast<int>(opacity), 255, 100) * progress)), 0,
-      255));
-  SetLayeredWindowAttributes(m_hwnd, 0, alpha, LWA_ALPHA);
 }
 
 void CCandidateWindow::RefreshFonts() {
@@ -1968,7 +1524,6 @@ void CCandidateWindow::RefreshFonts() {
   const std::wstring customFontFace =
       ResolveConfiguredFontFaceName(m_style.candidateFontFile, customFontPath, prepared);
 
-  // 如果字体 key 没有变化，直接复用现有字体句柄，避免重复创建。
   if (!m_fontsDirty && m_resourcesPrepared && m_lastFontDpi == m_dpi &&
       m_lastFontFace == customFontFace && m_lastFontSize == bodyPt &&
       m_lastFontWeight == bodyWeight && m_lastSelectedWeight == strongWeight &&
@@ -1994,14 +1549,11 @@ void CCandidateWindow::RefreshFonts() {
 
   m_titleFont = makeFont(titlePt, FW_NORMAL);
   m_bodyFont = makeFont(bodyPt, bodyWeight);
-  // 选中项保留“略强调”，避免过粗导致笔画糊成一团。
   m_bodyStrongFont = makeFont(bodyPt, strongWeight);
   m_metaFont = makeFont(metaPt, FW_NORMAL);
   m_labelFont = makeFont(labelPt, labelWeight);
   m_chipFont = makeFont(chipPt, chipWeight);
 
-  // 如果自定义字体缺字/加载异常（大量方框），兜底回退到微软雅黑。
-  // 说明：选择自定义字体时我们优先完整显示候选；字体缺字会严重影响可读性，因此宁可回退。
   if (m_customFontFace != kDefaultCandidateFontFace) {
     HDC dc = GetDC(m_hwnd ? m_hwnd : nullptr);
     const bool ok = dc && FontSupportsProbeText(dc, m_bodyStrongFont);
@@ -2044,21 +1596,17 @@ void CCandidateWindow::DestroyFonts() {
   m_chipFont = nullptr;
   m_customFontPath.clear();
   m_customFontFace.clear();
-  m_measuredClientSize = {};
-  m_staticPaintDirty = true;
+  m_measuredCardSize = {};
+  m_measuredWindowSize = {};
   m_fontsDirty = true;
   m_resourcesPrepared = false;
   m_renderResourcesPrimed = false;
   ClearMeasuredTextCaches();
-  ReleaseItemPaintCaches();
 }
 
 void CCandidateWindow::RebuildDisplayItems() {
   m_displayItems.clear();
   m_displayItems.reserve(m_items.size());
-  // Split clipboard comments once per candidate update instead of per frame
-  // in the measure and draw loops.  Mirrors the draw-site condition
-  // (clipboardMode && i < m_comments.size()).
   const bool clipboardMode =
       !m_style.candidateHorizontal && HasClipboardCandidateItems(m_clipboardItems);
   m_clipboardCommentParts.clear();
@@ -2086,8 +1634,10 @@ int CCandidateWindow::Scale(int value) const {
   return MulDiv(value, dpi * scale, 9600);
 }
 
-SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRects) {
+SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* outRects,
+                                            CandidateShadowInsets* outInsets, RECT* outCardRect) {
   GetDirectTextRenderer().ConfigureCustomFont(m_customFontPath, m_customFontFace);
+  const CandidateShadowInsets insets = ComputeShadowInsets();
   if (m_style.candidateHorizontal && m_style.candidateFieldWidthDip)
     maxWidth = std::min(maxWidth, Scale(static_cast<int>(m_style.candidateFieldWidthDip)));
   const LayoutSpec spec = ResolveLayoutSpec(m_style);
@@ -2108,12 +1658,17 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
   const int minHorizontalCardWidth = Scale(spec.minHorizontalCardWidth);
 
   HDC screenDc = GetDC(m_hwnd ? m_hwnd : nullptr);
-  if (!screenDc) return {minWidth, Scale(120)};
+  if (!screenDc) {
+    if (outInsets) *outInsets = insets;
+    if (outCardRect) {
+      *outCardRect = {insets.left, insets.top, insets.left + minWidth, insets.top + Scale(120)};
+    }
+    return {minWidth, Scale(120)};
+  }
 
-  // Make horizontal layout more compact (measured in scaled pixels).
   const bool isHorizontal = m_style.candidateHorizontal;
   const bool clipboardMode = !isHorizontal && HasClipboardCandidateItems(m_clipboardItems);
-  const bool horizontalPageIndicator = isHorizontal && m_totalPages > 1;
+  const bool horizontalPageIndicator = isHorizontal && m_pages.DisplayCount() > 1;
   const int horizontalPageIndicatorGap =
       horizontalPageIndicator ? Scale(kHorizontalPageBadgeGap) : 0;
   if (clipboardMode) {
@@ -2134,13 +1689,12 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
   const int hItemGap = isHorizontal ? std::max(0, itemGap - compact1) : itemGap;
   const int hItemPadX = isHorizontal ? std::max(0, itemPadX - compact1) : itemPadX;
   const int hItemPadY = isHorizontal ? std::max(0, itemPadY - compact1) : itemPadY;
-  const int hBadgeHeight = isHorizontal ? std::max(Scale(16), Scale(22) - compact2) : Scale(22);
-  const int hBadgeGap = isHorizontal ? std::max(0, Scale(4) - compact1) : Scale(4);
+  const int hBadgeHeight = isHorizontal ? std::max(Scale(18), Scale(22) - compact2) : Scale(22);
 
-  const bool showPageBadge = m_totalPages > 1;
-  const std::wstring pageText = CandidatePageIndicatorText(m_pageIndex, m_totalPages);
+  const bool showPageBadge = m_pages.DisplayCount() > 1;
+  const std::wstring pageText = CandidatePageIndicatorText(m_pages);
   const SIZE pageSize =
-      showPageBadge ? MeasureSingleLine(screenDc, m_metaFont, pageText, m_dpi) : SIZE{};
+      showPageBadge ? MeasureSingleLine(screenDc, m_metaFont, pageText, m_dpi, true) : SIZE{};
   const SIZE titleSize = MeasureSingleLine(screenDc, m_titleFont, m_title, m_dpi);
   const int modeChipGap = Scale(4);
   const int modeChipPadX = Scale(m_style.skinLoaded ? 6 : 7);
@@ -2148,31 +1702,34 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
   for (const auto& tag : m_modeTags) {
     if (tag.empty()) continue;
     const SIZE tagSize = MeasureSingleLine(screenDc, m_chipFont, tag, m_dpi);
-    modeChipWidth += std::max(Scale(30), static_cast<int>(tagSize.cx) + modeChipPadX * 2);
+    modeChipWidth += std::max(Scale(28), static_cast<int>(tagSize.cx) + modeChipPadX * 2);
     modeChipWidth += modeChipGap;
   }
   if (modeChipWidth > 0) modeChipWidth -= modeChipGap;
-  const int pageBadgeWidth = showPageBadge ? std::max(Scale(kHorizontalPageBadgeMinWidth),
-                                                      static_cast<int>(pageSize.cx) + Scale(12))
-                                           : 0;
+  const int chevronPairWidth = Scale(34);
+  const int pageBadgeWidth = showPageBadge
+                                 ? std::max(Scale(kHorizontalPageBadgeMinWidth),
+                                            static_cast<int>(pageSize.cx) + chevronPairWidth +
+                                                Scale(8))
+                                 : 0;
   const int horizontalPageIndicatorWidth = horizontalPageIndicator ? pageBadgeWidth : 0;
   const int horizontalPageIndicatorHeight =
       horizontalPageIndicator ? std::max(hBadgeHeight, static_cast<int>(pageSize.cy) +
                                                            Scale(kHorizontalPageBadgePaddingY))
                               : 0;
+  // Full-bleed vertical header includes balanced top/bottom breathing room.
   const int headerHeight =
-      std::max(Scale(m_style.candidateDensity == SrfCandidateDensity::Compact ? 26 : 30),
-               static_cast<int>(titleSize.cy) + headerPadY * 2);
-  const int headerRightExtras = modeChipWidth + (showPageBadge ? pageBadgeWidth + Scale(16) : 0);
+      std::max(Scale(m_style.candidateDensity == SrfCandidateDensity::Compact ? 30 : 34),
+               static_cast<int>(titleSize.cy) + headerPadY * 2 + Scale(4));
+  const int headerRightExtras = modeChipWidth + (showPageBadge ? pageBadgeWidth + Scale(12) : 0);
   const int headerMinWidth =
-      isHorizontal ? 0 : titleSize.cx + headerRightExtras + headerPadX * 2 + Scale(10);
-  // 横向候选需明显大于纵向 preferred/max，否则 wrapWidth 过窄会导致每张卡独占一行、右侧大片留白。
+      isHorizontal ? 0 : titleSize.cx + headerRightExtras + headerPadX * 2 + Scale(12);
   const int layoutWidthCap = m_style.candidateHorizontal ? maxWidth : maxPreferredWidth;
   const int usableMaxWidth = std::max(minWidth, std::min(maxWidth, layoutWidthCap));
   if (m_displayItems.size() != m_items.size()) RebuildDisplayItems();
   const std::vector<std::wstring>& displayItems = m_displayItems;
 
-  int clientWidth = std::clamp(preferredWidth, minWidth, usableMaxWidth);
+  int cardWidth = std::clamp(preferredWidth, minWidth, usableMaxWidth);
   if (isHorizontal) {
     const int configuredCount =
         static_cast<int>(std::clamp(m_style.candidateHorizontalCount, 3u, 9u));
@@ -2191,7 +1748,8 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
           Scale(10),
           static_cast<int>(MeasureLabelCached(screenDc, label, static_cast<size_t>(i)).cx));
       const HFONT measureBodyFont =
-          i == m_selectedInPage && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont;
+          i == static_cast<int>(m_selectedInPage) && m_bodyStrongFont ? m_bodyStrongFont
+                                                                      : m_bodyFont;
       const int textW =
           i < static_cast<int>(displayItems.size())
               ? static_cast<int>(MeasureSingleLine(screenDc, measureBodyFont,
@@ -2209,13 +1767,11 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
       desiredItemsWidth += std::max(rawItemW, Scale(36));
       if (i + 1 < visibleTarget) desiredItemsWidth += stripGap;
     }
-    const int desiredClientWidth = hOuterPadX * 2 + desiredItemsWidth +
-                                   horizontalPageIndicatorWidth + horizontalPageIndicatorGap;
-    clientWidth = std::clamp(std::max(clientWidth, desiredClientWidth), minWidth, usableMaxWidth);
+    const int desiredCardWidth = hOuterPadX * 2 + desiredItemsWidth +
+                                 horizontalPageIndicatorWidth + horizontalPageIndicatorGap;
+    cardWidth = std::clamp(std::max(cardWidth, desiredCardWidth), minWidth, usableMaxWidth);
   }
-  clientWidth = std::max(
-      clientWidth,
-      std::min(usableMaxWidth, headerMinWidth + (isHorizontal ? hOuterPadX : outerPadX) * 2));
+  cardWidth = std::max(cardWidth, std::min(usableMaxWidth, headerMinWidth));
 
   if (!m_items.empty() && !m_style.candidateHorizontal) {
     int widestItem = 0;
@@ -2247,11 +1803,11 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
     }
     const int desired = outerPadX * 2 + itemPadX * 2 + labelWidth + labelGap +
                         std::max(widestItem, widestComment) + Scale(20);
-    clientWidth = std::max(clientWidth, std::min(usableMaxWidth, desired));
+    cardWidth = std::max(cardWidth, std::min(usableMaxWidth, desired));
   }
-  clientWidth = std::clamp(clientWidth, minWidth, usableMaxWidth);
+  cardWidth = std::clamp(cardWidth, minWidth, usableMaxWidth);
   if (m_pinMenuVisible) {
-    clientWidth = std::clamp(std::max(clientWidth, Scale(336)), minWidth, usableMaxWidth);
+    cardWidth = std::clamp(std::max(cardWidth, Scale(312)), minWidth, usableMaxWidth);
   }
 
   std::vector<RECT> localRects;
@@ -2261,17 +1817,16 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
   const int areaLeft = isHorizontal ? hOuterPadX : outerPadX;
   const int horizontalTrailingReserve = horizontalPageIndicatorWidth + horizontalPageIndicatorGap;
   const int areaWidth =
-      std::max(Scale(100), clientWidth - (isHorizontal ? hOuterPadX : outerPadX) * 2 -
+      std::max(Scale(100), cardWidth - (isHorizontal ? hOuterPadX : outerPadX) * 2 -
                                (isHorizontal ? horizontalTrailingReserve : 0));
-  int y = isHorizontal ? hOuterPadY : (outerPadY + headerHeight + headerGap);
+  int y = isHorizontal ? hOuterPadY : (headerHeight + std::max(Scale(4), headerGap));
 
   if (!isHorizontal) {
-    // Unified badge height constant for vertical layout.
     const int badgeHeight = Scale(22);
     for (size_t i = 0; i < m_items.size(); ++i) {
       if (clipboardMode && i > 0 && i < m_pinnedItems.size() && i - 1 < m_pinnedItems.size() &&
           m_pinnedItems[i - 1] && !m_pinnedItems[i]) {
-        y += Scale(14);
+        y += Scale(20);
       }
       const int textWidth = std::max(Scale(72), areaWidth - itemPadX * 2 - labelWidth - labelGap);
       int mainHeight = std::max(
@@ -2296,11 +1851,10 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
               MeasureWrappedHeight(screenDc, m_metaFont, m_comments[i], textWidth, m_dpi);
         }
       }
-      // Include badge height in min row height to prevent badge overflow.
       const int contentHeight =
           itemPadY * 2 + mainHeight + (commentHeight > 0 ? commentGap + commentHeight : 0);
       const int badgeMinHeight = itemPadY * 2 + std::max(badgeHeight, labelWidth);
-      const int rowFloor = m_style.candidateDensity == SrfCandidateDensity::Compact       ? 25
+      const int rowFloor = m_style.candidateDensity == SrfCandidateDensity::Compact       ? 26
                            : m_style.candidateDensity == SrfCandidateDensity::Comfortable ? 34
                                                                                           : 30;
       const int rowHeight = std::max(Scale(rowFloor), std::max(contentHeight, badgeMinHeight));
@@ -2308,7 +1862,6 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
       y += rowHeight + itemGap;
     }
   } else {
-    // Horizontal layout: Sogou-like single strip, with optional reading above candidate text.
     const int configuredCount =
         static_cast<int>(std::clamp(m_style.candidateHorizontalCount, 3u, 9u));
     const int chosenN = std::min(configuredCount, static_cast<int>(m_items.size()));
@@ -2321,12 +1874,14 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
       std::vector<int> itemWidths;
       itemWidths.reserve(static_cast<size_t>(chosenN));
       int totalWidth = usedGap * std::max(0, chosenN - 1);
+      int maxItemH = horizontalPageIndicatorHeight;
       for (int idx = 0; idx < chosenN; ++idx) {
         const size_t i = static_cast<size_t>(idx);
         const std::wstring label = i < m_labels.size() ? m_labels[i] : std::to_wstring(idx + 1);
         const SIZE labelSize = MeasureLabelCached(screenDc, label, i);
         const HFONT measureBodyFont =
-            idx == m_selectedInPage && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont;
+            idx == static_cast<int>(m_selectedInPage) && m_bodyStrongFont ? m_bodyStrongFont
+                                                                          : m_bodyFont;
         const SIZE itemSize = MeasureSingleLine(screenDc, measureBodyFont, displayItems[i], m_dpi);
         const bool hasComment = idx == static_cast<int>(m_selectedInPage) &&
                                 i < m_comments.size() && !m_comments[i].empty();
@@ -2338,14 +1893,22 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
         const int itemW = std::max(rawItemW, Scale(36));
         itemWidths.push_back(itemW);
         totalWidth += itemW;
+
+        const int mainH =
+            std::max({Scale(18), static_cast<int>(labelSize.cy), static_cast<int>(itemSize.cy)});
+        const int commentH = hasComment ? std::max(Scale(12), static_cast<int>(commentSize.cy)) : 0;
+        const int stackH = mainH + (commentH > 0 ? commentGap + commentH : 0);
+        const int itemFloor = m_style.candidateDensity == SrfCandidateDensity::Compact       ? 28
+                              : m_style.candidateDensity == SrfCandidateDensity::Comfortable ? 36
+                                                                                             : 32;
+        const int itemH = std::max(commentH > 0 ? Scale(itemFloor + 12) : Scale(itemFloor),
+                                   hItemPadY * 2 + stackH + Scale(3));
+        maxItemH = std::max(maxItemH, itemH);
       }
 
       if (totalWidth > areaWidth) {
         const int availableItemsWidth =
             std::max(Scale(36), areaWidth - usedGap * std::max(0, chosenN - 1));
-        // Keep long candidates readable. The old 36px floor made a five-item
-        // strip collapse into ellipses even though the paging policy had
-        // already selected a smaller page for narrow/long content.
         const int minItemWidth = std::max(Scale(56), minHorizontalCardWidth);
         int currentItemsWidth = totalWidth - usedGap * std::max(0, chosenN - 1);
         while (currentItemsWidth > availableItemsWidth) {
@@ -2358,49 +1921,29 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
         }
       }
 
+      // Give every horizontal item a uniform height so comments never create jagged stair steps.
       int x = areaLeft;
-      int maxBottom = y;
       for (int idx = 0; idx < chosenN; ++idx) {
-        const size_t i = static_cast<size_t>(idx);
-        const std::wstring label = i < m_labels.size() ? m_labels[i] : std::to_wstring(idx + 1);
-        const SIZE labelSize = MeasureLabelCached(screenDc, label, i);
-        const HFONT measureBodyFont =
-            idx == m_selectedInPage && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont;
-        const SIZE itemSize = MeasureSingleLine(screenDc, measureBodyFont, displayItems[i], m_dpi);
-        const bool hasComment = idx == static_cast<int>(m_selectedInPage) &&
-                                i < m_comments.size() && !m_comments[i].empty();
-        const SIZE commentSize =
-            hasComment ? MeasureSingleLine(screenDc, m_metaFont, m_comments[i], m_dpi) : SIZE{};
-        const int mainH =
-            std::max({Scale(18), static_cast<int>(labelSize.cy), static_cast<int>(itemSize.cy)});
-        const int commentH = hasComment ? std::max(Scale(12), static_cast<int>(commentSize.cy)) : 0;
-        const int stackH = mainH + (commentH > 0 ? commentGap + commentH : 0);
         const int itemW = itemWidths[static_cast<size_t>(idx)];
-        const int itemFloor = m_style.candidateDensity == SrfCandidateDensity::Compact       ? 25
-                              : m_style.candidateDensity == SrfCandidateDensity::Comfortable ? 34
-                                                                                             : 30;
-        const int itemH = std::max(commentH > 0 ? Scale(itemFloor + 12) : Scale(itemFloor),
-                                   hItemPadY * 2 + stackH);
-        RECT rect = {x, y, x + itemW, y + itemH};
+        RECT rect = {x, y, x + itemW, y + maxItemH};
         rects.push_back(rect);
         x = rect.right + usedGap;
-        maxBottom = std::max(maxBottom, static_cast<int>(rect.bottom));
       }
-      y = maxBottom;
+      y += maxItemH;
     }
 
     int contentRight = hOuterPadX;
     for (const RECT& r : rects) {
       contentRight = std::max(contentRight, static_cast<int>(r.right));
     }
-    clientWidth =
+    cardWidth =
         std::clamp(std::max({contentRight + hOuterPadX + horizontalTrailingReserve, minWidth}),
                    minWidth, usableMaxWidth);
   }
 
   ReleaseDC(m_hwnd ? m_hwnd : nullptr, screenDc);
   const int contentBottom =
-      rects.empty() ? (isHorizontal ? hOuterPadY + Scale(30) : outerPadY + headerHeight)
+      rects.empty() ? (isHorizontal ? hOuterPadY + Scale(30) : headerHeight)
                     : (isHorizontal ? std::max(static_cast<int>(rects.back().bottom),
                                                hOuterPadY + horizontalPageIndicatorHeight)
                                     : static_cast<int>(rects.back().bottom));
@@ -2408,9 +1951,16 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
   if (clipboardMode) {
     finalBottom += Scale(8) + Scale(28);
   }
+
+  // Convert card-local coordinates to HWND client coordinates (shifted by shadow insets).
+  for (RECT& r : rects) {
+    OffsetRect(&r, insets.left, insets.top);
+  }
+  RECT cardRect = {insets.left, insets.top, insets.left + cardWidth, insets.top + finalBottom};
   if (m_pinMenuVisible) {
-    LayoutPinMenuRect(clientWidth, contentBottom);
-    finalBottom = m_pinMenuRect.bottom + (isHorizontal ? hOuterPadY : outerPadY);
+    LayoutPinMenuRect(cardRect, insets.top + contentBottom);
+    finalBottom = (m_pinMenuRect.bottom - insets.top) + (isHorizontal ? hOuterPadY : outerPadY);
+    cardRect.bottom = insets.top + finalBottom;
   } else {
     m_pinMenuRect = {};
     m_pinMenuPinRect = {};
@@ -2419,34 +1969,38 @@ SIZE CCandidateWindow::MeasureClientSize(int maxWidth, std::vector<RECT>* outRec
     m_pinMenuBlockRect = {};
     m_pinMenuSourceRect = {};
   }
-  return {clientWidth, finalBottom};
+
+  if (outInsets) *outInsets = insets;
+  if (outCardRect) *outCardRect = cardRect;
+  return {cardWidth, finalBottom};
 }
 
-RECT CCandidateWindow::CalculateWindowRect(const RECT& anchorRect, SIZE content) {
+RECT CCandidateWindow::CalculateWindowRect(const RECT& anchorRect, SIZE cardSize,
+                                           const CandidateShadowInsets& insets) {
   const RECT work = PlacementAreaForAnchor(&anchorRect, m_fullscreenOverlayPlacement);
   const RECT pane = m_inputPane.Location(m_hwnd);
   const auto avoidPane = [&](RECT rect) { return SrfAvoidInputPane(rect, pane, work, Scale(6)); };
-  const int screenMargin = std::max(Scale(10), ShadowMargin());
+  const int screenMargin = Scale(10);
   const int gap = Scale(6);
-  if (content.cx <= 0 || content.cy <= 0) {
+  if (cardSize.cx <= 0 || cardSize.cy <= 0) {
     const int maxWidth =
         std::max(Scale(260), static_cast<int>((work.right - work.left) - screenMargin * 2));
-    content = MeasureClientSize(maxWidth, nullptr);
+    cardSize = MeasureCardAndLayout(maxWidth, nullptr, nullptr, nullptr);
   }
 
   const int minX = static_cast<int>(work.left) + screenMargin;
-  const int maxX = std::max<int>(minX, static_cast<int>(work.right) - screenMargin - content.cx);
+  const int maxX = std::max<int>(minX, static_cast<int>(work.right) - screenMargin - cardSize.cx);
   const int minY = static_cast<int>(work.top) + screenMargin;
-  const int maxY = std::max<int>(minY, static_cast<int>(work.bottom) - screenMargin - content.cy);
+  const int maxY = std::max<int>(minY, static_cast<int>(work.bottom) - screenMargin - cardSize.cy);
   int anchoredX = static_cast<int>(anchorRect.left);
   switch (m_style.candidateOverlayAnchor) {
     case SrfOverlayAnchor::TopCenter:
     case SrfOverlayAnchor::BottomCenter:
-      anchoredX -= content.cx / 2;
+      anchoredX -= cardSize.cx / 2;
       break;
     case SrfOverlayAnchor::TopRight:
     case SrfOverlayAnchor::BottomRight:
-      anchoredX -= content.cx;
+      anchoredX -= cardSize.cx;
       break;
     default:
       break;
@@ -2455,42 +2009,27 @@ RECT CCandidateWindow::CalculateWindowRect(const RECT& anchorRect, SIZE content)
 
   int x = preferredX;
   int y = static_cast<int>(anchorRect.bottom) + gap;
+  RECT cardScreen = {};
   if (y <= maxY) {
-    return avoidPane({x, y, x + content.cx, y + content.cy});
-  }
-
-  y = static_cast<int>(anchorRect.top) - gap - content.cy;
-  if (y >= minY) {
-    return avoidPane({x, y, x + content.cx, y + content.cy});
-  }
-
-  if (!SidePlaceCandidateWindow(true, anchorRect, content, work, screenMargin, gap, &x, &y) &&
-      !SidePlaceCandidateWindow(false, anchorRect, content, work, screenMargin, gap, &x, &y)) {
-    x = preferredX;
-    y = std::clamp(static_cast<int>(anchorRect.bottom) + gap, minY, maxY);
-  }
-  return avoidPane({x, y, x + content.cx, y + content.cy});
-}
-
-void CCandidateWindow::ApplyWindowRegion(int width, int height, bool redraw) {
-  if (!m_hwnd || width <= 0 || height <= 0) return;
-  const LayoutSpec spec = ResolveLayoutSpec(m_style);
-  const int radius = SnapGdiRadiusForDpi(
-      Scale(m_style.skinLoaded && m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
-                                                                : spec.cornerRadius),
-      m_dpi);
-  const int w = std::max(1, width);
-  const int h = std::max(1, height);
-  if (radius <= 0) {
-    SetWindowRgn(m_hwnd, nullptr, redraw ? TRUE : FALSE);
-    return;
-  }
-  HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
-  if (region) {
-    if (SetWindowRgn(m_hwnd, region, redraw ? TRUE : FALSE) == 0) {
-      DeleteObject(region);
+    cardScreen = avoidPane({x, y, x + cardSize.cx, y + cardSize.cy});
+  } else {
+    y = static_cast<int>(anchorRect.top) - gap - cardSize.cy;
+    if (y >= minY) {
+      cardScreen = avoidPane({x, y, x + cardSize.cx, y + cardSize.cy});
+    } else if (SidePlaceCandidateWindow(true, anchorRect, cardSize, work, screenMargin, gap, &x,
+                                        &y) ||
+               SidePlaceCandidateWindow(false, anchorRect, cardSize, work, screenMargin, gap, &x,
+                                        &y)) {
+      cardScreen = avoidPane({x, y, x + cardSize.cx, y + cardSize.cy});
+    } else {
+      x = preferredX;
+      y = std::clamp(static_cast<int>(anchorRect.bottom) + gap, minY, maxY);
+      cardScreen = avoidPane({x, y, x + cardSize.cx, y + cardSize.cy});
     }
   }
+
+  return {cardScreen.left - insets.left, cardScreen.top - insets.top,
+          cardScreen.right + insets.right, cardScreen.bottom + insets.bottom};
 }
 
 void CCandidateWindow::ApplyWindowRect(const RECT& rect) {
@@ -2507,7 +2046,6 @@ void CCandidateWindow::ApplyWindowRect(const RECT& rect) {
 void CCandidateWindow::ApplyAnimatedWindowRect(float showProgress) {
   if (!m_hwnd || !m_hasTargetWindowRect) return;
   RECT rect = m_targetWindowRect;
-  // Appearance may fade, but must not move the candidate targets under the pointer.
   (void)showProgress;
   const int w = std::max<int>(1, rect.right - rect.left);
   const int h = std::max<int>(1, rect.bottom - rect.top);
@@ -2520,10 +2058,6 @@ void CCandidateWindow::ApplyAnimatedWindowRect(float showProgress) {
   }
   SetWindowPos(m_hwnd, m_style.candidateTopmost ? HWND_TOPMOST : HWND_NOTOPMOST, rect.left,
                rect.top, w, h, flags);
-  if (!rectUnchanged) {
-    ApplyWindowRegion(w, h, false);
-  }
-  UpdateShadowWindow();
 }
 
 void CCandidateWindow::ReleasePaintBuffer() {
@@ -2537,547 +2071,397 @@ void CCandidateWindow::ReleasePaintBuffer() {
     m_paintMemDc = nullptr;
   }
   m_paintBitmap = nullptr;
+  m_paintBits = nullptr;
   m_paintBufferW = 0;
   m_paintBufferH = 0;
+  m_layeredContentValid = false;
 }
 
-void CCandidateWindow::ReleaseStaticPaintBuffer() {
-  if (m_staticMemDc && m_staticOldBitmap) {
-    SelectObject(m_staticMemDc, m_staticOldBitmap);
-    m_staticOldBitmap = nullptr;
+bool CCandidateWindow::EnsurePaintBuffer(int w, int h) {
+  if (w <= 0 || h <= 0) return false;
+  if (m_paintMemDc && m_paintBitmap && m_paintBits && m_paintBufferW == w && m_paintBufferH == h) {
+    return true;
   }
-  DeleteGdiObject(m_staticBitmap);
-  if (m_staticMemDc) {
-    DeleteDC(m_staticMemDc);
-    m_staticMemDc = nullptr;
-  }
-  m_staticBitmap = nullptr;
-  m_staticBufferW = 0;
-  m_staticBufferH = 0;
-  m_staticPaintDirty = true;
-}
-
-void CCandidateWindow::ReleaseItemPaintCaches() {
-  for (auto& stateCaches : m_itemPaintCaches) {
-    for (auto& cache : stateCaches) {
-      cache.Release();
-    }
-  }
-  m_itemPaintCaches.clear();
-  m_itemPaintRevisions.clear();
-}
-
-void CCandidateWindow::InvalidateItemPaintCacheAt(size_t index) {
-  if (index < m_itemPaintRevisions.size()) ++m_itemPaintRevisions[index];
-}
-
-bool CCandidateWindow::EnsurePaintBuffer(HDC hdc, int w, int h) {
-  if (!hdc || w <= 0 || h <= 0) return false;
-  if (m_paintMemDc && m_paintBitmap && m_paintBufferW == w && m_paintBufferH == h) return true;
-
   ReleasePaintBuffer();
-  m_paintMemDc = CreateCompatibleDC(hdc);
-  if (!m_paintMemDc) return false;
-  m_paintBitmap = CreateCompatibleBitmap(hdc, w, h);
-  if (!m_paintBitmap) {
+
+  BITMAPINFO bmi = {};
+  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth = w;
+  bmi.bmiHeader.biHeight = -h;
+  bmi.bmiHeader.biPlanes = 1;
+  bmi.bmiHeader.biBitCount = 32;
+  bmi.bmiHeader.biCompression = BI_RGB;
+  void* bits = nullptr;
+  m_paintBitmap = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+  if (!m_paintBitmap || !bits) {
+    ReleasePaintBuffer();
+    return false;
+  }
+  m_paintMemDc = CreateCompatibleDC(nullptr);
+  if (!m_paintMemDc) {
     ReleasePaintBuffer();
     return false;
   }
   m_paintOldBitmap = static_cast<HBITMAP>(SelectObject(m_paintMemDc, m_paintBitmap));
+  m_paintBits = bits;
   m_paintBufferW = w;
   m_paintBufferH = h;
+  m_layeredContentValid = false;
   return true;
 }
 
-bool CCandidateWindow::EnsureStaticPaintBuffer(HDC hdc, int w, int h) {
-  if (!hdc || w <= 0 || h <= 0) return false;
-  if (m_staticMemDc && m_staticBitmap && m_staticBufferW == w && m_staticBufferH == h) {
-    return true;
-  }
+void CCandidateWindow::PaintSelectionIndicatorD2D(const RECT& rect, std::wstring_view indicator,
+                                                  int accentWidthPx, float itemRadiusPx,
+                                                  float strokePx, COLORREF accentColor,
+                                                  float alpha) {
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
+  if (indicator == L"none" || alpha <= 0.001f) return;
+  const int itemW = rect.right - rect.left;
+  const int itemH = rect.bottom - rect.top;
+  if (itemW <= 0 || itemH <= 0) return;
 
-  ReleaseStaticPaintBuffer();
-  m_staticMemDc = CreateCompatibleDC(hdc);
-  if (!m_staticMemDc) return false;
-  m_staticBitmap = CreateCompatibleBitmap(hdc, w, h);
-  if (!m_staticBitmap) {
-    ReleaseStaticPaintBuffer();
-    return false;
+  if (indicator == L"bottom_bar" && accentWidthPx > 0) {
+    const int barH = std::min(accentWidthPx, std::max(2, Scale(2)));
+    const int barW = std::clamp(itemW * 44 / 100, Scale(14), std::max(Scale(14), itemW - Scale(14)));
+    const int left = rect.left + (itemW - barW) / 2;
+    const int bottom = rect.bottom - Scale(1);
+    const RECT pillRect = {left, std::max<int>(rect.top, bottom - barH), left + barW, bottom};
+    d2d.FillRoundedRectPx(pillRect, static_cast<float>(barH) * 0.5f, accentColor, alpha);
+  } else if (indicator == L"left_bar" && accentWidthPx > 0) {
+    const int barW = std::min(accentWidthPx, std::max(Scale(2), itemW / 6));
+    const int barH = std::clamp(itemH * 54 / 100, Scale(12), std::max(Scale(12), itemH - Scale(8)));
+    const int top = rect.top + (itemH - barH) / 2;
+    const int left = rect.left + Scale(3);
+    const RECT pillRect = {left, top, left + barW, top + barH};
+    d2d.FillRoundedRectPx(pillRect, static_cast<float>(barW) * 0.5f, accentColor, alpha);
+  } else if (indicator == L"outline") {
+    d2d.DrawRoundedRectPx(rect, itemRadiusPx, accentColor, strokePx, alpha);
   }
-  m_staticOldBitmap = static_cast<HBITMAP>(SelectObject(m_staticMemDc, m_staticBitmap));
-  m_staticBufferW = w;
-  m_staticBufferH = h;
-  m_staticPaintDirty = true;
-  return true;
 }
 
-void CCandidateWindow::PaintStaticLayer(HDC targetDc, const RECT& client, bool clipboardMode) {
-  const bool isHorizontal = m_style.candidateHorizontal;
+void CCandidateWindow::PaintPageControlsD2D(HDC measureDc, const RECT& areaRect, float strokePx,
+                                            float badgeRadiusPx, float alpha) {
+  if (m_pages.DisplayCount() <= 1 || areaRect.right <= areaRect.left ||
+      areaRect.bottom <= areaRect.top) {
+    m_pagePrevRect = {};
+    m_pageNextRect = {};
+    return;
+  }
+
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
   const CandidateColors& colors = *m_colors;
-  const auto spec = ResolveLayoutSpec(m_style);
-  const int strokeWidth = StrokeWidthForDpi(m_dpi);
-  const int radius = SnapGdiRadiusForDpi(
-      Scale(m_style.skinLoaded && m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
-                                                                : spec.cornerRadius),
-      m_dpi);
-  const int headerRadius =
-      SnapGdiRadiusForDpi(Scale(m_style.skinLoaded && m_style.skinHeaderCornerRadius >= 0
-                                    ? m_style.skinHeaderCornerRadius
-                                    : spec.itemRadius),
-                          m_dpi);
-  const int badgeRadius = SnapGdiRadiusForDpi(
-      Scale(m_style.skinLoaded && m_style.skinBadgeCornerRadius >= 0 ? m_style.skinBadgeCornerRadius
-                                                                     : spec.badgeRadius),
-      m_dpi);
+  const bool highContrast =
+      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast;
 
-  const int outerPadX = Scale(spec.outerPadX);
-  const int outerPadY = Scale(spec.outerPadY);
+  const std::wstring pageText = CandidatePageIndicatorText(m_pages);
+  const SIZE pageSize = MeasureSingleLineCached(measureDc, m_metaFont, pageText);
+  const int areaW = areaRect.right - areaRect.left;
+  const int areaH = areaRect.bottom - areaRect.top;
+  const int pillH = std::min(areaH, std::max(Scale(22), static_cast<int>(pageSize.cy) + Scale(6)));
+  const int pillTop = areaRect.top + (areaH - pillH) / 2;
+  const RECT pillRect = {areaRect.left, pillTop, areaRect.right, pillTop + pillH};
+
+  const int btnW = std::clamp(Scale(17), Scale(13), std::max(Scale(13), (areaW - static_cast<int>(pageSize.cx) - Scale(4)) / 2));
+  m_pagePrevRect = {pillRect.left, pillRect.top, pillRect.left + btnW, pillRect.bottom};
+  m_pageNextRect = {pillRect.right - btnW, pillRect.top, pillRect.right, pillRect.bottom};
+  const RECT textRect = {m_pagePrevRect.right, pillRect.top, m_pageNextRect.left, pillRect.bottom};
+
+  // Light borderless pill container so pagination reads cleanly without visual weight.
+  if (highContrast) {
+    d2d.FillRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBg, alpha);
+    d2d.DrawRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBorder, strokePx, alpha);
+  } else {
+    d2d.FillRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBg, alpha * 0.55f);
+  }
+
+  auto drawChevronButton = [&](const RECT& btnRect, int dir) {
+    const bool enabled = PageNavEnabled(dir);
+    const bool hot = enabled && m_pageNavHot == dir;
+    const bool pressed = enabled && m_pageNavPressed == dir;
+    if (pressed) {
+      d2d.FillRoundedRectPx(btnRect, std::max(2.0f, badgeRadiusPx - 1.0f), colors.pressedBg, alpha);
+    } else if (hot) {
+      d2d.FillRoundedRectPx(btnRect, std::max(2.0f, badgeRadiusPx - 1.0f), colors.hoverBg, alpha);
+    }
+    const COLORREF iconColor =
+        pressed ? colors.selectedText : (hot ? colors.text : colors.badgeText);
+    const float iconAlpha = enabled ? alpha : alpha * 0.30f;
+    d2d.DrawChevronIconPx(btnRect, dir > 0, iconColor, std::max(1.25f, strokePx), iconAlpha);
+  };
+
+  drawChevronButton(m_pagePrevRect, -1);
+  drawChevronButton(m_pageNextRect, 1);
+
+  d2d.DrawTextBlock(measureDc, m_metaFont, colors.badgeText, pageText, textRect,
+                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi, alpha, true);
+}
+
+void CCandidateWindow::PaintVerticalHeaderD2D(HDC measureDc, const RECT& cardRect,
+                                              float cardRadiusPx, float strokePx,
+                                              float badgeRadiusPx) {
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
+  const CandidateColors& colors = *m_colors;
+  const LayoutSpec spec = ResolveLayoutSpec(m_style);
   const int headerPadX = Scale(spec.headerPadX);
   const int headerPadY = Scale(spec.headerPadY);
-  const int compact1 = isHorizontal ? HorizontalCompactDeltaForDpi(m_style, m_dpi) : 0;
-  const int compact2 = isHorizontal ? std::max(Scale(2), compact1 * 2) : 0;
-  const int hOuterPadX = isHorizontal ? std::max(0, outerPadX - compact1) : outerPadX;
-  const int hOuterPadY = isHorizontal ? std::max(0, outerPadY - compact1) : outerPadY;
-  const int hBadgeHeight = isHorizontal ? std::max(Scale(16), Scale(22) - compact2) : Scale(22);
-  const bool showHorizontalPageBadge = isHorizontal && m_totalPages > 1;
+  const bool highContrast =
+      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast;
 
-  FillBackgroundClippedToRoundRect(targetDc, client, colors, radius);
-  const COLORREF borderColor =
-      AlphaBlendColor(colors.border, colors.windowBg, colors.borderOpacity);
-  DrawRoundRectBorderCached(targetDc, client, borderColor, radius, strokeWidth);
+  const SIZE titleSize = MeasureSingleLineCached(measureDc, m_titleFont, m_title);
+  const int headerHeight =
+      std::max(Scale(m_style.candidateDensity == SrfCandidateDensity::Compact ? 30 : 34),
+               static_cast<int>(titleSize.cy) + headerPadY * 2 + Scale(4));
+  const RECT headerRect = {cardRect.left, cardRect.top, cardRect.right,
+                           std::min(cardRect.bottom, cardRect.top + headerHeight)};
 
-  if (!isHorizontal) {
-    const bool showPageBadge = m_totalPages > 1;
-    std::wstring pageText;
-    int pageBadgeWidth = 0;
-    if (showPageBadge) {
-      pageText = CandidatePageIndicatorText(m_pageIndex, m_totalPages);
-      const SIZE pageTextSize = MeasureSingleLineCached(targetDc, m_metaFont, pageText);
-      pageBadgeWidth = std::max(Scale(kHorizontalPageBadgeMinWidth),
-                                static_cast<int>(pageTextSize.cx) + Scale(12));
-    }
-    const SIZE titleSize = MeasureSingleLineCached(targetDc, m_titleFont, m_title);
-    const int headerHeight =
-        std::max(Scale(m_style.candidateDensity == SrfCandidateDensity::Compact ? 26 : 30),
-                 static_cast<int>(titleSize.cy) + headerPadY * 2);
-
-    RECT headerRect = {outerPadX, outerPadY, client.right - outerPadX, outerPadY + headerHeight};
-    FillHeaderBackgroundClippedToRoundRect(targetDc, headerRect, colors, headerRadius);
-    if (m_style.themeMode == SrfThemeMode::HighContrast)
-      DrawRoundRectBorderCached(targetDc, headerRect, borderColor, headerRadius, strokeWidth);
-
-    RECT pageRect = {};
-    if (showPageBadge) {
-      pageRect = {headerRect.right - headerPadX - pageBadgeWidth, headerRect.top + headerPadY / 2,
-                  headerRect.right - headerPadX, headerRect.bottom - headerPadY / 2};
-      FillBorderedRoundRectCached(targetDc, pageRect, colors.badgeBg, colors.badgeBorder,
-                                  badgeRadius, strokeWidth);
-      DrawTextBlock(targetDc, m_metaFont, colors.badgeText, pageText, pageRect,
-                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    }
-
-    const int modeChipGap = Scale(4);
-    const int modeChipPadX = Scale(m_style.skinLoaded ? 6 : 7);
-    const int modeChipHeight = std::max<int>(
-        Scale(17), static_cast<int>(headerRect.bottom - headerRect.top - headerPadY * 2));
-    int chipRightBound = showPageBadge ? pageRect.left - Scale(8) : headerRect.right - headerPadX;
-    int modeChipX = chipRightBound;
-    for (size_t idx = m_modeTags.size(); idx > 0; --idx) {
-      const std::wstring& tag = m_modeTags[idx - 1];
-      if (tag.empty()) continue;
-      const SIZE tagSize = MeasureSingleLine(targetDc, m_chipFont, tag, m_dpi);
-      const int chipWidth = std::max(Scale(30), static_cast<int>(tagSize.cx) + modeChipPadX * 2);
-      modeChipX -= chipWidth;
-      RECT chipRect = {modeChipX,
-                       headerRect.top + (headerRect.bottom - headerRect.top - modeChipHeight) / 2,
-                       modeChipX + chipWidth,
-                       headerRect.top + (headerRect.bottom - headerRect.top - modeChipHeight) / 2 +
-                           modeChipHeight};
-      const bool active = tag == L"\u4e2d" || tag == L"\u5168\u89d2" || tag == L"\u4e2d\u6807" ||
-                          tag == L"\u53cc\u62fc" || tag == L"\u6a21\u7cca";
-      const COLORREF chipFill = active ? colors.chipActiveBg : colors.chipBg;
-      const COLORREF chipBorder = active ? colors.chipActiveBorder : colors.chipBorder;
-      const COLORREF chipText = active ? colors.chipActiveText : colors.chipText;
-      FillBorderedRoundRectCached(targetDc, chipRect, chipFill, chipBorder, badgeRadius,
-                                  strokeWidth);
-      DrawTextBlock(targetDc, m_chipFont, chipText, tag, chipRect,
-                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-      modeChipX -= modeChipGap;
-    }
-
-    RECT titleRect = {
-        headerRect.left + headerPadX, headerRect.top + headerPadY,
-        std::max<int>(static_cast<int>(headerRect.left + headerPadX), modeChipX - Scale(6)),
-        headerRect.bottom - headerPadY};
-    const COLORREF headerBackgrounds[] = {
-        colors.headerBg, colors.headerBgTo == CLR_INVALID ? colors.headerBg : colors.headerBgTo};
-    const COLORREF headerText = EnsureReadableTextColor(colors.text, headerBackgrounds, 2, 4.5);
-    DrawTextBlock(targetDc, m_titleFont, headerText, m_title, titleRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-
-    if (m_style.candidateLayoutVariant != SrfCandidateLayoutVariant::Card) {
-      for (size_t i = 0; i + 1 < m_itemRects.size(); ++i) {
-        const int divY = (m_itemRects[i].bottom + m_itemRects[i + 1].top) / 2;
-        DrawDivider(targetDc, divY, outerPadX + Scale(8), client.right - outerPadX - Scale(8),
-                    colors, strokeWidth);
-      }
-    }
-    if (clipboardMode) {
-      for (size_t i = 0; i + 1 < m_itemRects.size() && i + 1 < m_pinnedItems.size(); ++i) {
-        if (!m_pinnedItems[i] || m_pinnedItems[i + 1]) continue;
-        const int centerY = (m_itemRects[i].bottom + m_itemRects[i + 1].top) / 2;
-        RECT recentRect = {outerPadX + Scale(10), centerY - Scale(8), outerPadX + Scale(48),
-                           centerY + Scale(8)};
-        DrawTextBlock(targetDc, m_metaFont, colors.mutedText, L"\u6700\u8fd1", recentRect,
-                      DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-        DrawDivider(targetDc, centerY, recentRect.right + Scale(6),
-                    client.right - outerPadX - Scale(8), colors, strokeWidth);
-        break;
-      }
-
-      const int footerHeight = Scale(28);
-      RECT footerRect = {outerPadX + Scale(8), client.bottom - outerPadY - footerHeight,
-                         client.right - outerPadX - Scale(8), client.bottom - outerPadY};
-      DrawDivider(targetDc, footerRect.top - Scale(4), footerRect.left, footerRect.right, colors,
-                  strokeWidth);
-      DrawTextBlock(targetDc, m_metaFont, colors.mutedText,
-                    L"\u2191\u2193 \u9009\u62e9   PgUp/PgDn \u7ffb\u9875   Enter \u7c98\u8d34   "
-                    L"Esc \u5173\u95ed",
-                    footerRect, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    }
+  // Full-bleed header clipped cleanly to the card's anti-aliased rounded corners.
+  const bool clipped = d2d.PushRoundedRectClipPx(cardRect, cardRadiusPx);
+  if (colors.headerBgTo != CLR_INVALID) {
+    d2d.FillGradientRectPx(headerRect, colors.headerBg, colors.headerBgTo, 1.0f);
   } else {
-    const std::wstring horizontalPageText = CandidatePageIndicatorText(m_pageIndex, m_totalPages);
-    const SIZE horizontalPageTextSize =
-        showHorizontalPageBadge ? MeasureSingleLineCached(targetDc, m_metaFont, horizontalPageText)
-                                : SIZE{};
-    const int horizontalPageBadgeWidth =
-        showHorizontalPageBadge ? std::max(Scale(kHorizontalPageBadgeMinWidth),
-                                           static_cast<int>(horizontalPageTextSize.cx) + Scale(12))
-                                : 0;
-    const int horizontalPageBadgeHeight =
-        showHorizontalPageBadge
-            ? std::max(hBadgeHeight, static_cast<int>(horizontalPageTextSize.cy) +
-                                         Scale(kHorizontalPageBadgePaddingY))
-            : 0;
-    // Horizontal mode intentionally stays compact, but a small trailing
-    // page badge makes additional candidates discoverable without adding a
-    // second row or a footer.
-    if (showHorizontalPageBadge) {
-      RECT pageRect = {client.right - hOuterPadX - horizontalPageBadgeWidth, hOuterPadY,
-                       client.right - hOuterPadX, hOuterPadY + horizontalPageBadgeHeight};
-      FillBorderedRoundRectCached(targetDc, pageRect, colors.badgeBg, colors.badgeBorder,
-                                  badgeRadius, strokeWidth);
-      DrawTextBlock(targetDc, m_metaFont, colors.badgeText, horizontalPageText, pageRect,
-                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    }
-    const ULONGLONG now = GetTickCount64();
-    const bool showPendingIndicator =
-        m_pendingVisual && m_pendingVisualSince != 0 && now >= m_pendingVisualSince &&
-        now - m_pendingVisualSince >= kCandidatePendingIndicatorDelayMs;
-    if (showPendingIndicator) {
-      // A stale/pending snapshot remains readable and non-interactive. Show
-      // only a tiny accent dot after the async state changes; avoid dimming
-      // the whole strip and making fast typing feel sluggish.
-      const int dot = std::max(Scale(3), strokeWidth + 1);
-      const int right = client.right - hOuterPadX -
-                        (showHorizontalPageBadge ? horizontalPageBadgeWidth + Scale(6) : 0);
-      RECT dotRect = {right - dot, hOuterPadY + Scale(2), right, hOuterPadY + Scale(2) + dot};
-      FillSolidRect(targetDc, dotRect, colors.selectedBorder);
-    }
+    d2d.FillRectPx(headerRect, colors.headerBg, 1.0f);
   }
-}
+  if (clipped) d2d.PopRoundedRectClip();
 
-struct CCandidateWindow::RowPaint {
-  HDC targetDc;
-  RECT rect;
-  size_t i;
-  COLORREF itemFill;
-  COLORREF itemBorder;
-  COLORREF visualAccentColor;
-  COLORREF textColor;
-  COLORREF mutedColor;
-  HFONT bodyFontForState;
-  float selectionWeight;
-  float pressWeight;
-  float hoverWeight;
-  float selectedRingOpacity;
-  float pageProgress;
-  std::wstring_view selectedIndicator;
-  int selectedAccentWidth;
-  int itemH;
-  int itemW;
-  int strokeWidth;
-  int itemRadius;
-  int hItemPadX;
-  int hItemPadY;
-  int itemPadX;
-  int itemPadY;
-  int labelWidth;
-  int labelGap;
-  int commentGap;
-  bool isSelected;
-  bool clipboardMode;
-};
+  // Crisp hairline separator below header.
+  const COLORREF headerDividerColor = highContrast ? colors.border : colors.divider;
+  const float headerDividerAlpha = highContrast ? 1.0f : std::max(0.28f, colors.dividerOpacity);
+  d2d.DrawLinePx(static_cast<float>(cardRect.left) + strokePx,
+                 static_cast<float>(headerRect.bottom) - strokePx * 0.5f,
+                 static_cast<float>(cardRect.right) - strokePx,
+                 static_cast<float>(headerRect.bottom) - strokePx * 0.5f, headerDividerColor,
+                 strokePx, headerDividerAlpha);
 
-void CCandidateWindow::PaintHorizontalRow(const RowPaint& row) {
-  HDC targetDc = row.targetDc;
-  const RECT& rect = row.rect;
-  const size_t i = row.i;
-  const CandidateColors& colors = *m_colors;
-  const bool drawHorizontalCard =
-      row.selectionWeight > 0.001f || row.pressWeight > 0.001f || row.hoverWeight > 0.001f;
-  if (drawHorizontalCard) {
-    FillBorderedRoundRectCached(
-        targetDc, rect, row.itemFill,
-        (m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast) ? row.itemBorder
-                                                                                  : row.itemFill,
-        std::max(Scale(4), row.itemRadius / 2), row.strokeWidth);
-  }
-  if (row.selectionWeight > 0.001f && row.selectedIndicator == L"bottom_bar" &&
-      row.selectedAccentWidth > 0) {
-    const int accentH = std::min(row.selectedAccentWidth, std::max(1, row.itemH / 3));
-    RECT accentRect = {rect.left + Scale(6), rect.bottom - accentH - Scale(1),
-                       rect.right - Scale(6), rect.bottom - Scale(1)};
-    FillSolidRect(targetDc, accentRect, row.visualAccentColor);
-  } else if (row.selectionWeight > 0.001f && row.selectedIndicator == L"left_bar" &&
-             row.selectedAccentWidth > 0) {
-    const int accentW = std::min(row.selectedAccentWidth, std::max(1, row.itemW / 3));
-    RECT accentRect = {rect.left + Scale(2), rect.top + Scale(4), rect.left + Scale(2) + accentW,
-                       rect.bottom - Scale(4)};
-    FillSolidRect(targetDc, accentRect, row.visualAccentColor);
-  } else if (row.selectionWeight > 0.001f && row.selectedIndicator == L"outline") {
-    DrawRoundRectBorderCached(targetDc, rect, row.visualAccentColor,
-                              std::max(Scale(4), row.itemRadius / 2), row.strokeWidth);
-  }
-  if (row.selectionWeight > 0.001f && row.selectedRingOpacity > 0.001f) {
-    const COLORREF ringColor = AlphaBlendColor(row.visualAccentColor, row.itemFill,
-                                               row.selectedRingOpacity * row.selectionWeight);
-    RECT ringRect = {rect.left + row.strokeWidth, rect.top + row.strokeWidth,
-                     rect.right - row.strokeWidth, rect.bottom - row.strokeWidth};
-    DrawRoundRectBorderCached(targetDc, ringRect, ringColor,
-                              std::max(Scale(3), row.itemRadius / 2 - row.strokeWidth),
-                              row.strokeWidth);
-  }
-
-  const std::wstring labelText = i < m_labels.size() ? m_labels[i] : std::wstring();
-  const SIZE labelSize = MeasureLabelCached(targetDc, labelText, i);
-  const int labelW = std::max(Scale(10), static_cast<int>(labelSize.cx));
-  COLORREF inlineLabelColor = row.mutedColor;
-  if (m_pageAnimationActive) {
-    inlineLabelColor = AlphaBlendColor(inlineLabelColor, colors.windowBg, row.pageProgress);
-  }
-  const int contentLeft = rect.left + row.hItemPadX;
-  const int contentRight = std::max(contentLeft, static_cast<int>(rect.right) - row.hItemPadX);
-  const int contentTop = rect.top + row.hItemPadY;
-  const int contentBottom = std::max(contentTop, static_cast<int>(rect.bottom) - row.hItemPadY);
-  const int labelRight = std::min(contentRight, contentLeft + labelW);
-  const int textLeft = std::min(contentRight, labelRight + row.labelGap);
-  const bool hasComment = row.isSelected && i < m_comments.size() && !m_comments[i].empty();
-
-  if (hasComment) {
-    const SIZE bodySize =
-        MeasureSingleLine(targetDc, row.bodyFontForState, m_displayItems[i], m_dpi);
-    const SIZE commentSize = MeasureSingleLine(targetDc, m_metaFont, m_comments[i], m_dpi);
-    const int mainH =
-        std::max({Scale(18), static_cast<int>(labelSize.cy), static_cast<int>(bodySize.cy)});
-    const int commentH = std::max(Scale(12), static_cast<int>(commentSize.cy));
-    const int stackH = mainH + row.commentGap + commentH;
-    const int availableH = contentBottom - contentTop;
-    const int stackTop = contentTop + std::max(0, (availableH - stackH) / 2);
-    const int mainTop = std::min(contentBottom, stackTop + commentH + row.commentGap);
-    RECT commentRect = {textLeft, stackTop, contentRight,
-                        std::min(contentBottom, stackTop + commentH)};
-    RECT labelRect = {contentLeft, mainTop, labelRight, contentBottom};
-    RECT textRect = {textLeft, mainTop, contentRight, contentBottom};
-    DrawTextBlock(targetDc, m_metaFont, row.mutedColor, m_comments[i], commentRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    DrawTextBlock(targetDc, m_labelFont, inlineLabelColor, labelText, labelRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    DrawTextBlock(targetDc, row.bodyFontForState, row.textColor, m_displayItems[i], textRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
+  const bool showPageBadge = m_pages.DisplayCount() > 1;
+  int rightBound = headerRect.right - headerPadX;
+  if (showPageBadge) {
+    const std::wstring pageText = CandidatePageIndicatorText(m_pages);
+    const SIZE pageTextSize = MeasureSingleLineCached(measureDc, m_metaFont, pageText);
+    const int pageWidth =
+        std::max(Scale(kHorizontalPageBadgeMinWidth),
+                 static_cast<int>(pageTextSize.cx) + Scale(34) + Scale(8));
+    const RECT pageArea = {std::max<int>(headerRect.left + headerPadX, rightBound - pageWidth),
+                           headerRect.top + Scale(3), rightBound, headerRect.bottom - Scale(3)};
+    PaintPageControlsD2D(measureDc, pageArea, strokePx, badgeRadiusPx, 1.0f);
+    rightBound = pageArea.left - Scale(8);
   } else {
-    RECT labelRect = {contentLeft, contentTop, labelRight, contentBottom};
-    RECT textRect = {textLeft, contentTop, contentRight, contentBottom};
-    DrawTextBlock(targetDc, m_labelFont, inlineLabelColor, labelText, labelRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    DrawTextBlock(targetDc, row.bodyFontForState, row.textColor, m_displayItems[i], textRect,
-                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-  }
-}
-
-void CCandidateWindow::PaintVerticalRow(const RowPaint& row) {
-  HDC targetDc = row.targetDc;
-  const RECT& rect = row.rect;
-  const size_t i = row.i;
-  const bool drawVerticalCard =
-      row.selectionWeight > 0.001f || row.pressWeight > 0.001f || row.hoverWeight > 0.001f;
-  if (drawVerticalCard) {
-    FillBorderedRoundRectCached(
-        targetDc, rect, row.itemFill,
-        (m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast) ? row.itemBorder
-                                                                                  : row.itemFill,
-        row.itemRadius, row.strokeWidth);
+    m_pagePrevRect = {};
+    m_pageNextRect = {};
   }
 
-  if (row.selectionWeight > 0.001f && row.selectedIndicator == L"left_bar" &&
-      row.selectedAccentWidth > 0) {
-    const int accentW = row.selectedAccentWidth;
-    const int indicatorTop = rect.top + row.itemPadY;
-    RECT accentRect = {rect.left + Scale(3), indicatorTop, rect.left + Scale(3) + accentW,
-                       std::min<LONG>(rect.bottom - Scale(4), indicatorTop + Scale(20))};
-    FillSolidRect(targetDc, accentRect, row.visualAccentColor);
-  } else if (row.selectionWeight > 0.001f && row.selectedIndicator == L"outline") {
-    DrawRoundRectBorderCached(targetDc, rect, row.visualAccentColor, row.itemRadius,
-                              row.strokeWidth);
-  }
-  if (row.selectionWeight > 0.001f && row.selectedRingOpacity > 0.001f) {
-    const COLORREF ringColor = AlphaBlendColor(row.visualAccentColor, row.itemFill,
-                                               row.selectedRingOpacity * row.selectionWeight);
-    RECT ringRect = {rect.left + row.strokeWidth, rect.top + row.strokeWidth,
-                     rect.right - row.strokeWidth, rect.bottom - row.strokeWidth};
-    DrawRoundRectBorderCached(targetDc, ringRect, ringColor,
-                              std::max(Scale(3), row.itemRadius - row.strokeWidth),
-                              row.strokeWidth);
-  }
-  const int badgeH = row.clipboardMode ? Scale(19) : std::max(Scale(22), row.labelWidth);
-  const int badgeW = row.clipboardMode ? Scale(20) : row.labelWidth;
-  RECT badgeRect = {rect.left + row.itemPadX, rect.top + row.itemPadY,
-                    rect.left + row.itemPadX + badgeW, rect.top + row.itemPadY + badgeH};
-  badgeRect.bottom = std::min(badgeRect.bottom, rect.bottom - row.itemPadY);
-  DrawTextBlock(targetDc, m_labelFont, row.mutedColor,
-                i < m_labels.size() ? m_labels[i] : std::wstring(), badgeRect,
-                DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-
-  RECT textRect = {badgeRect.right + row.labelGap, rect.top + row.itemPadY,
-                   rect.right - row.itemPadX, rect.bottom - row.itemPadY};
-  const ClipboardCommentParts clipboardComment =
-      i < m_clipboardCommentParts.size() ? m_clipboardCommentParts[i] : ClipboardCommentParts{};
-  int commentHeight = 0;
-  if (i < m_comments.size() && !m_comments[i].empty() && (row.clipboardMode || row.isSelected)) {
-    if (row.clipboardMode) {
-      const SIZE detailSize =
-          MeasureSingleLine(targetDc, m_metaFont, clipboardComment.detail, m_dpi);
-      const SIZE typeSize = MeasureSingleLine(targetDc, m_chipFont, clipboardComment.type, m_dpi);
-      commentHeight = std::max<int>(Scale(16), std::max(detailSize.cy, typeSize.cy));
-    } else {
-      commentHeight = MeasureWrappedHeight(targetDc, m_metaFont, m_comments[i],
-                                           textRect.right - textRect.left, m_dpi);
-    }
-  }
-  RECT mainRect = textRect;
-  if (commentHeight > 0) {
-    mainRect.bottom = std::max(mainRect.top, textRect.bottom - commentHeight - row.commentGap);
-  }
-  DrawTextBlock(targetDc, row.bodyFontForState, row.textColor, m_displayItems[i], mainRect,
-                DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS, m_dpi);
-
-  if (commentHeight > 0) {
-    RECT commentRect = {textRect.left, mainRect.bottom + row.commentGap, textRect.right,
-                        textRect.bottom};
-    if (row.clipboardMode) {
-      int detailRight = commentRect.right;
-      if (!clipboardComment.type.empty()) {
-        const SIZE typeSize = MeasureSingleLine(targetDc, m_chipFont, clipboardComment.type, m_dpi);
-        const int chipWidth = std::max(Scale(34), static_cast<int>(typeSize.cx) + Scale(12));
-        RECT typeRect = {std::max(commentRect.left, commentRect.right - chipWidth), commentRect.top,
-                         commentRect.right, commentRect.bottom};
-        DrawTextBlock(targetDc, m_chipFont, row.mutedColor, clipboardComment.type, typeRect,
+  const int modeChipGap = Scale(4);
+  const int modeChipPadX = Scale(m_style.skinLoaded ? 6 : 7);
+  const int modeChipHeight = std::clamp(
+      static_cast<int>(headerRect.bottom - headerRect.top) - Scale(10), Scale(18), Scale(24));
+  int modeChipX = rightBound;
+  for (size_t idx = m_modeTags.size(); idx > 0; --idx) {
+    const std::wstring& tag = m_modeTags[idx - 1];
+    if (tag.empty()) continue;
+    const SIZE tagSize = MeasureSingleLine(measureDc, m_chipFont, tag, m_dpi);
+    const int chipWidth = std::max(Scale(28), static_cast<int>(tagSize.cx) + modeChipPadX * 2);
+    modeChipX -= chipWidth;
+    const int chipTop =
+        headerRect.top + (static_cast<int>(headerRect.bottom - headerRect.top) - modeChipHeight) / 2;
+    const RECT chipRect = {modeChipX, chipTop, modeChipX + chipWidth, chipTop + modeChipHeight};
+    const bool active = tag == L"\u4e2d" || tag == L"\u5168\u89d2" || tag == L"\u4e2d\u6807" ||
+                        tag == L"\u53cc\u62fc" || tag == L"\u6a21\u7cca";
+    const COLORREF chipFill = active ? colors.chipActiveBg : colors.chipBg;
+    const COLORREF chipBorder = active ? colors.chipActiveBorder : colors.chipBorder;
+    const COLORREF chipText = active ? colors.chipActiveText : colors.chipText;
+    d2d.FillRoundedRectPx(chipRect, badgeRadiusPx, chipFill, 1.0f);
+    d2d.DrawRoundedRectPx(chipRect, badgeRadiusPx, chipBorder, strokePx,
+                          highContrast ? 1.0f : 0.65f);
+    d2d.DrawTextBlock(measureDc, m_chipFont, chipText, tag, chipRect,
                       DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-        detailRight = typeRect.left - Scale(8);
-      }
-      RECT detailRect = {commentRect.left, commentRect.top,
-                         std::max<int>(static_cast<int>(commentRect.left), detailRight),
-                         commentRect.bottom};
-      if (i < m_pinnedItems.size() && m_pinnedItems[i]) {
-        // Draw a pin with GDI so it remains legible with any user font.
-        const int x = detailRect.left + Scale(5);
-        const int y = (detailRect.top + detailRect.bottom) / 2;
-        HPEN pen = GetGdiCache().GetPen(row.mutedColor, row.strokeWidth);
-        HGDIOBJ oldPen = SelectObject(targetDc, pen);
-        MoveToEx(targetDc, x - Scale(3), y - Scale(4), nullptr);
-        LineTo(targetDc, x + Scale(3), y - Scale(4));
-        MoveToEx(targetDc, x, y - Scale(4), nullptr);
-        LineTo(targetDc, x, y + Scale(5));
-        MoveToEx(targetDc, x - Scale(4), y, nullptr);
-        LineTo(targetDc, x + Scale(4), y);
-        if (oldPen) SelectObject(targetDc, oldPen);
-        detailRect.left = std::min(detailRect.right, detailRect.left + Scale(15));
-      }
-      DrawTextBlock(targetDc, m_metaFont, row.mutedColor, clipboardComment.detail, detailRect,
-                    DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    } else {
-      DrawTextBlock(targetDc, m_metaFont, row.mutedColor, m_comments[i], commentRect,
-                    DT_LEFT | DT_TOP | DT_WORDBREAK, m_dpi);
-    }
+    modeChipX -= modeChipGap;
   }
+
+  const RECT titleRect = {
+      headerRect.left + headerPadX, headerRect.top + Scale(2),
+      std::max<int>(static_cast<int>(headerRect.left + headerPadX), modeChipX - Scale(6)),
+      headerRect.bottom - Scale(2)};
+  const COLORREF headerBackgrounds[] = {
+      colors.headerBg, colors.headerBgTo == CLR_INVALID ? colors.headerBg : colors.headerBgTo};
+  const COLORREF headerText = EnsureReadableTextColor(colors.text, headerBackgrounds, 2, 4.5);
+  d2d.DrawTextBlock(measureDc, m_titleFont, headerText, m_title, titleRect,
+                    DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
 }
 
-void CCandidateWindow::PaintFull(HDC memDc, const RECT& client, const RECT* dirtyRect) {
-  GetDirectTextRenderer().ConfigureCustomFont(m_customFontPath, m_customFontFace);
-  // 每次整窗重绘按当前 client 宽度重算卡片位置，避免横向换行/皮肤 DPI 后与 m_itemRects 脱节。
-  // m_needsMeasure：SetStyle/DPI 变更等场景下显式标记需要重测布局。
-  const SIZE currentSize = {client.right - client.left, client.bottom - client.top};
-  if (!dirtyRect &&
-      (m_needsMeasure || m_itemRects.empty() || currentSize.cx != m_measuredClientSize.cx ||
-       currentSize.cy != m_measuredClientSize.cy)) {
-    m_measuredClientSize = MeasureClientSize(currentSize.cx, &m_itemRects);
+void CCandidateWindow::PaintPinMenuD2D(float strokePx, float itemRadiusPx) {
+  if (!m_pinMenuVisible || m_pinMenuRect.right <= m_pinMenuRect.left ||
+      m_pinMenuRect.bottom <= m_pinMenuRect.top) {
+    return;
+  }
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
+  const CandidateColors& colors = *m_colors;
+  const bool highContrast =
+      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast;
+
+  const float menuRadius = std::max(static_cast<float>(Scale(5)), itemRadiusPx * 0.85f);
+  const float btnRadius = std::max(static_cast<float>(Scale(4)), menuRadius - 2.0f);
+
+  // Subtle hairline above toolbar
+  d2d.DrawLinePx(static_cast<float>(m_pinMenuRect.left + Scale(4)),
+                 static_cast<float>(m_pinMenuRect.top - Scale(3)),
+                 static_cast<float>(m_pinMenuRect.right - Scale(4)),
+                 static_cast<float>(m_pinMenuRect.top - Scale(3)), colors.divider, strokePx,
+                 highContrast ? 1.0f : std::max(0.25f, colors.dividerOpacity));
+
+  d2d.FillRoundedRectPx(m_pinMenuRect, menuRadius, colors.headerBg, 1.0f);
+  d2d.DrawRoundedRectPx(m_pinMenuRect, menuRadius, colors.border, strokePx,
+                        highContrast ? 1.0f : colors.borderOpacity * 0.55f);
+
+  auto drawButton = [&](const RECT& rect, int command, const wchar_t* text) {
+    if (rect.right <= rect.left || rect.bottom <= rect.top) return;
+    const bool enabled = PinMenuCommandEnabled(command);
+    const bool hot = enabled && m_pinMenuHotCommand == command;
+    const bool pressed = enabled && m_pinMenuPressedCommand == command;
+    const COLORREF bgRef =
+        pressed ? colors.pressedBg : (hot ? colors.hoverBg : colors.headerBg);
+    if (pressed) {
+      d2d.FillRoundedRectPx(rect, btnRadius, colors.pressedBg, 1.0f);
+      if (highContrast) d2d.DrawRoundedRectPx(rect, btnRadius, colors.pressedBorder, strokePx, 1.0f);
+    } else if (hot) {
+      d2d.FillRoundedRectPx(rect, btnRadius, colors.hoverBg, 1.0f);
+      d2d.DrawRoundedRectPx(rect, btnRadius, colors.hoverBorder, strokePx,
+                            highContrast ? 1.0f : 0.6f);
+    } else if (highContrast) {
+      d2d.DrawRoundedRectPx(rect, btnRadius, colors.itemBorder, strokePx, 1.0f);
+    }
+    const COLORREF rawText =
+        !enabled ? colors.mutedText : (pressed ? colors.selectedText : colors.text);
+    const COLORREF textColor = EnsureReadableTextColor(rawText, &bgRef, 1, 4.5);
+    d2d.DrawTextBlock(nullptr, m_metaFont, textColor, text, rect,
+                      DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                      enabled ? 1.0f : 0.5f);
+  };
+
+  if (m_pinMenuItemPinned) {
+    drawButton(m_pinMenuUnpinRect, kPinMenuCommandUnpin, L"\u53d6\u6d88\u56fa\u5b9a");
+  } else {
+    drawButton(m_pinMenuPinRect, kPinMenuCommandPin, L"\u56fa\u5b9a\u7f6e\u9876");
+  }
+  drawButton(m_pinMenuRemoveRect, kPinMenuCommandRemove, L"\u5220\u7528\u6237\u8bcd");
+  drawButton(m_pinMenuBlockRect, kPinMenuCommandBlock, L"\u5c4f\u853d\u8be5\u8bcd");
+  drawButton(m_pinMenuSourceRect, kPinMenuCommandSource, L"\u67e5\u770b\u6765\u6e90");
+}
+
+bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
+  d2d.ConfigureCustomFont(m_customFontPath, m_customFontFace);
+
+  if (m_needsMeasure || m_itemRects.empty() || w != m_measuredWindowSize.cx ||
+      h != m_measuredWindowSize.cy) {
+    const CandidateShadowInsets insets = ComputeShadowInsets();
+    const int availCardW = std::max(Scale(120), w - insets.left - insets.right);
+    m_measuredCardSize =
+        MeasureCardAndLayout(availCardW, &m_itemRects, &m_shadowInsets, &m_cardRect);
+    m_measuredWindowSize = {w, h};
+    m_cardRect = {m_shadowInsets.left, m_shadowInsets.top,
+                  std::max(m_shadowInsets.left + 1, w - m_shadowInsets.right),
+                  std::max(m_shadowInsets.top + 1, h - m_shadowInsets.bottom)};
     m_needsMeasure = false;
     m_lastLayoutHorizontal = m_style.candidateHorizontal;
     m_lastLayoutVariant = m_style.candidateLayoutVariant;
   }
+  if (m_displayItems.size() != m_items.size()) RebuildDisplayItems();
+
+  if (!d2d.BeginFrame(dibDc, w, h, m_dpi)) return false;
 
   const bool isHorizontal = m_style.candidateHorizontal;
   const bool clipboardMode = !isHorizontal && HasClipboardCandidateItems(m_clipboardItems);
+  const bool highContrast =
+      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast;
+  const bool isCardLayout = m_style.candidateLayoutVariant == SrfCandidateLayoutVariant::Card;
   const CandidateColors& colors = *m_colors;
-  // Keep retained candidates visually stable while an asynchronous lookup is
-  // pending. Their interaction state is still synchronized through
-  // m_interactive, but blending the whole palette with the window background
-  // made the selected first row flash pale on every key press (especially in
-  // skins that use white selected text).
   const LayoutSpec spec = ResolveLayoutSpec(m_style);
+  const bool isDark = IsDarkSurface(colors.windowBg);
 
-  // Apply skin corner radius overrides
-  const int strokeWidth = StrokeWidthForDpi(m_dpi);
-  const int itemRadius = SnapGdiRadiusForDpi(
-      Scale(m_style.skinLoaded && m_style.skinRowCornerRadius >= 0 ? m_style.skinRowCornerRadius
-                                                                   : spec.itemRadius),
-      m_dpi);
+  const float strokePx = StrokeWidthPxForDpi(m_dpi);
+  const float cardRadiusPx = static_cast<float>(Scale(
+      m_style.skinLoaded && m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
+                                                          : spec.cornerRadius));
+  const float itemRadiusPx = static_cast<float>(Scale(
+      m_style.skinLoaded && m_style.skinRowCornerRadius >= 0 ? m_style.skinRowCornerRadius
+                                                             : spec.itemRadius));
+  const float badgeRadiusPx = static_cast<float>(Scale(
+      m_style.skinLoaded && m_style.skinBadgeCornerRadius >= 0 ? m_style.skinBadgeCornerRadius
+                                                               : spec.badgeRadius));
+
+  const int outerPadX = Scale(spec.outerPadX);
+  const int outerPadY = Scale(spec.outerPadY);
   const int itemPadX = Scale(spec.itemPadX);
   const int itemPadY = Scale(spec.itemPadY);
   int labelWidth = Scale(spec.labelWidth);
   const int labelGap = Scale(spec.labelGap);
   const int commentGap = Scale(spec.commentGap);
-
   if (clipboardMode) labelWidth = Scale(22);
-  int compact1 = 0;
-  if (isHorizontal) {
-    compact1 = HorizontalCompactDeltaForDpi(m_style, m_dpi);
-  }
+
+  const int compact1 = isHorizontal ? HorizontalCompactDeltaForDpi(m_style, m_dpi) : 0;
+  const int hOuterPadX = isHorizontal ? std::max(0, outerPadX - compact1) : outerPadX;
   const int hItemPadX = isHorizontal ? std::max(0, itemPadX - compact1) : itemPadX;
   const int hItemPadY = isHorizontal ? std::max(0, itemPadY - compact1) : itemPadY;
 
-  const int clientW = client.right - client.left;
-  const int clientH = client.bottom - client.top;
-  const bool staticReady = EnsureStaticPaintBuffer(memDc, clientW, clientH);
-  if (staticReady) {
-    if (m_staticPaintDirty) {
-      ++m_paintGeneration;
-      PaintStaticLayer(m_staticMemDc, client, clipboardMode);
-      m_staticPaintDirty = false;
-    }
-    const RECT copyRect = dirtyRect ? *dirtyRect : client;
-    BitBlt(memDc, copyRect.left, copyRect.top, copyRect.right - copyRect.left,
-           copyRect.bottom - copyRect.top, m_staticMemDc, copyRect.left, copyRect.top, SRCCOPY);
+  // --- Layer 0: Dual-layer overhead shadow (cached ID2D1Bitmap) ---
+  if (m_shadowInsets.spread > 0 && !highContrast) {
+    DirectShadowParams shadow = {};
+    shadow.windowW = w;
+    shadow.windowH = h;
+    shadow.cardRect = m_cardRect;
+    shadow.radiusPx = cardRadiusPx;
+    shadow.spreadPx = m_shadowInsets.spread;
+    shadow.offsetYPx = m_shadowInsets.offsetY;
+    shadow.shadowOpacity = colors.shadowOpacity;
+    shadow.darkTheme = isDark;
+    d2d.DrawDualLayerShadow(shadow);
+  }
+
+  // --- Layer 1: Anti-aliased card background ---
+  if (colors.windowBgTo != CLR_INVALID) {
+    d2d.FillGradientRoundedRectPx(m_cardRect, cardRadiusPx, colors.windowBg, colors.windowBgTo,
+                                  1.0f);
   } else {
-    ++m_paintGeneration;
-    PaintStaticLayer(memDc, client, clipboardMode);
-  }
-  if (m_displayItems.size() != m_items.size()) RebuildDisplayItems();
-
-  if (m_itemPaintCaches.size() < m_itemRects.size()) {
-    m_itemPaintCaches.resize(m_itemRects.size());
-    m_itemPaintRevisions.resize(m_itemRects.size());
+    d2d.FillRoundedRectPx(m_cardRect, cardRadiusPx, colors.windowBg, 1.0f);
   }
 
+  // --- Layer 2: Vertical full-bleed header + clipboard footer/section ---
+  if (!isHorizontal) {
+    PaintVerticalHeaderD2D(dibDc, m_cardRect, cardRadiusPx, strokePx, badgeRadiusPx);
+
+    if (clipboardMode) {
+      for (size_t i = 0; i + 1 < m_itemRects.size() && i + 1 < m_pinnedItems.size(); ++i) {
+        if (!m_pinnedItems[i] || m_pinnedItems[i + 1]) continue;
+        const int centerY = (m_itemRects[i].bottom + m_itemRects[i + 1].top) / 2;
+        const RECT recentRect = {m_cardRect.left + outerPadX + Scale(10), centerY - Scale(8),
+                                 m_cardRect.left + outerPadX + Scale(48), centerY + Scale(8)};
+        d2d.DrawTextBlock(dibDc, m_metaFont, colors.mutedText, L"\u6700\u8fd1", recentRect,
+                          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
+        d2d.DrawLinePx(static_cast<float>(recentRect.right + Scale(6)),
+                       static_cast<float>(centerY),
+                       static_cast<float>(m_cardRect.right - outerPadX - Scale(8)),
+                       static_cast<float>(centerY), colors.divider, strokePx,
+                       highContrast ? 1.0f : colors.dividerOpacity);
+        break;
+      }
+
+      const int footerHeight = Scale(28);
+      const RECT footerRect = {m_cardRect.left + outerPadX + Scale(8),
+                               m_cardRect.bottom - outerPadY - footerHeight,
+                               m_cardRect.right - outerPadX - Scale(8),
+                               m_cardRect.bottom - outerPadY};
+      d2d.DrawLinePx(static_cast<float>(footerRect.left),
+                     static_cast<float>(footerRect.top - Scale(4)),
+                     static_cast<float>(footerRect.right),
+                     static_cast<float>(footerRect.top - Scale(4)), colors.divider, strokePx,
+                     highContrast ? 1.0f : colors.dividerOpacity);
+      d2d.DrawTextBlock(dibDc, m_metaFont, colors.mutedText,
+                        L"\u2191\u2193 \u9009\u62e9   PgUp/PgDn \u7ffb\u9875   Enter \u7c98\u8d34   "
+                        L"Esc \u5173\u95ed",
+                        footerRect, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
+    }
+  }
+
+  // --- Layer 3: Subtle dividers & Card-variant item backdrops ---
   const ULONGLONG animationNow = GetTickCount64();
   const float selectionProgress =
       m_selectionAnimationActive
@@ -3096,9 +2480,8 @@ void CCandidateWindow::PaintFull(HDC memDc, const RECT& client, const RECT* dirt
       m_pageAnimationActive ? EaseOutCubic(LinearAnimationProgress(
                                   animationNow, m_pageAnimationStart, m_pageAnimationDurationMs))
                             : 1.0f;
-  const int pageOffsetX = 0;  // Fade only; never slide candidate targets.
-  const bool anyItemAnimation = m_selectionAnimationActive || m_hoverAnimationActive ||
-                                m_pressAnimationActive || m_pageAnimationActive;
+  const float pageAlpha = m_pageAnimationActive ? (0.35f + 0.65f * pageProgress) : 1.0f;
+
   const COLORREF accentColor =
       colors.selectedOutline != CLR_INVALID ? colors.selectedOutline : colors.selectedBorder;
   const int selectedAccentWidth = Scale(m_style.skinLoaded && m_style.skinSelectedAccentWidth >= 0
@@ -3112,14 +2495,116 @@ void CCandidateWindow::PaintFull(HDC memDc, const RECT& client, const RECT* dirt
           ? m_style.skinSelectedIndicator
           : std::wstring(DefaultCandidateSelectedIndicator(isHorizontal));
 
-  for (size_t i = 0; i < m_itemRects.size(); ++i) {
-    if (dirtyRect) {
-      RECT tmp;
-      if (!IntersectRect(&tmp, &m_itemRects[i], dirtyRect)) continue;
+  if (!isHorizontal && !isCardLayout) {
+    for (size_t i = 0; i + 1 < m_itemRects.size(); ++i) {
+      // Omit dividers touching the selected pill so the highlight looks clean and floating.
+      if (!m_selectionAnimationActive &&
+          (static_cast<UINT>(i) == m_selectedInPage ||
+           static_cast<UINT>(i + 1) == m_selectedInPage)) {
+        continue;
+      }
+      const int divY = (m_itemRects[i].bottom + m_itemRects[i + 1].top) / 2;
+      d2d.DrawLinePx(static_cast<float>(m_cardRect.left + outerPadX + Scale(10)),
+                     static_cast<float>(divY),
+                     static_cast<float>(m_cardRect.right - outerPadX - Scale(10)),
+                     static_cast<float>(divY), colors.divider, strokePx,
+                     highContrast ? 0.85f : colors.dividerOpacity * 0.72f);
     }
+  }
+
+  // Draw base unselected card surfaces for Card layout + hover/press fills for non-selected items.
+  for (size_t i = 0; i < m_itemRects.size(); ++i) {
+    const RECT& rect = m_itemRects[i];
     const bool isSelected = static_cast<UINT>(i) == m_selectedInPage;
-    const bool isPressed = static_cast<int>(i) == m_pressedIndex;
     const bool isHot = static_cast<int>(i) == m_hotIndex;
+    const bool isPressed = static_cast<int>(i) == m_pressedIndex;
+    const float hoverWeight =
+        m_hoverAnimationActive
+            ? IndexTransitionWeight(i, m_hoverAnimationFrom, m_hoverAnimationTo, hoverProgress)
+            : (isHot ? 1.0f : 0.0f);
+    const float pressWeight =
+        m_pressAnimationActive
+            ? IndexTransitionWeight(i, m_pressAnimationFrom, m_pressAnimationTo, pressProgress)
+            : (isPressed ? 1.0f : 0.0f);
+
+    if (isCardLayout) {
+      const COLORREF baseCardFill = colors.itemBg;
+      d2d.FillRoundedRectPx(rect, itemRadiusPx, baseCardFill, pageAlpha);
+      d2d.DrawRoundedRectPx(rect, itemRadiusPx, colors.itemBorder, strokePx,
+                            highContrast ? 1.0f : pageAlpha * 0.55f);
+    }
+
+    if (!isSelected && (hoverWeight > 0.001f || pressWeight > 0.001f)) {
+      const COLORREF baseSurface = isCardLayout ? colors.itemBg : colors.windowBg;
+      COLORREF interactFill = AlphaBlendColor(colors.hoverBg, baseSurface, hoverWeight);
+      interactFill = AlphaBlendColor(colors.pressedBg, interactFill, pressWeight);
+      const float interactAlpha = std::max(hoverWeight, pressWeight) * pageAlpha;
+      d2d.FillRoundedRectPx(rect, itemRadiusPx, interactFill, interactAlpha);
+      if (highContrast || hoverWeight > 0.05f || pressWeight > 0.05f) {
+        const COLORREF interactBorder =
+            pressWeight > hoverWeight ? colors.pressedBorder : colors.hoverBorder;
+        d2d.DrawRoundedRectPx(rect, itemRadiusPx, interactBorder, strokePx,
+                              highContrast ? 1.0f : interactAlpha * 0.65f);
+      }
+    }
+  }
+
+  // --- Layer 4: Smooth Sliding Selection Pill + Capsule Indicator ---
+  const bool canSlideSelection =
+      m_selectionAnimationActive && m_selectionAnimationFrom >= 0 && m_selectionAnimationTo >= 0 &&
+      static_cast<size_t>(m_selectionAnimationFrom) < m_itemRects.size() &&
+      static_cast<size_t>(m_selectionAnimationTo) < m_itemRects.size();
+  const bool hasSelectedRect = m_selectedInPage < m_itemRects.size();
+  if (canSlideSelection || hasSelectedRect) {
+    const RECT pillRect =
+        canSlideSelection
+            ? InterpolateRect(m_itemRects[static_cast<size_t>(m_selectionAnimationFrom)],
+                              m_itemRects[static_cast<size_t>(m_selectionAnimationTo)],
+                              selectionProgress)
+            : m_itemRects[m_selectedInPage];
+    const float selPressWeight =
+        m_pressAnimationActive
+            ? IndexTransitionWeight(m_selectedInPage, m_pressAnimationFrom, m_pressAnimationTo,
+                                    pressProgress)
+            : (static_cast<int>(m_selectedInPage) == m_pressedIndex ? 1.0f : 0.0f);
+    const COLORREF pillFill = AlphaBlendColor(colors.pressedBg, colors.selectedBg, selPressWeight);
+    const COLORREF pillBorder =
+        AlphaBlendColor(colors.pressedBorder, colors.selectedBorder, selPressWeight);
+
+    d2d.FillRoundedRectPx(pillRect, itemRadiusPx, pillFill, pageAlpha);
+    if (highContrast) {
+      d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, pillBorder, strokePx, 1.0f);
+    } else if (selectedRingOpacity > 0.001f) {
+      d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, accentColor, strokePx,
+                            selectedRingOpacity * pageAlpha);
+    } else {
+      d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, pillBorder, strokePx, 0.32f * pageAlpha);
+    }
+
+    PaintSelectionIndicatorD2D(pillRect, selectedIndicator, selectedAccentWidth, itemRadiusPx,
+                               strokePx, accentColor, pageAlpha);
+  }
+
+  // --- Layer 5: Candidate Row Foregrounds (Baseline-Aligned Labels, Badges, Text, Comments, Icons) ---
+  float bodyAscentPx = 0.0f;
+  float bodyLineHPx = 0.0f;
+  float bodyStrongAscentPx = 0.0f;
+  float bodyStrongLineHPx = 0.0f;
+  float labelAscentPx = 0.0f;
+  float labelLineHPx = 0.0f;
+  const bool hasBaselineMetrics =
+      isHorizontal &&
+      d2d.GetFontBaselineMetrics(dibDc, m_bodyFont, m_dpi, &bodyAscentPx, &bodyLineHPx) &&
+      d2d.GetFontBaselineMetrics(dibDc, m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont, m_dpi,
+                                 &bodyStrongAscentPx, &bodyStrongLineHPx) &&
+      d2d.GetFontBaselineMetrics(dibDc, m_labelFont, m_dpi, &labelAscentPx, &labelLineHPx);
+
+  for (size_t i = 0; i < m_itemRects.size(); ++i) {
+    const RECT& rect = m_itemRects[i];
+    const bool isSelected = static_cast<UINT>(i) == m_selectedInPage;
+    const bool isHot = static_cast<int>(i) == m_hotIndex;
+    const bool isPressed = static_cast<int>(i) == m_pressedIndex;
+
     const float selectionWeight =
         m_selectionAnimationActive
             ? IndexTransitionWeight(i, m_selectionAnimationFrom, m_selectionAnimationTo,
@@ -3133,13 +2618,14 @@ void CCandidateWindow::PaintFull(HDC memDc, const RECT& client, const RECT* dirt
         m_pressAnimationActive
             ? IndexTransitionWeight(i, m_pressAnimationFrom, m_pressAnimationTo, pressProgress)
             : (isPressed ? 1.0f : 0.0f);
-    COLORREF itemFill = AlphaBlendColor(colors.hoverBg, colors.windowBg, hoverWeight);
-    itemFill = AlphaBlendColor(colors.selectedBg, itemFill, selectionWeight);
-    itemFill = AlphaBlendColor(colors.pressedBg, itemFill, pressWeight);
-    COLORREF normalBorder = isHorizontal ? colors.itemBg : colors.itemBorder;
-    COLORREF itemBorder = AlphaBlendColor(colors.hoverBorder, normalBorder, hoverWeight);
-    itemBorder = AlphaBlendColor(colors.selectedBorder, itemBorder, selectionWeight);
-    itemBorder = AlphaBlendColor(colors.pressedBorder, itemBorder, pressWeight);
+
+    const COLORREF rowBaseSurface = isCardLayout ? colors.itemBg : colors.windowBg;
+    COLORREF effectiveFill = AlphaBlendColor(colors.hoverBg, rowBaseSurface, hoverWeight);
+    effectiveFill = AlphaBlendColor(colors.selectedBg, effectiveFill, selectionWeight);
+    effectiveFill = AlphaBlendColor(colors.pressedBg, effectiveFill, pressWeight);
+    const bool filledRow = isCardLayout || selectionWeight > 0.001f || pressWeight > 0.001f ||
+                           hoverWeight > 0.001f;
+
     COLORREF textColor = AlphaBlendColor(colors.selectedText, colors.text, selectionWeight);
     COLORREF mutedColor =
         AlphaBlendColor(colors.selectedMutedText, colors.mutedText, selectionWeight);
@@ -3147,191 +2633,375 @@ void CCandidateWindow::PaintFull(HDC memDc, const RECT& client, const RECT* dirt
       const float hoverTextWeight = hoverWeight * (1.0f - selectionWeight) * (1.0f - pressWeight);
       textColor = AlphaBlendColor(colors.hoverText, textColor, hoverTextWeight);
     }
-    {
-      const bool filledRow =
-          selectionWeight > 0.001f || pressWeight > 0.001f || hoverWeight > 0.001f;
-      textColor = CandidateRowTextColor(textColor, colors, filledRow, itemFill, 4.5);
-      mutedColor = CandidateRowTextColor(mutedColor, colors, filledRow, itemFill, 4.5);
-    }
-    if (m_pageAnimationActive) {
-      itemFill = AlphaBlendColor(itemFill, colors.windowBg, pageProgress);
-      itemBorder = AlphaBlendColor(itemBorder, colors.windowBg, pageProgress);
-      textColor = AlphaBlendColor(textColor, colors.windowBg, pageProgress);
-      mutedColor = AlphaBlendColor(mutedColor, colors.windowBg, pageProgress);
-    }
-    const COLORREF visualAccentColor =
-        m_pageAnimationActive ? AlphaBlendColor(accentColor, colors.windowBg, pageProgress)
-                              : accentColor;
+    textColor = CandidateRowTextColor(textColor, colors, filledRow, effectiveFill, 4.5);
+    mutedColor = CandidateRowTextColor(mutedColor, colors, filledRow, effectiveFill, 4.5);
+
     HFONT bodyFontForState = isSelected && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont;
+    const std::wstring labelText = i < m_labels.size() ? m_labels[i] : std::wstring();
 
-    RECT srcRect = m_itemRects[i];
-    OffsetRect(&srcRect, pageOffsetX, 0);
-    const int itemW = srcRect.right - srcRect.left;
-    const int itemH = srcRect.bottom - srcRect.top;
+    if (isHorizontal) {
+      const SIZE labelSize = MeasureLabelCached(dibDc, labelText, i);
+      const int labelW = std::max(Scale(10), static_cast<int>(labelSize.cx));
+      const int contentLeft = rect.left + hItemPadX;
+      const int contentRight = std::max(contentLeft, static_cast<int>(rect.right) - hItemPadX);
+      const int contentTop = rect.top + hItemPadY;
+      const int contentBottom = std::max(contentTop, static_cast<int>(rect.bottom) - hItemPadY);
+      const int labelRight = std::min(contentRight, contentLeft + labelW);
+      const int textLeft = std::min(contentRight, labelRight + labelGap);
+      const bool hasComment = isSelected && i < m_comments.size() && !m_comments[i].empty();
 
-    const bool canUseCache = !anyItemAnimation;
-    CandidateItemPaintCache& cache =
-        m_itemPaintCaches[i][CandidateItemPaintStateSlot(isSelected, isHot, isPressed)];
-    const bool cacheHit =
-        canUseCache && cache.valid && cache.itemIndex == i &&
-        cache.generation == m_paintGeneration && cache.contentRevision == m_itemPaintRevisions[i] &&
-        EqualRect(&cache.sourceRect, &srcRect) && cache.w == itemW && cache.h == itemH &&
-        cache.selected == isSelected && cache.hot == isHot && cache.pressed == isPressed;
-
-    if (cacheHit) {
-      BitBlt(memDc, srcRect.left, srcRect.top, itemW, itemH, cache.memDc, 0, 0, SRCCOPY);
-      continue;
-    }
-
-    HDC targetDc = memDc;
-    int offsetX = srcRect.left;
-    int offsetY = srcRect.top;
-    bool willCache = canUseCache;
-    if (willCache) {
-      if (!cache.Ensure(memDc, itemW, itemH)) {
-        willCache = false;
-      } else {
-        BitBlt(cache.memDc, 0, 0, itemW, itemH, memDc, srcRect.left, srcRect.top, SRCCOPY);
-        targetDc = cache.memDc;
-        offsetX = 0;
-        offsetY = 0;
+      // Tint the active candidate number toward the theme accent while guaranteeing readability.
+      COLORREF inlineLabelColor = mutedColor;
+      if (selectionWeight > 0.5f && !highContrast) {
+        const COLORREF preferredNum = AlphaBlendColor(accentColor, colors.selectedMutedText, 0.45f);
+        inlineLabelColor = CandidateRowTextColor(preferredNum, colors, true, effectiveFill, 4.5);
       }
-    }
 
-    RECT rect = {offsetX, offsetY, offsetX + itemW, offsetY + itemH};
+      const float curBodyAscent = isSelected ? bodyStrongAscentPx : bodyAscentPx;
+      const float curBodyLineH = isSelected ? bodyStrongLineHPx : bodyLineHPx;
 
-    const RowPaint row = {targetDc,
-                          rect,
-                          i,
-                          itemFill,
-                          itemBorder,
-                          visualAccentColor,
-                          textColor,
-                          mutedColor,
-                          bodyFontForState,
-                          selectionWeight,
-                          pressWeight,
-                          hoverWeight,
-                          selectedRingOpacity,
-                          pageProgress,
-                          selectedIndicator,
-                          selectedAccentWidth,
-                          itemH,
-                          itemW,
-                          strokeWidth,
-                          itemRadius,
-                          hItemPadX,
-                          hItemPadY,
-                          itemPadX,
-                          itemPadY,
-                          labelWidth,
-                          labelGap,
-                          commentGap,
-                          isSelected,
-                          clipboardMode};
-    if (isHorizontal)
-      PaintHorizontalRow(row);
-    else
-      PaintVerticalRow(row);
+      if (hasComment) {
+        const SIZE bodySize = MeasureSingleLine(dibDc, bodyFontForState, m_displayItems[i], m_dpi);
+        const SIZE commentSize = MeasureSingleLine(dibDc, m_metaFont, m_comments[i], m_dpi);
+        const int mainH =
+            std::max({Scale(18), static_cast<int>(labelSize.cy), static_cast<int>(bodySize.cy)});
+        const int commentH = std::max(Scale(12), static_cast<int>(commentSize.cy));
+        const int stackH = mainH + commentGap + commentH;
+        const int availableH = contentBottom - contentTop;
+        const int stackTop = contentTop + std::max(0, (availableH - stackH) / 2);
+        const int mainTop = std::min(contentBottom, stackTop + commentH + commentGap);
+        const RECT commentRect = {textLeft, stackTop, contentRight,
+                                  std::min(contentBottom, stackTop + commentH)};
+        d2d.DrawTextBlock(dibDc, m_metaFont, mutedColor, m_comments[i], commentRect,
+                          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi, pageAlpha);
+        if (hasBaselineMetrics) {
+          const int bTop = mainTop + std::max(0, (mainH - static_cast<int>(std::ceil(curBodyLineH))) / 2);
+          const int lTop = std::clamp(
+              bTop + static_cast<int>(std::lround(curBodyAscent - labelAscentPx)), mainTop,
+              std::max(mainTop, contentBottom - static_cast<int>(std::ceil(labelLineHPx))));
+          const RECT labelRect = {contentLeft, lTop, labelRight,
+                                  std::min(contentBottom, lTop + static_cast<int>(std::ceil(labelLineHPx)) + 2)};
+          const RECT textRect = {textLeft, bTop, contentRight,
+                                 std::min(contentBottom, bTop + static_cast<int>(std::ceil(curBodyLineH)) + 2)};
+          d2d.DrawTextBlock(dibDc, m_labelFont, inlineLabelColor, labelText, labelRect,
+                            DT_LEFT | DT_SINGLELINE | DT_TOP | DT_END_ELLIPSIS, m_dpi, pageAlpha,
+                            true);
+          d2d.DrawTextBlock(dibDc, bodyFontForState, textColor, m_displayItems[i], textRect,
+                            DT_LEFT | DT_SINGLELINE | DT_TOP | DT_END_ELLIPSIS, m_dpi, pageAlpha);
+        } else {
+          const RECT labelRect = {contentLeft, mainTop, labelRight, contentBottom};
+          const RECT textRect = {textLeft, mainTop, contentRight, contentBottom};
+          d2d.DrawTextBlock(dibDc, m_labelFont, inlineLabelColor, labelText, labelRect,
+                            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                            pageAlpha, true);
+          d2d.DrawTextBlock(dibDc, bodyFontForState, textColor, m_displayItems[i], textRect,
+                            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                            pageAlpha);
+        }
+      } else if (hasBaselineMetrics) {
+        const int availH = contentBottom - contentTop;
+        const int bodyH = static_cast<int>(std::ceil(curBodyLineH));
+        const int lblH = static_cast<int>(std::ceil(labelLineHPx));
+        const int bottomBarLift = selectedIndicator == L"bottom_bar" ? Scale(1) : 0;
+        const int bTop = std::max(contentTop, contentTop + (availH - bodyH) / 2 - bottomBarLift);
+        const int lTop = std::clamp(
+            bTop + static_cast<int>(std::lround(curBodyAscent - labelAscentPx)), contentTop,
+            std::max(contentTop, contentBottom - lblH));
+        const RECT labelRect = {contentLeft, lTop, labelRight,
+                                std::min(contentBottom + Scale(2), lTop + lblH + 2)};
+        const RECT textRect = {textLeft, bTop, contentRight,
+                               std::min(contentBottom + Scale(2), bTop + bodyH + 2)};
+        d2d.DrawTextBlock(dibDc, m_labelFont, inlineLabelColor, labelText, labelRect,
+                          DT_LEFT | DT_SINGLELINE | DT_TOP | DT_END_ELLIPSIS, m_dpi, pageAlpha,
+                          true);
+        d2d.DrawTextBlock(dibDc, bodyFontForState, textColor, m_displayItems[i], textRect,
+                          DT_LEFT | DT_SINGLELINE | DT_TOP | DT_END_ELLIPSIS, m_dpi, pageAlpha);
+      } else {
+        const RECT labelRect = {contentLeft, contentTop, labelRight, contentBottom};
+        const RECT textRect = {textLeft, contentTop, contentRight, contentBottom};
+        d2d.DrawTextBlock(dibDc, m_labelFont, inlineLabelColor, labelText, labelRect,
+                          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi, pageAlpha,
+                          true);
+        d2d.DrawTextBlock(dibDc, bodyFontForState, textColor, m_displayItems[i], textRect,
+                          DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi, pageAlpha);
+      }
+    } else {
+      // Vertical row: refined number badge + text + optional comment / clipboard metadata.
+      const int badgeH = clipboardMode ? Scale(19) : std::min(Scale(22), std::max(Scale(18), labelWidth - Scale(2)));
+      const int badgeW = clipboardMode ? Scale(20) : std::max(Scale(20), labelWidth - Scale(2));
+      const int badgeLeft = rect.left + itemPadX + (labelWidth - badgeW) / 2;
+      int badgeTop = rect.top + itemPadY;
+      if (!clipboardMode && (i >= m_comments.size() || m_comments[i].empty() || !isSelected)) {
+        badgeTop = rect.top + (static_cast<int>(rect.bottom - rect.top) - badgeH) / 2;
+      }
+      RECT badgeRect = {badgeLeft, badgeTop, badgeLeft + badgeW, badgeTop + badgeH};
+      badgeRect.bottom = std::min(badgeRect.bottom, rect.bottom - itemPadY);
 
-    if (willCache) {
-      cache.itemIndex = i;
-      cache.generation = m_paintGeneration;
-      cache.contentRevision = m_itemPaintRevisions[i];
-      cache.sourceRect = srcRect;
-      cache.selected = isSelected;
-      cache.hot = isHot;
-      cache.pressed = isPressed;
-      cache.valid = true;
-      BitBlt(memDc, srcRect.left, srcRect.top, itemW, itemH, cache.memDc, 0, 0, SRCCOPY);
+      auto makeSelectedSubtlePillBg = [](COLORREF fill, COLORREF fg) -> COLORREF {
+        if (RelativeLuminance(fg) > RelativeLuminance(fill)) {
+          return AlphaBlendColor(RGB(0, 0, 0), fill, 0.22f);
+        }
+        return RelativeLuminance(fill) > 0.72 ? AlphaBlendColor(fg, fill, 0.09f)
+                                              : AlphaBlendColor(RGB(255, 255, 255), fill, 0.30f);
+      };
+
+      COLORREF badgeTextCol = mutedColor;
+      if (!labelText.empty()) {
+        if (selectionWeight > 0.5f) {
+          const COLORREF selBadgeBg =
+              highContrast ? colors.selectedBg
+                           : makeSelectedSubtlePillBg(effectiveFill, colors.selectedText);
+          d2d.FillRoundedRectPx(badgeRect, badgeRadiusPx, selBadgeBg, pageAlpha);
+          if (highContrast) {
+            d2d.DrawRoundedRectPx(badgeRect, badgeRadiusPx, colors.selectedBorder, strokePx, 1.0f);
+          }
+          badgeTextCol = EnsureReadableTextColor(colors.selectedText, &selBadgeBg, 1, 4.5);
+        } else {
+          const COLORREF normBadgeBg =
+              highContrast ? colors.badgeBg : AlphaBlendColor(colors.badgeBg, effectiveFill, 0.72f);
+          d2d.FillRoundedRectPx(badgeRect, badgeRadiusPx, normBadgeBg, pageAlpha);
+          if (highContrast || isCardLayout) {
+            d2d.DrawRoundedRectPx(badgeRect, badgeRadiusPx, colors.badgeBorder, strokePx,
+                                  highContrast ? 1.0f : 0.45f * pageAlpha);
+          }
+          badgeTextCol = EnsureReadableTextColor(colors.badgeText, &normBadgeBg, 1, 4.5);
+        }
+        d2d.DrawTextBlock(dibDc, m_labelFont, badgeTextCol, labelText, badgeRect,
+                          DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                          pageAlpha, true);
+      }
+
+      const RECT textRect = {rect.left + itemPadX + labelWidth + labelGap, rect.top + itemPadY,
+                             rect.right - itemPadX, rect.bottom - itemPadY};
+      const ClipboardCommentParts clipboardComment =
+          i < m_clipboardCommentParts.size() ? m_clipboardCommentParts[i] : ClipboardCommentParts{};
+      int commentHeight = 0;
+      if (i < m_comments.size() && !m_comments[i].empty() && (clipboardMode || isSelected)) {
+        if (clipboardMode) {
+          const SIZE detailSize =
+              MeasureSingleLine(dibDc, m_metaFont, clipboardComment.detail, m_dpi);
+          const SIZE typeSize = MeasureSingleLine(dibDc, m_chipFont, clipboardComment.type, m_dpi);
+          commentHeight = std::max<int>(Scale(16), std::max(detailSize.cy, typeSize.cy));
+        } else {
+          commentHeight = MeasureWrappedHeight(dibDc, m_metaFont, m_comments[i],
+                                               textRect.right - textRect.left, m_dpi);
+        }
+      }
+      RECT mainRect = textRect;
+      if (commentHeight > 0) {
+        mainRect.bottom = std::max(mainRect.top, textRect.bottom - commentHeight - commentGap);
+      }
+      const UINT mainAlign =
+          (!clipboardMode && commentHeight == 0)
+              ? (DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)
+              : (DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS);
+      d2d.DrawTextBlock(dibDc, bodyFontForState, textColor, m_displayItems[i], mainRect, mainAlign,
+                        m_dpi, pageAlpha);
+
+      if (commentHeight > 0) {
+        const RECT commentRect = {textRect.left, mainRect.bottom + commentGap, textRect.right,
+                                  textRect.bottom};
+        if (clipboardMode) {
+          int detailRight = commentRect.right;
+          if (!clipboardComment.type.empty()) {
+            const SIZE typeSize =
+                MeasureSingleLine(dibDc, m_chipFont, clipboardComment.type, m_dpi);
+            const int chipWidth = std::max(Scale(34), static_cast<int>(typeSize.cx) + Scale(12));
+            const RECT typeRect = {std::max(commentRect.left, commentRect.right - chipWidth),
+                                   commentRect.top, commentRect.right, commentRect.bottom};
+            const COLORREF typeBg =
+                isSelected
+                    ? (highContrast ? colors.selectedBg
+                                    : makeSelectedSubtlePillBg(effectiveFill, colors.selectedText))
+                    : colors.chipBg;
+            const COLORREF typeTxt = EnsureReadableTextColor(
+                isSelected ? colors.selectedMutedText : colors.chipText, &typeBg, 1, 4.5);
+            d2d.FillRoundedRectPx(typeRect, badgeRadiusPx, typeBg, pageAlpha);
+            if (highContrast) {
+              d2d.DrawRoundedRectPx(typeRect, badgeRadiusPx, colors.chipBorder, strokePx, 1.0f);
+            }
+            d2d.DrawTextBlock(dibDc, m_chipFont, typeTxt, clipboardComment.type, typeRect,
+                              DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                              pageAlpha);
+            detailRight = typeRect.left - Scale(8);
+          }
+          RECT detailRect = {commentRect.left, commentRect.top,
+                             std::max<int>(static_cast<int>(commentRect.left), detailRight),
+                             commentRect.bottom};
+          if (i < m_pinnedItems.size() && m_pinnedItems[i]) {
+            const int iconSize = std::clamp(static_cast<int>(detailRect.bottom - detailRect.top),
+                                            Scale(12), Scale(15));
+            const int iconTop =
+                detailRect.top + (static_cast<int>(detailRect.bottom - detailRect.top) - iconSize) / 2;
+            const RECT iconRect = {detailRect.left, iconTop, detailRect.left + iconSize,
+                                   iconTop + iconSize};
+            d2d.DrawPinIconPx(iconRect, mutedColor, strokePx, pageAlpha);
+            detailRect.left = std::min(detailRect.right, iconRect.right + Scale(4));
+          }
+          d2d.DrawTextBlock(dibDc, m_metaFont, mutedColor, clipboardComment.detail, detailRect,
+                            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi,
+                            pageAlpha);
+        } else {
+          d2d.DrawTextBlock(dibDc, m_metaFont, mutedColor, m_comments[i], commentRect,
+                            DT_LEFT | DT_TOP | DT_WORDBREAK, m_dpi, pageAlpha);
+        }
+      }
     }
   }
 
-  if (m_pinMenuVisible && m_pinMenuRect.right > m_pinMenuRect.left &&
-      m_pinMenuRect.bottom > m_pinMenuRect.top) {
-    const COLORREF borderColor =
-        AlphaBlendColor(colors.border, colors.windowBg, colors.borderOpacity);
-    const int menuRadius = std::max(Scale(4), itemRadius / 2);
-    FillBorderedRoundRectCached(memDc, m_pinMenuRect, colors.headerBg, borderColor, menuRadius,
-                                strokeWidth);
+  // --- Layer 6: Horizontal Trailing Pagination (`‹ 1/3 ›`) & Breathing Pending Indicator ---
+  if (isHorizontal) {
+    const bool showHorizontalPageBadge = m_pages.DisplayCount() > 1;
+    int trailingLeft = m_cardRect.right - hOuterPadX;
+    if (showHorizontalPageBadge) {
+      const std::wstring pageText = CandidatePageIndicatorText(m_pages);
+      const SIZE pageTextSize = MeasureSingleLineCached(dibDc, m_metaFont, pageText);
+      const int pageW = std::max(Scale(kHorizontalPageBadgeMinWidth),
+                                 static_cast<int>(pageTextSize.cx) + Scale(34) + Scale(8));
+      const int stripTop = m_itemRects.empty() ? m_cardRect.top : m_itemRects.front().top;
+      const int stripBottom = m_itemRects.empty() ? m_cardRect.bottom : m_itemRects.back().bottom;
+      const RECT pageArea = {std::max<int>(m_cardRect.left + hOuterPadX, trailingLeft - pageW), stripTop,
+                             trailingLeft, stripBottom};
+      PaintPageControlsD2D(dibDc, pageArea, strokePx, badgeRadiusPx, 1.0f);
+      trailingLeft = pageArea.left - Scale(6);
+    } else {
+      m_pagePrevRect = {};
+      m_pageNextRect = {};
+    }
 
-    auto drawPinMenuButton = [&](const RECT& rect, int command, const wchar_t* text) {
-      const bool enabled = PinMenuCommandEnabled(command);
-      const bool hot = enabled && m_pinMenuHotCommand == command;
-      const bool pressed = m_pinMenuPressedCommand == command;
-      const COLORREF fill =
-          !enabled ? AlphaBlendColor(colors.itemBg, colors.windowBg, 0.55f)
-                   : (pressed ? colors.pressedBg : (hot ? colors.hoverBg : colors.itemBg));
-      const COLORREF border = !enabled ? AlphaBlendColor(colors.itemBorder, colors.windowBg, 0.45f)
-                                       : (pressed ? colors.pressedBorder
-                                                  : (hot ? colors.hoverBorder : colors.itemBorder));
-      const COLORREF textColor = !enabled
-                                     ? AlphaBlendColor(colors.mutedText, colors.windowBg, 0.55f)
-                                     : (pressed ? colors.selectedText : colors.text);
-      FillBorderedRoundRectCached(memDc, rect, fill, border,
-                                  std::max(Scale(4), menuRadius - Scale(1)), strokeWidth);
-      DrawTextBlock(memDc, m_bodyFont, textColor, text, rect,
-                    DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, m_dpi);
-    };
+    const bool showPendingIndicator =
+        m_pendingVisual && m_pendingVisualSince != 0 && animationNow >= m_pendingVisualSince &&
+        animationNow - m_pendingVisualSince >= kCandidatePendingIndicatorDelayMs;
+    if (showPendingIndicator) {
+      float pulseAlpha = 0.85f;
+      if (MotionEnabled()) {
+        const double elapsedMs = static_cast<double>(animationNow - m_pendingVisualSince);
+        const double phase = std::sin(elapsedMs * 6.283185307 / 900.0);
+        pulseAlpha = static_cast<float>(0.42 + 0.58 * (0.5 + 0.5 * phase));
+      }
+      const float dotRadius = std::max(2.2f, static_cast<float>(Scale(3)) * 0.65f);
+      const float cx = static_cast<float>(trailingLeft) - dotRadius - 1.0f;
+      const float cy = static_cast<float>(m_cardRect.top + Scale(5)) + dotRadius;
+      d2d.FillEllipsePx(cx, cy, dotRadius, dotRadius, accentColor, pulseAlpha);
+    }
+  }
 
-    drawPinMenuButton(m_pinMenuPinRect, kPinMenuCommandPin, L"\u56fa\u5b9a\u7f6e\u9876");
-    drawPinMenuButton(m_pinMenuUnpinRect, kPinMenuCommandUnpin, L"\u53d6\u6d88\u56fa\u5b9a");
-    drawPinMenuButton(m_pinMenuRemoveRect, kPinMenuCommandRemove, L"\u5220\u7528\u6237\u8bcd");
-    drawPinMenuButton(m_pinMenuBlockRect, kPinMenuCommandBlock, L"\u5c4f\u853d\u8be5\u8bcd");
-    drawPinMenuButton(m_pinMenuSourceRect, kPinMenuCommandSource, L"\u67e5\u770b\u6765\u6e90");
+  // --- Layer 7: Compact Single-Row Right-Click Toolbar ---
+  PaintPinMenuD2D(strokePx, itemRadiusPx);
+
+  // --- Layer 8: 1px Specular Inner Rim & Anti-Aliased Outer Card Border ---
+  if (!highContrast) {
+    const int rimInset = std::max(1, static_cast<int>(std::lround(strokePx)));
+    const RECT rimRect = {m_cardRect.left + rimInset, m_cardRect.top + rimInset,
+                          m_cardRect.right - rimInset, m_cardRect.bottom - rimInset};
+    const float rimRadius = std::max(0.0f, cardRadiusPx - static_cast<float>(rimInset));
+    const float rimAlpha = isDark ? (colors.isMist || colors.windowBgTo != CLR_INVALID ? 0.15f : 0.10f)
+                                  : (colors.isMist || colors.windowBgTo != CLR_INVALID ? 0.52f : 0.30f);
+    d2d.DrawRoundedRectPx(rimRect, rimRadius, RGB(255, 255, 255), strokePx, rimAlpha);
+  }
+  d2d.DrawRoundedRectPx(m_cardRect, cardRadiusPx, colors.border, strokePx,
+                        highContrast ? 1.0f : colors.borderOpacity);
+
+  return d2d.EndFrame();
+}
+
+void CCandidateWindow::PaintGdiFallback(HDC dibDc, int w, int h) {
+  if (!m_paintBits || w <= 0 || h <= 0) return;
+  std::fill_n(static_cast<std::uint32_t*>(m_paintBits),
+              static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
+  const CandidateColors& colors = *m_colors;
+  const RECT card = m_cardRect.right > m_cardRect.left ? m_cardRect : RECT{0, 0, w, h};
+  FillRect(dibDc, &card, GetGdiCache().GetBrush(colors.windowBg));
+  for (size_t i = 0; i < m_itemRects.size() && i < m_displayItems.size(); ++i) {
+    const bool selected = static_cast<UINT>(i) == m_selectedInPage;
+    if (selected) FillRect(dibDc, &m_itemRects[i], GetGdiCache().GetBrush(colors.selectedBg));
+    DrawTextGdiFallback(dibDc, selected && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont,
+                        selected ? colors.selectedText : colors.text, m_displayItems[i],
+                        m_itemRects[i], DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+  }
+  GdiFlush();
+  // Ensure opaque alpha on card pixels for UpdateLayeredWindow.
+  auto* pixels = static_cast<std::uint32_t*>(m_paintBits);
+  const int left = std::clamp(static_cast<int>(card.left), 0, w);
+  const int right = std::clamp(static_cast<int>(card.right), 0, w);
+  const int top = std::clamp(static_cast<int>(card.top), 0, h);
+  const int bottom = std::clamp(static_cast<int>(card.bottom), 0, h);
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] |=
+          0xFF000000u;
+    }
   }
 }
 
-void CCandidateWindow::Paint(HDC hdc, const RECT& paintRect) {
+bool CCandidateWindow::RenderToPaintBuffer(int w, int h) {
   const ULONGLONG paintStart = m_perfLogging ? GetTickCount64() : 0;
-  if (m_perfLogging) ++m_paintCount;
-  RECT client = {};
-  GetClientRect(m_hwnd, &client);
-  const int w = client.right - client.left;
-  const int h = client.bottom - client.top;
-  const bool hadBuffer =
-      m_paintMemDc && m_paintBitmap && m_paintBufferW == w && m_paintBufferH == h;
-  bool fullPaint = false;
-  if (!EnsurePaintBuffer(hdc, w, h)) {
-    fullPaint = true;
-    if (m_perfLogging) ++m_fullPaintCount;
-    PaintFull(hdc, client);
-    m_layoutDirty = false;
-    m_fullPaintDirty = false;
-    if (!m_perfLogging) return;
+  if (m_perfLogging) {
+    ++m_paintCount;
+    ++m_fullPaintCount;
+  }
+  if (!EnsurePaintBuffer(w, h)) return false;
+
+  if (!PaintD2DFrame(m_paintMemDc, w, h)) {
+    PaintGdiFallback(m_paintMemDc, w, h);
+  }
+  GdiFlush();
+  m_layoutDirty = false;
+  m_fullPaintDirty = false;
+  m_layeredContentValid = true;
+
+  if (m_perfLogging) {
     const unsigned long long fullPct =
         m_paintCount == 0 ? 0 : (m_fullPaintCount * 100 / m_paintCount);
     wchar_t line[224] = {};
     swprintf_s(line,
-               L"stage=CandidateWindow/Paint elapsed_ms=%llu full=1 direct=1 paint_count=%llu "
+               L"stage=CandidateWindow/Paint elapsed_ms=%llu full=1 paint_count=%llu "
                L"full_count=%llu full_pct=%llu",
                static_cast<unsigned long long>(GetTickCount64() - paintStart), m_paintCount,
                m_fullPaintCount, fullPct);
     SrfTsfPerfLog(L"perf", line);
-    return;
   }
-  if (m_layoutDirty || m_fullPaintDirty || !hadBuffer) {
-    fullPaint = true;
-    if (m_perfLogging) ++m_fullPaintCount;
-    PaintFull(m_paintMemDc, client);
-    m_layoutDirty = false;
-    m_fullPaintDirty = false;
-    BitBlt(hdc, 0, 0, w, h, m_paintMemDc, 0, 0, SRCCOPY);
-  } else {
-    PaintFull(m_paintMemDc, client, &paintRect);
-    BitBlt(hdc, paintRect.left, paintRect.top, paintRect.right - paintRect.left,
-           paintRect.bottom - paintRect.top, m_paintMemDc, paintRect.left, paintRect.top, SRCCOPY);
+  return true;
+}
+
+void CCandidateWindow::PresentLayeredWindow(bool opacityOnly) {
+  if (!m_hwnd) return;
+  RECT winRect = {};
+  if (!GetWindowRect(m_hwnd, &winRect)) {
+    if (!m_hasTargetWindowRect) return;
+    winRect = m_targetWindowRect;
   }
-  if (!m_perfLogging) return;
-  const unsigned long long fullPct =
-      m_paintCount == 0 ? 0 : (m_fullPaintCount * 100 / m_paintCount);
-  wchar_t line[224] = {};
-  swprintf_s(line,
-             L"stage=CandidateWindow/Paint elapsed_ms=%llu full=%u paint_count=%llu "
-             L"full_count=%llu full_pct=%llu",
-             static_cast<unsigned long long>(GetTickCount64() - paintStart), fullPaint ? 1u : 0u,
-             m_paintCount, m_fullPaintCount, fullPct);
-  SrfTsfPerfLog(L"perf", line);
+  int w = m_measuredWindowSize.cx > 0 ? m_measuredWindowSize.cx : (winRect.right - winRect.left);
+  int h = m_measuredWindowSize.cy > 0 ? m_measuredWindowSize.cy : (winRect.bottom - winRect.top);
+  if (w <= 0 || h <= 0) return;
+
+  const bool needRender = !opacityOnly || !m_layeredContentValid || m_paintBufferW != w ||
+                          m_paintBufferH != h || m_layoutDirty || m_fullPaintDirty;
+  if (needRender) {
+    if (!RenderToPaintBuffer(w, h)) return;
+  }
+
+  POINT dst = {winRect.left, winRect.top};
+  SIZE size = {m_paintBufferW, m_paintBufferH};
+  POINT src = {0, 0};
+  BLENDFUNCTION blend = {};
+  blend.BlendOp = AC_SRC_OVER;
+  blend.SourceConstantAlpha = CurrentWindowAlpha();
+  blend.AlphaFormat = AC_SRC_ALPHA;
+  HDC screenDc = GetDC(nullptr);
+  UpdateLayeredWindow(m_hwnd, screenDc, &dst, &size, m_paintMemDc, &src, 0, &blend, ULW_ALPHA);
+  if (screenDc) ReleaseDC(nullptr, screenDc);
+}
+
+void CCandidateWindow::PaintToDc(HDC hdc) {
+  if (!m_hwnd || !hdc) return;
+  RECT client = {};
+  GetClientRect(m_hwnd, &client);
+  const int w = client.right - client.left;
+  const int h = client.bottom - client.top;
+  if (w <= 0 || h <= 0) return;
+  if (!RenderToPaintBuffer(w, h)) return;
+  BitBlt(hdc, 0, 0, w, h, m_paintMemDc, 0, 0, SRCCOPY);
 }
 
 int CCandidateWindow::HitTest(POINT pt) const {
@@ -3339,6 +3009,17 @@ int CCandidateWindow::HitTest(POINT pt) const {
     if (PtInRect(&m_itemRects[i], pt)) return static_cast<int>(i);
   }
   return -1;
+}
+
+bool CCandidateWindow::PageNavEnabled(int direction) const {
+  return direction != 0 && m_pages.Step(direction > 0) != CandidatePageStep::End;
+}
+
+int CCandidateWindow::HitTestPageNav(POINT pt) const {
+  if (m_pages.DisplayCount() <= 1) return 0;
+  if (PtInRect(&m_pagePrevRect, pt) && PageNavEnabled(-1)) return -1;
+  if (PtInRect(&m_pageNextRect, pt) && PageNavEnabled(1)) return 1;
+  return 0;
 }
 
 int CCandidateWindow::HitTestPinMenuRaw(POINT pt) const {
@@ -3371,30 +3052,39 @@ bool CCandidateWindow::PinMenuCommandEnabled(int command) const {
   }
 }
 
-void CCandidateWindow::LayoutPinMenuRect(int clientWidth, int contentBottom) const {
+void CCandidateWindow::LayoutPinMenuRect(const RECT& cardRect, int contentBottom) const {
   const LayoutSpec spec = ResolveLayoutSpec(m_style);
   const int outerPadX = Scale(spec.outerPadX);
   const int gap = Scale(6);
+  const int pad = Scale(4);
   const int buttonGap = Scale(4);
   const int barHeight =
-      std::max(Scale(34), Scale(static_cast<int>(m_style.candidateFontSize) + 18));
+      std::max(Scale(26), Scale(static_cast<int>(m_style.candidateFontSize) + 10));
   const int top = contentBottom + gap;
-  const int menuBottom = top + barHeight * 2 + buttonGap;
-  m_pinMenuRect = {outerPadX, top, clientWidth - outerPadX, menuBottom};
-  const int usableLeft = m_pinMenuRect.left + buttonGap;
-  const int usableRight = m_pinMenuRect.right - buttonGap;
-  const int row1Top = m_pinMenuRect.top + buttonGap;
-  const int row1Bottom = row1Top + barHeight;
-  const int row2Top = row1Bottom + buttonGap;
-  const int row2Bottom = row2Top + barHeight;
-  const int row1Mid = (usableLeft + usableRight) / 2;
-  const int row2W = std::max(1, (usableRight - usableLeft - buttonGap * 2) / 3);
-  m_pinMenuPinRect = {usableLeft, row1Top, row1Mid - buttonGap / 2, row1Bottom};
-  m_pinMenuUnpinRect = {row1Mid + buttonGap / 2, row1Top, usableRight, row1Bottom};
-  m_pinMenuRemoveRect = {usableLeft, row2Top, usableLeft + row2W, row2Bottom};
-  m_pinMenuBlockRect = {m_pinMenuRemoveRect.right + buttonGap, row2Top,
-                        m_pinMenuRemoveRect.right + buttonGap + row2W, row2Bottom};
-  m_pinMenuSourceRect = {m_pinMenuBlockRect.right + buttonGap, row2Top, usableRight, row2Bottom};
+  const int menuBottom = top + barHeight + pad * 2;
+  m_pinMenuRect = {cardRect.left + outerPadX, top, cardRect.right - outerPadX, menuBottom};
+
+  const int usableLeft = m_pinMenuRect.left + pad;
+  const int usableRight = m_pinMenuRect.right - pad;
+  const int rowTop = m_pinMenuRect.top + pad;
+  const int rowBottom = rowTop + barHeight;
+  const int slotW = std::max(1, (usableRight - usableLeft - buttonGap * 3) / 4);
+
+  const RECT slot0 = {usableLeft, rowTop, usableLeft + slotW, rowBottom};
+  const RECT slot1 = {slot0.right + buttonGap, rowTop, slot0.right + buttonGap + slotW, rowBottom};
+  const RECT slot2 = {slot1.right + buttonGap, rowTop, slot1.right + buttonGap + slotW, rowBottom};
+  const RECT slot3 = {slot2.right + buttonGap, rowTop, usableRight, rowBottom};
+
+  if (m_pinMenuItemPinned) {
+    m_pinMenuPinRect = {};
+    m_pinMenuUnpinRect = slot0;
+  } else {
+    m_pinMenuPinRect = slot0;
+    m_pinMenuUnpinRect = {};
+  }
+  m_pinMenuRemoveRect = slot1;
+  m_pinMenuBlockRect = slot2;
+  m_pinMenuSourceRect = slot3;
 }
 
 void CCandidateWindow::ShowPinMenu(UINT indexInPage) {
@@ -3404,18 +3094,23 @@ void CCandidateWindow::ShowPinMenu(UINT indexInPage) {
   m_pinMenuItemPinned = indexInPage < m_pinnedItems.size() ? m_pinnedItems[indexInPage] : false;
   m_pinMenuHotCommand = kPinMenuCommandNone;
   m_pinMenuPressedCommand = kPinMenuCommandNone;
+  m_pageNavHot = 0;
+  m_pageNavPressed = 0;
   m_layoutDirty = true;
-  m_staticPaintDirty = true;
+  m_fullPaintDirty = true;
   if (m_hasAnchorRect) {
     const RECT work = PlacementAreaForAnchor(&m_anchorRect, m_fullscreenOverlayPlacement);
-    const int screenInset = std::max(Scale(10), ShadowMargin());
+    const int screenInset = Scale(10);
     const int maxWidth =
         std::max(Scale(260), static_cast<int>((work.right - work.left) - screenInset * 2));
-    m_measuredClientSize = MeasureClientSize(maxWidth, &m_itemRects);
-    const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredClientSize);
+    m_measuredCardSize =
+        MeasureCardAndLayout(maxWidth, &m_itemRects, &m_shadowInsets, &m_cardRect);
+    m_measuredWindowSize = {m_measuredCardSize.cx + m_shadowInsets.left + m_shadowInsets.right,
+                            m_measuredCardSize.cy + m_shadowInsets.top + m_shadowInsets.bottom};
+    const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredCardSize, m_shadowInsets);
     ApplyWindowRect(rect);
   }
-  InvalidateRect(m_hwnd, nullptr, FALSE);
+  PresentLayeredWindow(false);
   std::wstring line = L"indexInPage=";
   line += std::to_wstring(indexInPage);
   line += L", menuRect=(";
@@ -3448,30 +3143,24 @@ void CCandidateWindow::HidePinMenu() {
   m_pinMenuBlockRect = {};
   m_pinMenuSourceRect = {};
   m_layoutDirty = true;
-  m_staticPaintDirty = true;
+  m_fullPaintDirty = true;
   if (m_hwnd && m_hasAnchorRect) {
     const RECT work = PlacementAreaForAnchor(&m_anchorRect, m_fullscreenOverlayPlacement);
-    const int screenInset = std::max(Scale(10), ShadowMargin());
+    const int screenInset = Scale(10);
     const int maxWidth =
         std::max(Scale(260), static_cast<int>((work.right - work.left) - screenInset * 2));
-    m_measuredClientSize = MeasureClientSize(maxWidth, &m_itemRects);
-    const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredClientSize);
+    m_measuredCardSize =
+        MeasureCardAndLayout(maxWidth, &m_itemRects, &m_shadowInsets, &m_cardRect);
+    m_measuredWindowSize = {m_measuredCardSize.cx + m_shadowInsets.left + m_shadowInsets.right,
+                            m_measuredCardSize.cy + m_shadowInsets.top + m_shadowInsets.bottom};
+    const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredCardSize, m_shadowInsets);
     ApplyWindowRect(rect);
   }
-  if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
-}
-
-void CCandidateWindow::FlushPendingInvalidates() {
-  if (!m_hasPendingDirtyRgn || !m_pendingDirtyRgn || !m_hwnd) return;
-  InvalidateRgn(m_hwnd, m_pendingDirtyRgn, FALSE);
-  DeleteObject(m_pendingDirtyRgn);
-  m_pendingDirtyRgn = nullptr;
-  m_hasPendingDirtyRgn = false;
+  if (m_hwnd && IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
 }
 
 void CCandidateWindow::ScheduleDeferredPaint(ULONGLONG now) {
   if (!m_hwnd) return;
-  FlushPendingInvalidates();
   const ULONGLONG elapsed =
       m_lastShowTick == 0 ? kCandidateMinImmediatePaintIntervalMs : now - m_lastShowTick;
   const UINT delay = static_cast<UINT>(
@@ -3487,6 +3176,13 @@ void CCandidateWindow::ScheduleDeferredPaint(ULONGLONG now) {
 
 void CCandidateWindow::FlushDeferredPaint() {
   FlushPendingPaint();
+}
+
+bool CCandidateWindow::ShouldAnimatePendingIndicator(ULONGLONG now) const {
+  return m_style.candidateHorizontal && m_pendingVisual && m_pendingVisualSince != 0 &&
+         now >= m_pendingVisualSince &&
+         now - m_pendingVisualSince >= kCandidatePendingIndicatorDelayMs && MotionEnabled() &&
+         m_hwnd && IsWindowVisible(m_hwnd);
 }
 
 void CCandidateWindow::UpdatePendingIndicatorTimer(bool pendingVisual) {
@@ -3506,6 +3202,7 @@ void CCandidateWindow::UpdatePendingIndicatorTimer(bool pendingVisual) {
   const ULONGLONG now = GetTickCount64();
   if (m_pendingVisualSince != 0 && now >= m_pendingVisualSince &&
       now - m_pendingVisualSince >= kCandidatePendingIndicatorDelayMs) {
+    if (MotionEnabled()) ScheduleAnimationFrame();
     return;
   }
   if (SetTimer(m_hwnd, kCandidatePendingIndicatorTimerId, kCandidatePendingIndicatorDelayMs,
@@ -3598,10 +3295,10 @@ void CCandidateWindow::CancelPendingHorizontalShrink() {
   m_pendingHorizontalShrinkItemRects.clear();
 }
 
-void CCandidateWindow::SchedulePendingHorizontalShrink(const RECT& anchorRect, SIZE clientSize,
+void CCandidateWindow::SchedulePendingHorizontalShrink(const RECT& anchorRect, SIZE cardSize,
                                                        const std::vector<RECT>& itemRects) {
-  if (!m_hwnd || clientSize.cx <= 0 || clientSize.cy <= 0) return;
-  m_pendingHorizontalShrinkSize = clientSize;
+  if (!m_hwnd || cardSize.cx <= 0 || cardSize.cy <= 0) return;
+  m_pendingHorizontalShrinkSize = cardSize;
   m_pendingHorizontalShrinkAnchor = anchorRect;
   m_pendingHorizontalShrinkItemRects = itemRects;
   if (SetTimer(m_hwnd, kCandidateHorizontalShrinkTimerId, kCandidateHorizontalShrinkDelayMs,
@@ -3626,65 +3323,27 @@ void CCandidateWindow::FlushPendingHorizontalShrink() {
   m_pendingHorizontalShrinkItemRects.clear();
 
   if (!IsWindowVisible(m_hwnd) || !m_style.candidateHorizontal || !m_hasAnchorRect ||
-      targetSize.cx <= 0 || targetSize.cy <= 0 || targetSize.cx >= m_measuredClientSize.cx ||
+      targetSize.cx <= 0 || targetSize.cy <= 0 || targetSize.cx >= m_measuredCardSize.cx ||
       !EqualRect(&m_anchorRect, &targetAnchor)) {
     return;
   }
 
-  m_measuredClientSize = targetSize;
+  m_measuredCardSize = targetSize;
+  m_cardRect = {m_shadowInsets.left, m_shadowInsets.top,
+                m_shadowInsets.left + m_measuredCardSize.cx,
+                m_shadowInsets.top + m_measuredCardSize.cy};
+  m_measuredWindowSize = {m_measuredCardSize.cx + m_shadowInsets.left + m_shadowInsets.right,
+                          m_measuredCardSize.cy + m_shadowInsets.top + m_shadowInsets.bottom};
   if (!targetItemRects.empty()) {
     m_itemRects = std::move(targetItemRects);
   }
   m_needsMeasure = false;
   m_layoutDirty = true;
-  m_staticPaintDirty = true;
-  const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredClientSize);
+  m_fullPaintDirty = true;
+  const RECT rect = CalculateWindowRect(m_anchorRect, m_measuredCardSize, m_shadowInsets);
   ApplyWindowRect(rect);
-  InvalidateRect(m_hwnd, nullptr, FALSE);
-  UpdateWindow(m_hwnd);
+  PresentLayeredWindow(false);
   m_lastShowTick = GetTickCount64();
-}
-
-void CCandidateWindow::InvalidateCandidateIndex(int index) {
-  if (!m_hwnd || index < 0 || static_cast<size_t>(index) >= m_itemRects.size()) return;
-  RECT dirty = m_itemRects[static_cast<size_t>(index)];
-  if (!m_style.candidateHorizontal &&
-      m_style.candidateLayoutVariant != SrfCandidateLayoutVariant::Card) {
-    RECT client = {};
-    GetClientRect(m_hwnd, &client);
-    dirty.left = client.left;
-    dirty.right = client.right;
-    if (index > 0) {
-      const RECT& previous = m_itemRects[static_cast<size_t>(index - 1)];
-      dirty.top = (previous.bottom + dirty.top) / 2 - Scale(2);
-    } else {
-      dirty.top -= Scale(2);
-    }
-    if (static_cast<size_t>(index + 1) < m_itemRects.size()) {
-      const RECT& next = m_itemRects[static_cast<size_t>(index + 1)];
-      dirty.bottom = (dirty.bottom + next.top) / 2 + Scale(2);
-    } else {
-      dirty.bottom += Scale(2);
-    }
-    RECT clipped = {};
-    if (!IntersectRect(&clipped, &dirty, &client)) return;
-    dirty = clipped;
-  } else {
-    InflateRect(&dirty, Scale(2), Scale(2));
-  }
-
-  HRGN rgn = CreateRectRgn(dirty.left, dirty.top, dirty.right, dirty.bottom);
-  if (!rgn) {
-    InvalidateRect(m_hwnd, &dirty, FALSE);
-    return;
-  }
-  if (m_hasPendingDirtyRgn && m_pendingDirtyRgn) {
-    CombineRgn(m_pendingDirtyRgn, m_pendingDirtyRgn, rgn, RGN_OR);
-    DeleteObject(rgn);
-  } else {
-    m_pendingDirtyRgn = rgn;
-    m_hasPendingDirtyRgn = true;
-  }
 }
 
 void CCandidateWindow::UpdateHotIndex(int hotIndex) {
@@ -3692,8 +3351,8 @@ void CCandidateWindow::UpdateHotIndex(int hotIndex) {
   const int previous = m_hotIndex;
   m_hotIndex = hotIndex;
   StartHoverAnimation(previous, m_hotIndex);
-  InvalidateCandidateIndex(previous);
-  InvalidateCandidateIndex(m_hotIndex);
+  m_fullPaintDirty = true;
+  if (m_hwnd && IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
 }
 
 void CCandidateWindow::UpdatePressedIndex(int pressedIndex) {
@@ -3701,16 +3360,22 @@ void CCandidateWindow::UpdatePressedIndex(int pressedIndex) {
   const int previous = m_pressedIndex;
   m_pressedIndex = pressedIndex;
   StartPressAnimation(previous, m_pressedIndex);
-  InvalidateCandidateIndex(previous);
-  InvalidateCandidateIndex(m_pressedIndex);
+  m_fullPaintDirty = true;
+  if (m_hwnd && IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
+}
+
+void CCandidateWindow::UpdatePageNavHot(int direction) {
+  if (m_pageNavHot == direction) return;
+  m_pageNavHot = direction;
+  m_fullPaintDirty = true;
+  if (m_hwnd && IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
 }
 
 void CCandidateWindow::UpdatePinMenuHotCommand(int command) {
   if (m_pinMenuHotCommand == command) return;
   m_pinMenuHotCommand = command;
-  if (m_hwnd && m_pinMenuVisible) {
-    InvalidateRect(m_hwnd, &m_pinMenuRect, FALSE);
-  }
+  m_fullPaintDirty = true;
+  if (m_hwnd && m_pinMenuVisible && IsWindowVisible(m_hwnd)) PresentLayeredWindow(false);
 }
 
 void CCandidateWindow::BeginTrackMouseLeave() {

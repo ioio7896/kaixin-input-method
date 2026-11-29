@@ -30,7 +30,7 @@
   "chip_active_bg": "#6D3FD1",
   "chip_active_border": "#B59BFF",
   "chip_active_text": "#FFFFFF",
-  "selected_outline": "#100B1D",
+  "selected_outline": "#D4C2FF",
   "border_opacity": 0.92,
   "divider_opacity": 0.52,
   "shadow_enabled": true,

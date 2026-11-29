@@ -34,6 +34,7 @@ function Get-ReleaseSourcePaths {
         if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Source path escaped repository: $relative" }
         if (Test-Path -LiteralPath $path -PathType Leaf) {
             $entry = Get-Item -LiteralPath $path -Force
+            if ($entry.Length -eq 0 -and $relative -in @('20', '40')) { continue }
             if (-not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 [pscustomobject]@{ Relative = $relative; Path = $path }
             }

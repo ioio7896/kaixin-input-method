@@ -134,7 +134,6 @@ bool IsOemPrintableVk(UINT vk);
 bool IsPrintableDirectVk(UINT vk);
 bool ParseClipboardQuickReading(const std::wstring& reading, UINT* outPage,
                                 std::wstring* outFilter);
-std::wstring BuildClipboardQuickReading(UINT page, const std::wstring& filter);
 bool IsDirectInsertPreferredChar(wchar_t ch);
 std::wstring FallbackPrintableText(UINT vk, bool shiftDown, bool capsLockOn);
 TF_DISPLAYATTRIBUTE DefaultDisplayAttribute();

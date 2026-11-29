@@ -174,6 +174,13 @@ int StrokeWidthForDpi(UINT dpi) {
   return (dpi == 0 ? 96u : dpi) >= 144u ? 2 : 1;
 }
 
+float StrokeWidthPxForDpi(UINT dpi) {
+  const UINT d = dpi == 0 ? 96u : dpi;
+  if (d >= 192u) return 2.0f;
+  if (d >= 144u) return 1.5f;
+  return 1.0f;
+}
+
 int SnapGdiRadiusForDpi(int radius, UINT dpi) {
   const UINT resolvedDpi = dpi == 0 ? 96u : dpi;
   (void)resolvedDpi;

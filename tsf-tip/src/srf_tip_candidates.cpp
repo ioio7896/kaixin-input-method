@@ -1,6 +1,36 @@
 #include "srf_tip_detail.h"
+#include <wrl/implements.h>
 
 using namespace srf_tip_detail;
+
+class CEditSessionClipboardPage final
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, ITfEditSession> {
+ public:
+  CEditSessionClipboardPage(CSrfTip* tip, ITfContext* context, bool next,
+                            const std::wstring& target)
+      : m_tip(tip), m_context(context), m_focus(tip->CaptureFocusSnapshot(context)),
+        m_generation(tip->m_compositionGeneration), m_reading(tip->m_compositionState.reading),
+        m_target(target), m_next(next) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie ec) override {
+    if (!m_tip->FocusSnapshotMatches(m_focus) || m_tip->m_compositionGeneration != m_generation ||
+        m_tip->m_compositionState.reading != m_reading || !m_tip->CandidateViewInteractive())
+      return S_OK;
+    std::wstring target;
+    if (!m_tip->ClipboardQuickPageTarget(m_next, target) || target != m_target) return S_OK;
+    return m_tip->ApplyClipboardQuickBatch(ec, m_context.Get(), m_next, target);
+  }
+
+ private:
+  Microsoft::WRL::ComPtr<CSrfTip> m_tip;
+  Microsoft::WRL::ComPtr<ITfContext> m_context;
+  SrfFocusSnapshot m_focus;
+  uint64_t m_generation;
+  std::wstring m_reading;
+  std::wstring m_target;
+  bool m_next;
+};
 
 namespace {
 
@@ -1305,6 +1335,45 @@ bool CSrfTip::ClipboardCandidatePageInfo(size_t idx, UINT* page, UINT* pages) co
   *page = meta.clipboardPage;
   *pages = std::max(1u, meta.clipboardPages);
   return true;
+}
+
+bool CSrfTip::ClipboardQuickPageTarget(bool next, std::wstring& targetReading) const {
+  UINT batch = 0;
+  std::wstring filter;
+  if (!ParseClipboardQuickReading(m_compositionState.reading, &batch, &filter)) return false;
+  // An explicitly typed page may no longer exist in a shorter history. Keep
+  // the way back available even if its lookup returned only a help row.
+  UINT batchCount = batch + 1;
+  bool hasQuickCandidates = false;
+  for (const auto& meta : m_candidateView.candidateMeta) {
+    if (meta.clipboardQuick) {
+      hasQuickCandidates = true;
+      batchCount = std::max(batchCount, meta.clipboardPages);
+    }
+  }
+  if (!hasQuickCandidates && batch == 0 && m_compositionState.reading != L"vvu") return false;
+  const CandidatePageNavigation pages(m_candidateView.candPage, CandidatePageCount(), batch,
+                                      batchCount);
+  return ClipboardQuickBatchTarget(pages, next, filter, targetReading);
+}
+
+HRESULT CSrfTip::ApplyClipboardQuickBatch(TfEditCookie ec, ITfContext* context, bool next,
+                                         const std::wstring& targetReading) {
+  m_compositionState.reading = targetReading;
+  m_candidateView.clipboardQuickLastPageReading = next ? L"" : targetReading;
+  m_compositionState.readingCursor = targetReading.size();
+  return SyncCompositionText(ec, context, true);
+}
+
+void CSrfTip::RequestClipboardQuickBatch(bool next, const std::wstring& targetReading) {
+  ITfContext* context = m_compositionState.pCompositionContext
+                            ? m_compositionState.pCompositionContext
+                            : m_pFocusContext;
+  if (!context || m_tid == TF_CLIENTID_NULL) return;
+  auto edit = Microsoft::WRL::Make<CEditSessionClipboardPage>(this, context, next, targetReading);
+  if (!edit) return;
+  HRESULT session = E_FAIL;
+  context->RequestEditSession(m_tid, edit.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &session);
 }
 
 SrfUIStyle CSrfTip::EffectiveCandidateUiStyle() const {

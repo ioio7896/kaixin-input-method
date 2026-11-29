@@ -663,36 +663,9 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
 
     HRESULT clipboardQuickPageHr = S_OK;
     auto applyClipboardQuickPageControl = [&](bool nextPage) -> bool {
-      UINT page = 0;
-      std::wstring filter;
-      if (!ParseClipboardQuickReading(m_compositionState.reading, &page, &filter)) return false;
-      const bool hasQuickCandidates =
-          std::any_of(m_candidateView.candidateMeta.begin(), m_candidateView.candidateMeta.end(),
-                      [](const CandidateMetaParts& meta) { return meta.clipboardQuick; });
-      if (!hasQuickCandidates && page == 0 && m_compositionState.reading != L"vvu") return false;
-      if (!candidatesReadyForCurrentReading()) return true;
-      if (!ShouldChangeClipboardQuickBatch(nextPage, m_candidateView.candPage,
-                                           MaxCandidatePage())) {
-        return false;
-      }
-
-      if (!nextPage && page == 0) return true;
-      if (nextPage) {
-        bool hasNextBatch = false;
-        for (const auto& rawMeta : m_candidateView.candidateMeta) {
-          const auto& meta = rawMeta;
-          if (meta.clipboardQuick && ClipboardQuickBatchHasNext(page, meta.clipboardPages)) {
-            hasNextBatch = true;
-            break;
-          }
-        }
-        if (!hasNextBatch) return true;
-      }
-      const UINT targetPage = nextPage ? page + 1 : page - 1;
-      m_compositionState.reading = BuildClipboardQuickReading(targetPage, filter);
-      m_candidateView.clipboardQuickLastPageReading = nextPage ? L"" : m_compositionState.reading;
-      m_compositionState.readingCursor = m_compositionState.reading.size();
-      clipboardQuickPageHr = SyncCompositionText(ec, pic, true);
+      std::wstring target;
+      if (!ClipboardQuickPageTarget(nextPage, target)) return false;
+      if (!target.empty()) clipboardQuickPageHr = ApplyClipboardQuickBatch(ec, pic, nextPage, target);
       return true;
     };
 

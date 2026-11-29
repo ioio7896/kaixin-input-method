@@ -161,7 +161,7 @@
 小时候	xiao shi hou	9898
 摄影师	she ying shi	9898
 科学院	ke xue yuan	9897
-希特勒	xi te lei	1200
+希特勒	xi te le	1200
 蒋介石	jiang jie shi	9895
 忍不住	ren bu zhu	9895
 火车站	huo che zhan	9894
@@ -566,7 +566,7 @@
 一连串	yi lian chuan	9653
 不足以	bu zu yi	9652
 中小学	zhong xiao xue	9651
-加勒比	jia lei bi	9650
+加勒比	jia le bi	9650
 加油站	jia you zhan	9650
 十字架	shi zi jia	9649
 微生物	wei sheng wu	9649
@@ -1597,7 +1597,7 @@
 赤裸裸	chi luo luo	9030
 辩证法	bian zheng fa	9029
 进行曲	jin xing qu	9029
-什叶派	shen ye pai	9028
+什叶派	shi ye pai	9028
 休息室	xiu xi shi	9028
 优胜者	you sheng zhe	9027
 公有制	gong you zhi	9027
@@ -1866,7 +1866,7 @@
 收容所	shou rong suo	8868
 斯特拉	si te la	8867
 曲棍球	qu gun qiu	8867
-朴槿惠	pu jin hui	8866
+朴槿惠	piao jin hui	8866
 权威性	quan wei xing	8865
 每一件	mei yi jian	8865
 独角兽	du jiao shou	8864
@@ -2511,7 +2511,7 @@
 文化节	wen hua jie	8499
 旅游者	lv you zhe	8499
 旗舰店	qi jian dian	8499
-曾荫权	ceng yin quan	8498
+曾荫权	zeng yin quan	8498
 未婚夫	wei hun fu	8498
 核废料	he fei liao	8497
 模块化	mo kuai hua	8496
@@ -3024,7 +3024,7 @@
 太阳神	tai yang shen	8213
 孟山都	meng shan dou	8212
 巴恩斯	ba en si	8212
-巴特勒	ba te lei	8211
+巴特勒	ba te le	8211
 感应器	gan ying qi	8210
 招聘会	zhao pin hui	8210
 换衣服	huan yi fu	8209
@@ -3262,7 +3262,7 @@
 自称为	zi cheng wei	8087
 航天器	hang tian qi	8087
 董建华	dong jian hua	8086
-薄熙来	bao xi lai	8086
+薄熙来	bo xi lai	8086
 表达式	biao da shi	8085
 被忽视	bei hu shi	8084
 观世音	guan shi yin	8084
@@ -3723,7 +3723,7 @@
 改革派	gai ge pai	7838
 新品种	xin pin zhong	7837
 新气象	xin qi xiang	7837
-曾国藩	ceng guo fan	7836
+曾国藩	zeng guo fan	7836
 杰西卡	jie xi ka	7835
 核动力	he dong li	7835
 正规军	zheng gui jun	7834
@@ -4173,7 +4173,7 @@
 大冒险	da mao xian	7600
 大胡子	da hu zi	7599
 大陆架	da lu jia	7599
-奥利佛	ao li fu	7598
+奥利佛	ao li fo	7598
 娜塔莉	na ta li	7598
 婆罗门	po luo men	7598
 密集型	mi ji xing	7597
@@ -4186,7 +4186,7 @@
 悄悄的	qiao qiao de	7594
 想当然	xiang dang ran	7593
 戒严令	jie yan ling	7593
-托勒密	tuo lei mi	7592
+托勒密	tuo le mi	7592
 找上门	zhao shang men	7592
 排泄物	pai xie wu	7591
 摄政王	she zheng wang	7590
@@ -4608,7 +4608,7 @@
 几十亿	ji shi yi	7384
 凯旋门	kai xuan men	7383
 加农炮	jia nong pao	7383
-勒布朗	lei bu lang	7382
+勒布朗	le bu lang	7382
 包容性	bao rong xing	7382
 十五个	shi wu ge	7382
 发消息	fa xiao xi	7381
@@ -5069,7 +5069,7 @@
 徐向前	xu xiang qian	7158
 悄悄话	qiao qiao hua	7158
 戈培尔	ge pei er	7157
-戴姆勒	dai mu lei	7157
+戴姆勒	dai mu le	7157
 承德市	cheng de shi	7156
 改革者	gai ge zhe	7156
 散热器	san re qi	7155
@@ -5334,7 +5334,7 @@
 唐玄宗	tang xuan zong	7032
 国产化	guo chan hua	7032
 埃斯特	ai si te	7031
-塞缪尔	sai mou er	7031
+塞缪尔	sai miu er	7031
 外向型	wai xiang xing	7030
 大丰收	da feng shou	7030
 大清早	da qing zao	7029
@@ -5470,7 +5470,7 @@
 普林斯	pu lin si	6970
 有赖于	you lai yu	6970
 林俊杰	lin jun jie	6969
-柏克莱	bai ke lai	6969
+柏克莱	bo ke lai	6969
 柏油路	bai you lu	6968
 歧视性	qi shi xing	6968
 氧化剂	yang hua ji	6967
@@ -5503,14 +5503,14 @@
 解析度	jie xi du	6957
 论文集	lun wen ji	6956
 诺维奇	nuo wei qi	6956
-费德勒	fei de lei	6955
+费德勒	fei de le	6955
 趁现在	chen xian zai	6955
 踢出去	ti chu qu	6954
 车牌号	che pai hao	6954
 运动量	yun dong liang	6954
 送出去	song chu qu	6953
 醒来时	xing lai shi	6953
-钱德勒	qian de lei	6952
+钱德勒	qian de le	6952
 预言家	yu yan jia	6952
 高架桥	gao jia qiao	6951
 魏忠贤	wei zhong xian	6951
@@ -5826,7 +5826,7 @@
 跟我来	gen wo lai	6804
 车库里	che ku li	6804
 转运站	zhuan yun zhan	6804
-辛德勒	xin de lei	6804
+辛德勒	xin de le	6804
 钓鱼台	diao yu tai	6803
 错别字	cuo bie zi	6803
 镶黄旗	xiang huang qi	6803
@@ -6070,7 +6070,7 @@
 喜剧片	xi ju pian	6694
 坐月子	zuo yue zi	6693
 型飞机	xing fei ji	6693
-多普勒	duo pu lei	6693
+多普勒	duo pu le	6693
 多项式	duo xiang shi	6692
 大别山	da bie shan	6691
 大黄蜂	da huang feng	6691
@@ -6274,7 +6274,7 @@
 休士顿	xiu shi dun	6604
 供货商	gong huo shang	6604
 保障局	bao zhang ju	6604
-克勒斯	ke lei si	6603
+克勒斯	ke le si	6603
 党总支	dang zong zhi	6602
 八十岁	ba shi sui	6602
 公寓楼	gong yu lou	6602
@@ -6327,7 +6327,7 @@
 文学系	wen xue xi	6583
 斯伯格	si bo ge	6582
 斯托克	si tuo ke	6582
-普什图	pu shen tu	6581
+普什图	pu shi tu	6581
 普朗克	pu lang ke	6581
 林语堂	lin yu tang	6581
 林青霞	lin qing xia	6580
@@ -6342,7 +6342,7 @@
 游戏王	you xi wang	6576
 狗娘养	gou niang yang	6575
 现场会	xian chang hui	6574
-珍妮佛	zhen ni fu	6574
+珍妮佛	zhen ni fo	6574
 甘道夫	gan dao fu	6574
 登记证	deng ji zheng	6573
 监察员	jian cha yuan	6573
@@ -6394,7 +6394,7 @@
 五月花	wu yue hua	6551
 亨廷顿	heng ting dun	6551
 任弼时	ren bi shi	6550
-佛朗哥	fu lang ge	6549
+佛朗哥	fo lang ge	6549
 克拉拉	ke la la	6549
 克洛斯	ke luo si	6548
 关帝庙	guan di miao	6548
@@ -6441,7 +6441,7 @@
 放映机	fang ying ji	6527
 敢不敢	gan bu gan	6527
 敬老院	jing lao yuan	6526
-曾庆红	ceng qing hong	6526
+曾庆红	zeng qing hong	6526
 李中堂	li zhong tang	6525
 村里人	cun li ren	6524
 杨丞琳	yang cheng lin	6524
@@ -6536,7 +6536,7 @@
 大无畏	da wu wei	6485
 太鲁阁	tai lu ge	6485
 奖提名	jiang ti ming	6484
-奥立佛	ao li fu	6484
+奥立佛	ao li fo	6484
 学杂费	xue za fei	6484
 宝鸡市	bao ji shi	6483
 客流量	ke liu liang	6483
@@ -6746,7 +6746,7 @@
 令狐冲	ling hu chong	6394
 伤心地	shang xin di	6393
 体育部	ti yu bu	6392
-俄勒冈	e lei gang	6392
+俄勒冈	e le gang	6392
 储物柜	chu wu gui	6391
 像不像	xiang bu xiang	6391
 入门级	ru men ji	6391
@@ -6898,7 +6898,7 @@
 尽量少	jin liang shao	6325
 工业部	gong ye bu	6324
 平交道	ping jiao dao	6324
-开普勒	kai pu lei	6323
+开普勒	kai pu le	6323
 张治中	zhang zhi zhong	6323
 张维迎	zhang wei ying	6323
 徐才厚	xu cai hou	6322
@@ -6915,7 +6915,7 @@
 无助于	wu zhu yu	6318
 智囊团	zhi nang tuan	6317
 曼纽尔	man niu er	6317
-朴正熙	pu zheng xi	6316
+朴正熙	piao zheng xi	6316
 杀菌剂	sha jun ji	6316
 格罗斯	ge luo si	6316
 榴弹炮	liu dan pao	6316
@@ -7034,7 +7034,7 @@
 构筑物	gou zhu wu	6268
 林业部	lin ye bu	6267
 林伯渠	lin bo qu	6267
-柏柏尔	bai bai er	6267
+柏柏尔	bo bo er	6267
 格鲁派	ge lu pai	6267
 检测器	jian ce qi	6266
 欧美人	ou mei ren	6266
@@ -7272,7 +7272,7 @@
 方舟子	fang zhou zi	6174
 无广告	wu guang gao	6173
 明英宗	ming ying zong	6172
-曾俊华	ceng jun hua	6172
+曾俊华	zeng jun hua	6172
 最前沿	zui qian yan	6172
 有心人	you xin ren	6171
 有点累	you dian lei	6171
@@ -7355,7 +7355,7 @@
 事务处	shi wu chu	6140
 五六个	wu liu ge	6140
 伙食费	huo shi fei	6139
-佛罗多	fu luo duo	6139
+佛罗多	fo luo duo	6139
 佩雷拉	pei lei la	6138
 公正性	gong zheng xing	6137
 六十万	liu shi wan	6137
@@ -7416,7 +7416,7 @@
 李宗伟	li zong wei	6117
 杜蕾斯	du lei si	6116
 杰奎琳	jie kui lin	6116
-格列佛	ge lie fu	6115
+格列佛	ge lie fo	6115
 气象站	qi xiang zhan	6115
 水蒸气	shui zheng qi	6114
 汉白玉	han bai yu	6114
@@ -7426,7 +7426,7 @@
 淡水湖	dan shui hu	6112
 清道夫	qing dao fu	6112
 游行者	you xing zhe	6112
-潘玮柏	pan wei bai	6111
+潘玮柏	pan wei bo	6111
 潜江市	qian jiang shi	6111
 灰蒙蒙	hui meng meng	6111
 烘干机	hong gan ji	6110
@@ -7630,7 +7630,7 @@
 乖孩子	guai hai zi	6032
 二把手	er ba shou	6032
 二百万	er bai wan	6032
-什刹海	shen sha hai	6031
+什刹海	shi cha hai	6031
 伊能静	yi neng jing	6030
 低血压	di xue ya	6030
 保护国	bao hu guo	6029
@@ -7652,7 +7652,7 @@
 土包子	tu bao zi	6023
 土著人	tu zhu ren	6023
 地产商	di chan shang	6023
-塞勒斯	sai lei si	6022
+塞勒斯	sai le si	6022
 多元性	duo yuan xing	6022
 多少倍	duo shao bei	6021
 多渠道	duo qu dao	6021
@@ -8219,7 +8219,7 @@
 政治系	zheng zhi xi	5792
 时尚界	shi shang jie	5791
 更多地	geng duo di	5791
-曾志伟	ceng zhi wei	5791
+曾志伟	zeng zhi wei	5791
 有意者	you yi zhe	5790
 末班车	mo ban che	5790
 李商隐	li shang yin	5789
@@ -8375,7 +8375,7 @@
 本体论	ben ti lun	5734
 李时珍	li shi zhen	5733
 林佳龙	lin jia long	5733
-柔佛州	rou fu zhou	5733
+柔佛州	rou fo zhou	5733
 梳妆台	shu zhuang tai	5732
 水经注	shui jing zhu	5731
 没事干	mei shi gan	5731
@@ -8450,7 +8450,7 @@
 亚丝娜	ya si na	5705
 会客室	hui ke shi	5705
 伸展台	shen zhan tai	5704
-佛兰德	fu lan de	5704
+佛兰德	fo lan de	5704
 保障性	bao zhang xing	5703
 全智贤	quan zhi xian	5703
 八十年	ba shi nian	5702
@@ -9150,7 +9150,7 @@
 销售商	xiao shou shang	5444
 锂离子	li li zi	5444
 防弹衣	fang dan yi	5443
-阿什利	a shen li	5443
+阿什利	a shi li	5443
 阿基里	a ji li	5443
 随风飘	sui feng piao	5443
 静下来	jing xia lai	5442
@@ -9356,7 +9356,7 @@
 宋太宗	song tai zong	5368
 宗教学	zong jiao xue	5368
 对角线	dui jiao xian	5367
-小布什	xiao bu shen	5367
+小布什	xiao bu shi	5367
 小星星	xiao xing xing	5367
 小飞侠	xiao fei xia	5366
 尼克尔	ni ke er	5366
@@ -10277,7 +10277,7 @@
 传输线	chuan shu xian	5050
 估计值	gu ji zhi	5050
 伸过来	shen guo lai	5050
-佛罗里	fu luo li	5049
+佛罗里	fo luo li	5049
 保安队	bao an dui	5049
 保险人	bao xian ren	5049
 借记卡	jie ji ka	5049
@@ -10368,7 +10368,7 @@
 水电费	shui dian fei	5021
 求知欲	qiu zhi yu	5021
 汽车城	qi che cheng	5021
-沃尔什	wo er shen	5021
+沃尔什	wo er shi	5021
 沙利文	sha li wen	5020
 波尔卡	bo er ka	5020
 洪洞县	hong dong xian	5020
@@ -10524,7 +10524,7 @@
 斗牛士	dou niu shi	4971
 断裂带	duan lie dai	4971
 晚礼服	wan li fu	4971
-曾金燕	ceng jin yan	4970
+曾金燕	zeng jin yan	4970
 有兴趣	you xing qu	4970
 有多远	you duo yuan	4970
 有机酸	you ji suan	4970
@@ -11129,7 +11129,7 @@
 二环路	er huan lu	4777
 交战国	jiao zhan guo	4777
 交通厅	jiao tong ting	4776
-佛蒙特	fu meng te	4776
+佛蒙特	fo meng te	4776
 保密局	bao mi ju	4775
 保山市	bao shan shi	4775
 光溜溜	guang liu liu	4775
@@ -11430,7 +11430,7 @@
 茶叶蛋	cha ye dan	4687
 莫卧儿	mo wo er	4687
 葫芦娃	hu lu wa	4687
-薄一波	bao yi bo	4686
+薄一波	bo yi bo	4686
 蛋糕店	dan gao dian	4686
 血液病	xue ye bing	4686
 装载机	zhuang zai ji	4685
@@ -11440,7 +11440,7 @@
 计划署	ji hua shu	4685
 诸城市	zhu cheng shi	4684
 贝尔福	bei er fu	4683
-贾平凹	jia ping ao	4683
+贾平凹	jia ping wa	4683
 越多人	yue duo ren	4683
 达米安	da mi an	4682
 选委会	xuan wei hui	4682
@@ -11703,7 +11703,7 @@
 最小化	zui xiao hua	4607
 服务网	fu wu wang	4607
 本拉登	ben la deng	4606
-杰佛逊	jie fu xun	4605
+杰佛逊	jie fo xun	4605
 标准煤	biao zhun mei	4605
 桑德兰	sang de lan	4605
 梦中人	meng zhong ren	4605
@@ -11969,7 +11969,7 @@
 主会场	zhu hui chang	4529
 二十块	er shi kuai	4528
 互补性	hu bu xing	4528
-井柏然	jing bai ran	4527
+井柏然	jing bo ran	4527
 人吃人	ren chi ren	4527
 伍廷芳	wu ting fang	4526
 余公里	yu gong li	4526
@@ -12002,7 +12002,7 @@
 后来者	hou lai zhe	4518
 吴秀波	wu xiu bo	4518
 吸引住	xi yin zhu	4518
-周佛海	zhou fu hai	4517
+周佛海	zhou fo hai	4517
 响当当	xiang dang dang	4516
 哦哦哦	o o o	4516
 唐三藏	tang san zang	4516
@@ -12228,8 +12228,8 @@
 机械能	ji xie neng	4453
 李建华	li jian hua	4453
 李荣浩	li rong hao	4453
-杜勒斯	du lei si	4452
-杰佛瑞	jie fu rui	4452
+杜勒斯	du le si	4452
+杰佛瑞	jie fo rui	4452
 检疫局	jian yi ju	4452
 正上方	zheng shang fang	4452
 正中间	zheng zhong jian	4452
@@ -12261,7 +12261,7 @@
 笑嘻嘻	xiao xi xi	4443
 第四步	di si bu	4443
 米利亚	mi li ya	4443
-米迦勒	mi jia lei	4442
+米迦勒	mi jia le	4442
 约翰森	yue han sen	4442
 统一党	tong yi dang	4442
 绥化市	sui hua shi	4442
@@ -12658,7 +12658,7 @@
 黄庭坚	huang ting jian	4327
 黑河市	hei he shi	4327
 鼓鼓的	gu gu de	4327
-齐格勒	qi ge lei	4327
+齐格勒	qi ge le	4327
 龙山县	long shan xian	4327
 一个集	yi ge ji	4327
 七年级	qi nian ji	4327
@@ -13040,7 +13040,7 @@
 责任书	ze ren shu	4228
 跑马场	pao ma chang	4228
 载重量	zai zhong liang	4228
-郝柏村	hao bai cun	4227
+郝柏村	hao bo cun	4227
 都御史	dou yu shi	4226
 金九银	jin jiu yin	4226
 钦州市	qin zhou shi	4225
@@ -13091,7 +13091,7 @@
 卡地亚	ka di ya	4213
 古腾堡	gu teng bao	4213
 台北县	tai bei xian	4213
-史匹柏	shi pi bai	4213
+史匹柏	shi pi bo	4213
 同学们	tong xue men	4212
 吴淞江	wu song jiang	4212
 呼喊声	hu han sheng	4211
@@ -13190,7 +13190,7 @@
 细细的	xi xi de	4186
 绞刑架	jiao xing jia	4186
 老东西	lao dong xi	4185
-老布什	lao bu shen	4185
+老布什	lao bu shi	4185
 聂鲁达	nie lu da	4185
 肠系膜	chang xi mo	4185
 肺活量	fei huo liang	4185
@@ -13200,7 +13200,7 @@
 脑脊液	nao ji ye	4184
 艾默生	ai mo sheng	4184
 英译汉	ying yi han	4184
-萨赫勒	sa he lei	4183
+萨赫勒	sa he le	4183
 行为学	xing wei xue	4182
 行刑队	xing xing dui	4182
 衍生品	yan sheng pin	4182
@@ -13308,7 +13308,7 @@
 小贴士	xiao tie shi	4156
 岩手县	yan shou xian	4156
 巅峰期	dian feng qi	4156
-巴勒斯	ba lei si	4156
+巴勒斯	ba le si	4156
 布哈林	bu ha lin	4155
 年利率	nian li lv	4154
 庐江县	lu jiang xian	4154
@@ -13631,7 +13631,7 @@
 钟南山	zhong nan shan	4075
 铁木尔	tie mu er	4075
 阴阳人	yin yang ren	4074
-阿古柏	a gu bai	4074
+阿古柏	a gu bo	4074
 阿尔比	a er bi	4074
 阿特金	a te jin	4074
 陆海空	lu hai kong	4074
@@ -13684,7 +13684,7 @@
 受压迫	shou ya po	4062
 史学会	shi xue hui	4061
 叶黄素	ye huang su	4061
-吉尔伽	ji er ga	4061
+吉尔伽	ji er jia	4061
 吴宗宪	wu zong xian	4061
 吹喇叭	chui la ba	4061
 唐武德	tang wu de	4060
@@ -13861,7 +13861,7 @@
 卡利斯	ka li si	4013
 卡斯帕	ka si pa	4013
 卡米尔	ka mi er	4013
-印古什	yin gu shen	4013
+印古什	yin gu shi	4013
 去年初	qu nian chu	4013
 叔本华	shu ben hua	4012
 后防线	hou fang xian	4012
@@ -13975,7 +13975,7 @@
 航空史	hang kong shi	3986
 菠萝蜜	bo luo mi	3985
 菲利斯	fei li si	3985
-萨缪尔	sa mou er	3985
+萨缪尔	sa miu er	3985
 葵花籽	kui hua zi	3985
 蒲松龄	pu song ling	3985
 衣帽间	yi mao jian	3984
@@ -14038,7 +14038,7 @@
 伏牛山	fu niu shan	3971
 伯纳乌	bo na wu	3971
 低纬度	di wei du	3971
-佛莱迪	fu lai di	3971
+佛莱迪	fo lai di	3971
 保安厅	bao an ting	3970
 先遣队	xian qian dui	3970
 光棍节	guang gun jie	3969
@@ -14058,7 +14058,7 @@
 半官方	ban guan fang	3967
 协调会	xie tiao hui	3966
 单胞菌	dan bao jun	3966
-单霁翔	dan ji xiang	3966
+单霁翔	shan ji xiang	3966
 卖淫女	mai yin nv	3966
 卡迪夫	ka di fu	3966
 参政党	can zheng dang	3965
@@ -14861,7 +14861,7 @@
 体育类	ti yu lei	3768
 何柱国	he zhu guo	3768
 余姚人	yu yao ren	3768
-佛罗伦	fu luo lun	3768
+佛罗伦	fo luo lun	3768
 侦察队	zhen cha dui	3768
 俄政府	e zheng fu	3767
 修行者	xiu xing zhe	3767
@@ -14942,7 +14942,7 @@
 新网址	xin wang zhi	3749
 无为县	wu wei xian	3749
 普遍化	pu bian hua	3748
-曾培炎	ceng pei yan	3748
+曾培炎	zeng pei yan	3748
 有效票	you xiao piao	3748
 未注册	wei zhu ce	3748
 朱利亚	zhu li ya	3748
@@ -15249,7 +15249,7 @@
 进口货	jin kou huo	3682
 进攻性	jin gong xing	3682
 郑东新	zheng dong xin	3681
-钱伟长	qian wei zhang	3681
+钱伟长	qian wei chang	3681
 长兴县	chang xing xian	3680
 阿基拉	a ji la	3680
 阿尔特	a er te	3680
@@ -15800,7 +15800,7 @@
 新野县	xin ye xian	3550
 无尾熊	wu wei xiong	3550
 明年初	ming nian chu	3550
-曾侯乙	ceng hou yi	3549
+曾侯乙	zeng hou yi	3549
 有三人	you san ren	3549
 服装厂	fu zhuang chang	3549
 木卫二	mu wei er	3549
@@ -16008,7 +16008,7 @@
 木质素	mu zhi su	3506
 未可知	wei ke zhi	3506
 朱宸濠	zhu chen hao	3505
-朴信惠	pu xin hui	3505
+朴信惠	piao xin hui	3505
 李孝利	li xiao li	3505
 李汉俊	li han jun	3505
 松节油	song jie you	3505
@@ -16028,7 +16028,7 @@
 沙米尔	sha mi er	3502
 治不好	zhi bu hao	3502
 法门寺	fa men si	3502
-泰勒斯	tai lei si	3501
+泰勒斯	tai le si	3501
 潜台词	qian tai ci	3500
 澡堂子	zao tang zi	3500
 灰太狼	hui tai lang	3500
@@ -16124,7 +16124,7 @@
 陈俊生	chen jun sheng	3484
 陈公博	chen gong bo	3484
 集中度	ji zhong du	3483
-雪佛龙	xue fu long	3482
+雪佛龙	xue fo long	3482
 零关税	ling guan shui	3482
 需氧量	xu yang liang	3482
 霍英东	huo ying dong	3482
@@ -16182,7 +16182,7 @@
 北大街	bei da jie	3470
 十六号	shi liu hao	3470
 十几种	shi ji zhong	3470
-千佛洞	qian fu dong	3470
+千佛洞	qian fo dong	3470
 半封闭	ban feng bi	3469
 华人网	hua ren wang	3469
 单项奖	dan xiang jiang	3469
@@ -16363,7 +16363,7 @@
 闲工夫	xian gong fu	3433
 防空军	fang kong jun	3433
 阻滞剂	zu zhi ji	3433
-阿什顿	a shen dun	3433
+阿什顿	a shi dun	3433
 阿布拉	a bu la	3432
 阿斯科	a si ke	3432
 陈佩斯	chen pei si	3432
@@ -16608,7 +16608,7 @@
 不称职	bu chen zhi	3379
 中华队	zhong hua dui	3379
 中毒者	zhong du zhe	3379
-丹佛斯	dan fu si	3378
+丹佛斯	dan fo si	3378
 乌里韦	wu li wei	3378
 乔瓦尼	qiao wa ni	3378
 九龙江	jiu long jiang	3378
@@ -16643,7 +16643,7 @@
 刘知远	liu zhi yuan	3373
 利乌斯	li wu si	3372
 剪贴板	jian tie ban	3372
-勒克斯	lei ke si	3372
+勒克斯	le ke si	3372
 北辰区	bei chen qu	3372
 十二条	shi er tiao	3372
 十字街	shi zi jie	3372
@@ -16957,7 +16957,7 @@
 方便性	fang bian xing	3307
 明玉珍	ming yu zhen	3307
 曹汝霖	cao ru lin	3306
-曾国荃	ceng guo quan	3306
+曾国荃	zeng guo quan	3306
 替代者	ti dai zhe	3306
 有蹄类	you ti lei	3306
 服务组	fu wu zu	3306
@@ -17127,7 +17127,7 @@
 副厂长	fu chang zhang	3274
 副班长	fu ban zhang	3274
 加加林	jia jia lin	3273
-加勒特	jia lei te	3273
+加勒特	jia le te	3273
 医学类	yi xue lei	3273
 卢修斯	lu xiu si	3273
 卢西奥	lu xi ao	3272
@@ -17443,7 +17443,7 @@
 普兰县	pu lan xian	3210
 木卡姆	mu ka mu	3209
 李存勖	li cun xu	3209
-柏格森	bai ge sen	3209
+柏格森	bo ge sen	3209
 柯林顿	ke lin dun	3209
 梅里特	mei li te	3208
 森林法	sen lin fa	3208
@@ -17588,7 +17588,7 @@
 分局长	fen ju zhang	3180
 副科长	fu ke zhang	3180
 勇敢者	yong gan zhe	3180
-勒拿河	lei na he	3180
+勒拿河	le na he	3180
 勿忘我	wu wang wo	3180
 包二奶	bao er nai	3180
 北仑区	bei lun qu	3180
@@ -17634,7 +17634,7 @@
 宣化县	xuan hua xian	3172
 宣汉县	xuan han xian	3172
 密集区	mi ji qu	3172
-富勒姆	fu lei mu	3172
+富勒姆	fu le mu	3172
 寿光市	shou guang shi	3172
 尤伯杯	you bo bei	3171
 尾矿库	wei kuang ku	3171
@@ -17847,7 +17847,7 @@
 团政委	tuan zheng wei	3130
 坦克兵	tan ke bing	3129
 基里尔	ji li er	3129
-塞勒姆	sai lei mu	3129
+塞勒姆	sai le mu	3129
 塞尔塔	sai er ta	3129
 多杰雄	duo jie xiong	3128
 大明湖	da ming hu	3128
@@ -18414,7 +18414,7 @@
 李公朴	li gong pu	3024
 李沧区	li cang qu	3024
 李碧华	li bi hua	3024
-杨杏佛	yang xing fu	3024
+杨杏佛	yang xing fo	3024
 柠檬黄	ning meng huang	3024
 核黄素	he huang su	3024
 案一审	an yi shen	3024
@@ -18734,7 +18734,7 @@
 赵武灵	zhao wu ling	2965
 越南籍	yue nan ji	2964
 边后卫	bian hou wei	2964
-达勒姆	da lei mu	2964
+达勒姆	da le mu	2964
 迎春花	ying chun hua	2963
 运动装	yun dong zhuang	2963
 连城县	lian cheng xian	2963
@@ -18895,7 +18895,7 @@
 方世玉	fang shi yu	2934
 无规律	wu gui lv	2934
 暴走族	bao zou zu	2934
-曾沛慈	ceng pei ci	2934
+曾沛慈	zeng pei ci	2934
 最低值	zui di zhi	2934
 有产者	you chan zhe	2934
 有多强	you duo qiang	2934
@@ -19157,7 +19157,7 @@
 日心说	ri xin shuo	2888
 明斯基	ming si ji	2887
 普拉蒂	pu la di	2887
-曾宪梓	ceng xian zi	2887
+曾宪梓	zeng xian zi	2887
 有机氯	you ji lv	2887
 木兰花	mu lan hua	2887
 李如松	li ru song	2886
@@ -19306,7 +19306,7 @@
 促销员	cu xiao yuan	2859
 保育院	bao yu yuan	2859
 保险杆	bao xian gan	2859
-僧伽罗	seng ga luo	2858
+僧伽罗	seng jia luo	2858
 元古代	yuan gu dai	2858
 八千多	ba qian duo	2858
 六七十	liu qi shi	2858
@@ -19640,7 +19640,7 @@
 抗菌药	kang jun yao	2797
 拉巴尼	la ba ni	2797
 挑大梁	tiao da liang	2796
-文格勒	wen ge lei	2796
+文格勒	wen ge le	2796
 斯塔斯	si ta si	2795
 明星队	ming xing dui	2795
 晋宁县	jin ning xian	2794
@@ -19654,7 +19654,7 @@
 标准局	biao zhun ju	2793
 格洛夫	ge luo fu	2792
 桑坦德	sang tan de	2792
-桑德勒	sang de lei	2792
+桑德勒	sang de le	2792
 检查室	jian cha shi	2792
 正弦波	zheng xian bo	2792
 武工队	wu gong dui	2792
@@ -19941,7 +19941,7 @@
 德洛夫	de luo fu	2750
 心功能	xin gong neng	2750
 性皮炎	xing pi yan	2750
-惠斯勒	hui si lei	2750
+惠斯勒	hui si le	2750
 惠特克	hui te ke	2750
 成员数	cheng yuan shu	2749
 成奎安	cheng kui an	2749
@@ -19971,7 +19971,7 @@
 朱莉亚	zhu li ya	2745
 李秋水	li qiu shui	2744
 林业厅	lin ye ting	2744
-柏辽兹	bai liao zi	2743
+柏辽兹	bo liao zi	2743
 查塔姆	cha ta mu	2743
 核力量	he li liang	2743
 检控官	jian kong guan	2743
@@ -20110,7 +20110,7 @@
 镇赉县	zhen lai xian	2724
 长筒袜	zhang tong wa	2724
 阴森森	yin sen sen	2724
-阿佛洛	a fu luo	2724
+阿佛洛	a fo luo	2724
 阿加西	a jia xi	2724
 隆化县	long hua xian	2724
 隆尧县	long yao xian	2723
@@ -20146,7 +20146,7 @@
 亚硝胺	ya xiao an	2718
 亨克尔	heng ke er	2718
 亮红灯	liang hong deng	2718
-什科夫	shen ke fu	2718
+什科夫	shi ke fu	2718
 从业员	cong ye yuan	2717
 仓央嘉	cang yang jia	2717
 代表者	dai biao zhe	2717
@@ -21031,7 +21031,7 @@
 二郎神	er lang shen	2574
 亚美利	ya mei li	2573
 亲日派	qin ri pai	2573
-什维利	shen wei li	2573
+什维利	shi wei li	2573
 代主任	dai zhu ren	2573
 企划案	qi hua an	2573
 休眠期	xiu mian qi	2572
@@ -21090,7 +21090,7 @@
 固化剂	gu hua ji	2565
 国清寺	guo qing si	2565
 复读机	fu du ji	2564
-多佛尔	duo fu er	2564
+多佛尔	duo fo er	2564
 多明戈	duo ming ge	2564
 大三巴	da san ba	2564
 大足县	da zu xian	2564
@@ -21588,7 +21588,7 @@
 防盗门	fang dao men	2488
 阻燃剂	zu ran ji	2488
 阿尤布	a you bu	2488
-阿德勒	a de lei	2488
+阿德勒	a de le	2488
 阿曼尼	a man ni	2487
 阿格尼	a ge ni	2487
 阿荣旗	a rong qi	2487
@@ -21622,7 +21622,7 @@
 下一个	xia yi ge	2483
 东山岛	dong shan dao	2483
 丰原市	feng yuan shi	2483
-丹佛市	dan fu shi	2483
+丹佛市	dan fo shi	2483
 主卧室	zhu wo shi	2483
 乔治王	qiao zhi wang	2482
 习水县	xi shui xian	2482
@@ -21643,7 +21643,7 @@
 低电平	di dian ping	2480
 何孟雄	he meng xiong	2480
 佛光山	fo guang shan	2480
-佛拉芒	fu la mang	2480
+佛拉芒	fo la mang	2480
 侍应生	shi ying sheng	2480
 保鲜盒	bao xian he	2480
 偏重于	pian zhong yu	2480
@@ -22218,7 +22218,7 @@
 西平县	xi ping xian	2399
 西斯廷	xi si ting	2399
 见了面	jian le mian	2399
-解振华	jie zhen hua	2399
+解振华	xie zhen hua	2399
 言情剧	yan qing ju	2399
 许光达	xu guang da	2399
 论证会	lun zheng hui	2399
@@ -22762,7 +22762,7 @@
 旧体诗	jiu ti shi	2320
 明宣宗	ming xuan zong	2320
 星子县	xing zi xian	2320
-曾纪泽	ceng ji ze	2320
+曾纪泽	zeng ji ze	2320
 月牙泉	yue ya quan	2319
 有效值	you xiao zhi	2319
 朝鲜队	chao xian dui	2319
@@ -22830,7 +22830,7 @@
 盘算着	pan suan zhe	2312
 着陆时	zhuo lu shi	2312
 瞿式耜	qu shi si	2312
-石勒苏	shi lei su	2312
+石勒苏	shi le su	2312
 碎屑岩	sui xie yan	2311
 碰钉子	peng ding zi	2311
 秦九韶	qin jiu shao	2311
@@ -22948,7 +22948,7 @@
 代理费	dai li fei	2294
 伊宁县	yi ning xian	2293
 会展业	hui zhan ye	2293
-佛跳墙	fu tiao qiang	2293
+佛跳墙	fo tiao qiang	2293
 佩鲁贾	pei lu jia	2293
 做什么	zuo shen me	2292
 停不下	ting bu xia	2292
@@ -23162,7 +23162,7 @@
 自驾游	zi jia you	2262
 航意险	hang yi xian	2262
 色拉寺	se la si	2262
-艾佛森	ai fu sen	2262
+艾佛森	ai fo sen	2262
 芦沟桥	lu gou qiao	2262
 范围广	fan wei guang	2261
 荷兰籍	he lan ji	2261
@@ -23587,7 +23587,7 @@
 刘光世	liu guang shi	2199
 利沃诺	li wo nuo	2199
 制作业	zhi zuo ye	2199
-勒克瑙	lei ke nao	2198
+勒克瑙	le ke nao	2198
 北卡罗	bei ka luo	2198
 北票市	bei piao shi	2198
 十七条	shi qi tiao	2198
@@ -23711,7 +23711,7 @@
 朱光亚	zhu guang ya	2182
 朱由校	zhu you xiao	2182
 杨恭如	yang gong ru	2182
-杰勒德	jie lei de	2182
+杰勒德	jie le de	2182
 林宇中	lin yu zhong	2182
 柯南道	ke nan dao	2182
 桃园县	tao yuan xian	2181
@@ -23929,7 +23929,7 @@
 吴清源	wu qing yuan	2152
 命名权	ming ming quan	2152
 哈塔米	ha ta mi	2152
-四面佛	si mian fu	2152
+四面佛	si mian fo	2152
 基尼斯	ji ni si	2151
 士官长	shi guan zhang	2151
 处罚法	chu fa fa	2151
@@ -24059,7 +24059,7 @@
 熟练度	shu lian du	2135
 爱不释	ai bu shi	2135
 牛肉汤	niu rou tang	2135
-牟尼佛	mou ni fu	2135
+牟尼佛	mou ni fo	2135
 物流园	wu liu yuan	2135
 特莱尔	te lai er	2135
 王励勤	wang li qin	2135
@@ -24255,7 +24255,7 @@
 吴钊燮	wu zhao xie	2107
 呼呼地	hu hu di	2107
 呼拉圈	hu la quan	2107
-哈斯勒	ha si lei	2106
+哈斯勒	ha si le	2106
 哈特利	ha te li	2106
 啤酒杯	pi jiu bei	2106
 喀拉拉	ka la la	2106
@@ -24296,7 +24296,7 @@
 布赖斯	bu lai si	2100
 布鲁内	bu lu nei	2100
 希优顿	xi you dun	2100
-帕勒莫	pa lei mo	2100
+帕勒莫	pa le mo	2100
 常万全	chang wan quan	2100
 年度性	nian du xing	2100
 广播台	guang bo tai	2100
@@ -24435,7 +24435,7 @@
 自给率	zi ji lv	2081
 范加尔	fan jia er	2081
 药学会	yao xue hui	2081
-药师佛	yao shi fu	2081
+药师佛	yao shi fo	2081
 菌丝体	jun si ti	2081
 萨伏依	sa fu yi	2081
 萨利亚	sa li ya	2081
@@ -24443,9 +24443,9 @@
 葱油饼	cong you bing	2081
 蒋劲夫	jiang jin fu	2081
 蔡楚生	cai chu sheng	2081
-薄瑞光	bao rui guang	2081
+薄瑞光	bo rui guang	2081
 衡山路	heng shan lu	2080
-西什库	xi shen ku	2080
+西什库	xi shi ku	2080
 西园寺	xi yuan si	2080
 西方式	xi fang shi	2079
 订阅费	ding yue fei	2079
@@ -24883,7 +24883,7 @@
 五四三	wu si san	2023
 亚东县	ya dong xian	2022
 亡命徒	wang ming tu	2022
-什一税	shen yi shui	2022
+什一税	shi yi shui	2022
 介绍费	jie shao fei	2022
 优质化	you zhi hua	2022
 会宁县	hui ning xian	2022
@@ -24939,7 +24939,7 @@
 周传雄	zhou chuan xiong	2015
 周宁县	zhou ning xian	2015
 咬咬牙	yao yao ya	2015
-哈勒姆	ha lei mu	2015
+哈勒姆	ha le mu	2015
 响叮当	xiang ding dang	2015
 售卖机	shou mai ji	2015
 商水县	shang shui xian	2014
@@ -25552,7 +25552,7 @@
 临死时	lin si shi	1938
 举报者	ju bao zhe	1938
 乌冬面	wu dong mian	1937
-乌得勒	wu de lei	1937
+乌得勒	wu de le	1937
 乌苏市	wu su shi	1937
 乌骨鸡	wu gu ji	1937
 二十米	er shi mi	1937
@@ -25564,7 +25564,7 @@
 产业带	chan ye dai	1937
 人格权	ren ge quan	1936
 亿欧元	yi ou yuan	1936
-什邡市	shen fang shi	1936
+什邡市	shi fang shi	1936
 今晚报	jin wan bao	1936
 代工厂	dai gong chang	1936
 以赛亚	yi sai ya	1936
@@ -25759,7 +25759,7 @@
 熟睡中	shu shui zhong	1912
 爪哇人	zhao wa ren	1911
 爪哇海	zhao wa hai	1911
-特勒斯	te lei si	1911
+特勒斯	te le si	1911
 特洛甫	te luo fu	1911
 特罗姆	te luo mu	1911
 犯罪案	fan zui an	1911
@@ -25967,7 +25967,7 @@
 切开术	qie kai shu	1886
 创世记	chuang shi ji	1886
 利口酒	li kou jiu	1886
-勒贝格	lei bei ge	1886
+勒贝格	le bei ge	1886
 化妆包	hua zhuang bao	1886
 医疗系	yi liao xi	1886
 医药界	yi yao jie	1886
@@ -26531,7 +26531,7 @@
 蒙哥汗	meng ge han	1816
 蒙蒙亮	meng meng liang	1816
 蓬江区	peng jiang qu	1816
-蔡李佛	cai li fu	1816
+蔡李佛	cai li fo	1816
 西充县	xi chong xian	1815
 西洋画	xi yang hua	1815
 观光团	guan guang tuan	1815
@@ -26648,7 +26648,7 @@
 净水厂	jing shui chang	1800
 减速带	jian su dai	1800
 减速板	jian su ban	1800
-凯斯勒	kai si lei	1800
+凯斯勒	kai si le	1800
 分泌量	fen mi liang	1800
 分类号	fen lei hao	1800
 刘志坚	liu zhi jian	1800
@@ -27007,7 +27007,7 @@
 低污染	di wu ran	1758
 低能儿	di neng er	1758
 低脂肪	di zhi fang	1758
-佛冈县	fu gang xian	1758
+佛冈县	fo gang xian	1758
 作业量	zuo ye liang	1758
 依赖感	yi lai gan	1758
 倒霉蛋	dao mei dan	1758
@@ -27790,7 +27790,7 @@
 华格纳	hua ge na	1669
 协作组	xie zuo zu	1669
 卓柏卡	zhuo bai ka	1669
-单雄信	dan xiong xin	1669
+单雄信	shan xiong xin	1669
 南海岸	nan hai an	1668
 博乐市	bo le shi	1668
 博帕尔	bo pa er	1668
@@ -27880,7 +27880,7 @@
 戈德里	ge de li	1659
 房门口	fang men kou	1659
 打火石	da huo shi	1658
-托夫勒	tuo fu lei	1658
+托夫勒	tuo fu le	1658
 抒情性	shu qing xing	1658
 报告团	bao gao tuan	1658
 拉戈斯	la ge si	1658
@@ -27921,7 +27921,7 @@
 朝鲜文	chao xian wen	1655
 朱执信	zhu zhi xin	1654
 朱红色	zhu hong se	1654
-朴灿烈	pu can lie	1654
+朴灿烈	piao can lie	1654
 李宗闵	li zong min	1654
 杜丽娘	du li niang	1654
 杜云生	du yun sheng	1654
@@ -28003,7 +28003,7 @@
 科技委	ke ji wei	1646
 科普兰	ke pu lan	1646
 科普利	ke pu li	1646
-科特勒	ke te lei	1646
+科特勒	ke te le	1646
 空房间	kong fang jian	1645
 立遗嘱	li yi zhu	1645
 第一发	di yi fa	1645
@@ -28048,7 +28048,7 @@
 谈论着	tan lun zhe	1640
 费拉拉	fei la la	1640
 赛尔号	sai er hao	1640
-赫勒拿	he lei na	1640
+赫勒拿	he le na	1640
 赵启正	zhao qi zheng	1640
 超历史	chao li shi	1640
 轮流转	lun liu zhuan	1640
@@ -28265,7 +28265,7 @@
 影视业	ying shi ye	1616
 往下跳	wang xia tiao	1616
 微博热	wei bo re	1616
-德勒斯	de lei si	1616
+德勒斯	de le si	1616
 德斯特	de si te	1616
 性骨折	xing gu zhe	1616
 总攻击	zong gong ji	1616
@@ -28400,7 +28400,7 @@
 莆田县	pu tian xian	1601
 菲尔丁	fei er ding	1601
 萨迪克	sa di ke	1601
-蒋友柏	jiang you bai	1601
+蒋友柏	jiang you bo	1601
 蒙自县	meng zi xian	1601
 虚拟性	xu ni xing	1600
 蝴蝶泉	hu die quan	1600
@@ -28449,7 +28449,7 @@
 阴丽华	yin li hua	1595
 阿尔茨	a er ci	1595
 阿巴丹	a ba dan	1595
-阿里什	a li shen	1595
+阿里什	a li shi	1595
 陈建国	chen jian guo	1595
 陈明仁	chen ming ren	1595
 陈济棠	chen ji tang	1595
@@ -28487,7 +28487,7 @@
 中标人	zhong biao ren	1590
 丰收年	feng shou nian	1590
 主题性	zhu ti xing	1590
-乔佛里	qiao fu li	1590
+乔佛里	qiao fo li	1590
 乙醇胺	yi chun an	1590
 九千多	jiu qian duo	1590
 九龙壁	jiu long bi	1589
@@ -28609,7 +28609,7 @@
 尽所能	jin suo neng	1577
 崇仁县	chong ren xian	1577
 左心室	zuo xin shi	1576
-布什尔	bu shen er	1576
+布什尔	bu shi er	1576
 布洛姆	bu luo mu	1576
 布莉琪	bu li qi	1576
 布里安	bu li an	1576
@@ -28676,7 +28676,7 @@
 普罗科	pu luo ke	1570
 暖空气	nuan kong qi	1569
 暗紫色	an zi se	1569
-曾思玉	ceng si yu	1569
+曾思玉	zeng si yu	1569
 最低温	zui di wen	1569
 期货业	qi huo ye	1569
 未注明	wei zhu ming	1569
@@ -28693,7 +28693,7 @@
 柴契尔	chai qi er	1568
 标识牌	biao shi pai	1568
 核医学	he yi xue	1567
-格什温	ge shen wen	1567
+格什温	ge shi wen	1567
 格兰迪	ge lan di	1567
 格尔曼	ge er man	1567
 格思里	ge si li	1567
@@ -29354,7 +29354,7 @@
 大姚县	da yao xian	1494
 大院里	da yuan li	1494
 太岳区	tai yue qu	1494
-奥什州	ao shen zhou	1494
+奥什州	ao shi zhou	1494
 奥芬巴	ao fen ba	1494
 女儿墙	nv er qiang	1494
 姜伯约	jiang bo yue	1494
@@ -29828,7 +29828,7 @@
 日升昌	ri sheng chang	1443
 星座号	xing zuo hao	1443
 景海鹏	jing hai peng	1443
-曾公亮	ceng gong liang	1443
+曾公亮	zeng gong liang	1443
 月经期	yue jing qi	1443
 未名湖	wei ming hu	1443
 机车厂	ji che chang	1443
@@ -30480,7 +30480,7 @@
 十多米	shi duo mi	1372
 千利休	qian li xiu	1372
 半句话	ban ju hua	1372
-单立文	dan li wen	1372
+单立文	shan li wen	1372
 博伊西	bo yi xi	1372
 卡尔塔	ka er ta	1372
 卡比拉	ka bi la	1372
@@ -30611,7 +30611,7 @@
 推广部	tui guang bu	1361
 推荐书	tui jian shu	1361
 提款卡	ti kuan ka	1361
-撒勒人	sa lei ren	1360
+撒勒人	sa le ren	1360
 收发机	shou fa ji	1360
 救生筏	jiu sheng fa	1360
 数百辆	shu bai liang	1360
@@ -31343,7 +31343,7 @@
 割下来	ge xia lai	1288
 加丹加	jia dan jia	1288
 劳伦兹	lao lun zi	1288
-勒贝尔	lei bei er	1288
+勒贝尔	le bei er	1288
 包装工	bao zhuang gong	1288
 化骨绵	hua gu mian	1288
 医务处	yi wu chu	1288
@@ -31595,7 +31595,7 @@
 胡荣华	hu rong hua	1264
 脱不开	tuo bu kai	1264
 艾尔玛	ai er ma	1263
-艾斯勒	ai si lei	1263
+艾斯勒	ai si le	1263
 艾默里	ai mo li	1263
 苏定方	su ding fang	1263
 苏晓康	su xiao kang	1263
@@ -31603,7 +31603,7 @@
 药王山	yao wang shan	1263
 莫哈韦	mo ha wei	1263
 莫罕默	mo han mo	1263
-莱佛士	lai fu shi	1263
+莱佛士	lai fo shi	1263
 获工学	huo gong xue	1263
 萨莉亚	sa li ya	1262
 蒲敏道	pu min dao	1262
@@ -31667,7 +31667,7 @@
 阿斯托	a si tuo	1256
 陇海路	long hai lu	1256
 陈东升	chen dong sheng	1256
-陈之佛	chen zhi fu	1256
+陈之佛	chen zhi fo	1256
 陈伯吹	chen bo chui	1256
 陈博士	chen bo shi	1256
 陈锡文	chen xi wen	1256
@@ -31839,7 +31839,7 @@
 宋时轮	song shi lun	1240
 宗朱厚	zong zhu hou	1240
 宫古岛	gong gu dao	1239
-富勒烯	fu lei xi	1239
+富勒烯	fu le xi	1239
 对马国	dui ma guo	1239
 寿命短	shou ming duan	1239
 小吃摊	xiao chi tan	1239
@@ -31922,7 +31922,7 @@
 构造物	gou zao wu	1232
 林太太	lin tai tai	1232
 林志杰	lin zhi jie	1232
-查良镛	cha liang yong	1231
+查良镛	zha liang yong	1231
 柯提斯	ke ti si	1231
 核一厂	he yi chang	1231
 案庭审	an ting shen	1231
@@ -32023,7 +32023,7 @@
 菠萝油	bo luo you	1221
 董文华	dong wen hua	1221
 蓟运河	ji yun he	1221
-薄伽梵	bao ga fan	1221
+薄伽梵	bo jia fan	1221
 血管炎	xue guan yan	1221
 衡平法	heng ping fa	1221
 装甲旅	zhuang jia lv	1221
@@ -32330,7 +32330,7 @@
 未用过	wei yong guo	1192
 本宁堡	ben ning bao	1192
 朱家骅	zhu jia hua	1192
-朴永训	pu yong xun	1192
+朴永训	piao yong xun	1192
 杂文集	za wen ji	1192
 李嗣源	li si yuan	1192
 李小飞	li xiao fei	1192
@@ -32531,7 +32531,7 @@
 伊奥利	yi ao li	1170
 伤害罪	shang hai zui	1169
 伯克郡	bo ke jun	1169
-伽师县	ga shi xian	1169
+伽师县	jia shi xian	1169
 低能耗	di neng hao	1169
 余少群	yu shao qun	1169
 作记号	zuo ji hao	1169
@@ -32753,7 +32753,7 @@
 消防处	xiao fang chu	1150
 清世宗	qing shi zong	1150
 渐近线	jian jin xian	1150
-温克勒	wen ke lei	1150
+温克勒	wen ke le	1150
 游坦之	you tan zhi	1150
 滋味儿	zi wei er	1150
 滑下去	hua xia qu	1150
@@ -32813,7 +32813,7 @@
 罗兴亚	luo xing ya	1144
 美甲店	mei jia dian	1144
 翔安区	xiang an qu	1144
-翟志刚	di zhi gang	1144
+翟志刚	zhai zhi gang	1144
 肇俊哲	zhao jun zhe	1144
 肉蒲团	rou pu tuan	1144
 肯定性	ken ding xing	1144
@@ -32967,7 +32967,7 @@
 伯希和	bo xi he	1130
 伯格斯	bo ge si	1130
 估价师	gu jia shi	1130
-佛莱明	fu lai ming	1129
+佛莱明	fo lai ming	1129
 便捷性	bian jie xing	1129
 俄海军	e hai jun	1129
 保险局	bao xian ju	1129
@@ -33003,7 +33003,7 @@
 十八分	shi ba fen	1126
 千万里	qian wan li	1126
 千阳县	qian yang xian	1126
-单田芳	dan tian fang	1126
+单田芳	shan tian fang	1126
 单音节	dan yin jie	1126
 南明区	nan ming qu	1126
 南星桥	nan xing qiao	1126
@@ -33400,7 +33400,7 @@
 交通船	jiao tong chuan	1090
 产权证	chan quan zheng	1090
 人才观	ren cai guan	1090
-仇士良	chou shi liang	1090
+仇士良	qiu shi liang	1090
 今何在	jin he zai	1090
 伍麦叶	wu mai ye	1089
 伟晶岩	wei jing yan	1089
@@ -33469,7 +33469,7 @@
 卖花女	mai hua nv	1084
 南明弘	nan ming hong	1084
 南阳县	nan yang xian	1084
-卡迈勒	ka mai lei	1084
+卡迈勒	ka mai le	1084
 卢广仲	lu guang zhong	1084
 卷烟纸	juan yan zhi	1084
 双马尾	shuang ma yi	1084
@@ -33487,7 +33487,7 @@
 吸铁石	xi tie shi	1083
 呈贡县	cheng gong xian	1083
 哈兰德	ha lan de	1083
-哈勒尔	ha lei er	1083
+哈勒尔	ha le er	1083
 唐一菲	tang yi fei	1083
 喇叭花	la ba hua	1083
 噩梦般	e meng ban	1083
@@ -33570,7 +33570,7 @@
 快速化	kuai su hua	1076
 思想库	si xiang ku	1076
 恋爱史	lian ai shi	1076
-恩格勒	en ge lei	1076
+恩格勒	en ge le	1076
 悬浊液	xuan zhuo ye	1076
 想法子	xiang fa zi	1075
 戏曲片	xi qu pian	1075
@@ -33617,7 +33617,7 @@
 林肯郡	lin ken jun	1071
 林郁方	lin yu fang	1071
 枢纽港	shu niu gang	1071
-柏金逊	bai jin xun	1070
+柏金逊	bo jin xun	1070
 查里斯	cha li si	1070
 柯伊伯	ke yi bo	1070
 柳成龙	liu cheng long	1070
@@ -33838,7 +33838,7 @@
 五五分	wu wu fen	1050
 五英里	wu ying li	1050
 亚俱杯	ya ju bei	1050
-什维克	shen wei ke	1050
+什维克	shi wei ke	1050
 从化区	cong hua qu	1050
 代谢率	dai xie lv	1050
 令狐楚	ling hu chu	1050
@@ -33847,7 +33847,7 @@
 会计课	kuai ji ke	1049
 伯尔纳	bo er na	1049
 何厚铧	he hou hua	1049
-佛坪县	fu ping xian	1049
+佛坪县	fo ping xian	1049
 作案人	zuo an ren	1049
 你会变	ni hui bian	1049
 侦查局	zhen cha ju	1048
@@ -34039,7 +34039,7 @@
 明月山	ming yue shan	1033
 晋平公	jin ping gong	1033
 普瑞尔	pu rui er	1033
-曾文溪	ceng wen xi	1033
+曾文溪	zeng wen xi	1033
 有向图	you xiang tu	1032
 服务上	fu wu shang	1032
 本地产	ben di chan	1032
@@ -34152,7 +34152,7 @@
 稻森泉	dao sen quan	1025
 第二档	di er dang	1024
 第八层	di ba ceng	1024
-策勒县	ce lei xian	1024
+策勒县	ce le xian	1024
 算在内	suan zai nei	1024
 类食品	lei shi pin	1023
 粉蒸肉	fen zheng rou	1023
@@ -34170,7 +34170,7 @@
 绥棱县	sui leng xian	1023
 维权网	wei quan wang	1023
 缩小成	suo xiao cheng	1023
-缪荃孙	mou quan sun	1023
+缪荃孙	miao quan sun	1023
 罗布雷	luo bu lei	1022
 美国派	mei guo pai	1022
 老色狼	lao se lang	1022
@@ -34497,7 +34497,7 @@
 朗拿度	lang na du	992
 未命名	wei ming ming	992
 未定义	wei ding yi	992
-朴智星	pu zhi xing	992
+朴智星	piao zhi xing	992
 李国英	li guo ying	991
 李慧珍	li hui zhen	991
 李昌钰	li chang yu	991
@@ -34705,7 +34705,7 @@
 长舌妇	chang she fu	975
 阿基师	a ji shi	974
 阿尔丹	a er dan	974
-阿尔佛	a er fu	974
+阿尔佛	a er fo	974
 阿尔夫	a er fu	974
 阿帕网	a pa wang	974
 阿普尔	a pu er	974
@@ -34713,7 +34713,7 @@
 陆军省	lu jun sheng	974
 陆小曼	lu xiao man	974
 陈岱孙	chen dai sun	974
-陈柏霖	chen bai lin	974
+陈柏霖	chen bo lin	974
 陈邦柱	chen bang zhu	974
 随时会	sui shi hui	974
 集约型	ji yue xing	974
@@ -35283,7 +35283,7 @@
 书评人	shu ping ren	926
 于北魏	yu bei wei	926
 五十步	wu shi bu	926
-什切青	shen qie qing	925
+什切青	shi qie qing	925
 代步车	dai bu che	925
 任礼部	ren li bu	925
 优胜队	you sheng dui	925
@@ -35666,7 +35666,7 @@
 菲奥雷	fei ao lei	896
 萨姆纳	sa mu na	896
 落叶树	luo ye shu	896
-蒙特勒	meng te lei	895
+蒙特勒	meng te le	895
 蓝光版	lan guang ban	895
 蕉城区	jiao cheng qu	895
 薄荷叶	bo he ye	895
@@ -35882,7 +35882,7 @@
 名人赛	ming ren sai	877
 向南走	xiang nan zou	877
 吓呆了	xia dai le	877
-吕勒奥	lv lei ao	877
+吕勒奥	lv le ao	877
 吴兴县	wu xing xian	877
 吴起镇	wu qi zhen	877
 呈酸性	cheng suan xing	877
@@ -36015,7 +36015,7 @@
 易潮解	yi chao jie	867
 显生宙	xian sheng zhou	867
 普伊格	pu yi ge	867
-曾希圣	ceng xi sheng	867
+曾希圣	zeng xi sheng	867
 最珍贵	zui zhen gui	867
 朝觐者	chao jin zhe	867
 本少爷	ben shao ye	867
@@ -36391,7 +36391,7 @@
 十万次	shi wan ci	838
 十三载	shi san zai	838
 十四载	shi si zai	838
-千佛岩	qian fu yan	838
+千佛岩	qian fo yan	838
 千枚岩	qian mei yan	838
 升天节	sheng tian jie	838
 升降式	sheng jiang shi	838
@@ -36566,8 +36566,8 @@
 更衣间	geng yi jian	825
 曹孟德	cao meng de	825
 曼陀铃	man tuo ling	825
-曾之乔	ceng zhi qiao	825
-曾铭宗	ceng ming zong	825
+曾之乔	zeng zhi qiao	825
+曾铭宗	zeng ming zong	825
 有恒心	you heng xin	824
 服从性	fu cong xing	824
 木卫四	mu wei si	824
@@ -36816,7 +36816,7 @@
 顾问费	gu wen fei	805
 风萧萧	feng xiao xiao	805
 食虫目	shi chong mu	805
-饶勒斯	rao lei si	805
+饶勒斯	rao le si	805
 香山县	xiang shan xian	805
 马万祺	ma wan qi	805
 马利筋	ma li jin	805
@@ -37181,7 +37181,7 @@
 莫拉维	mo la wei	774
 莱特纳	lai te na	774
 莲花峰	lian hua feng	774
-萨德勒	sa de lei	773
+萨德勒	sa de le	773
 落水者	luo shui zhe	773
 蓝正龙	lan zheng long	773
 薇诺娜	wei nuo na	773
@@ -37495,7 +37495,7 @@
 无杂质	wu za zhi	748
 曹国伟	cao guo wei	748
 曼城队	man cheng dui	748
-曾宝仪	ceng bao yi	748
+曾宝仪	zeng bao yi	748
 木偶人	mu ou ren	747
 本系统	ben xi tong	747
 朱学勤	zhu xue qin	747
@@ -37629,7 +37629,7 @@
 网师园	wang shi yuan	738
 美娇娘	mei jiao niang	738
 美陆军	mei lu jun	738
-翟天临	di tian lin	738
+翟天临	zhai tian lin	738
 耀州区	yao zhou qu	738
 老人星	lao ren xing	738
 联苯胺	lian ben an	737
@@ -38010,14 +38010,14 @@
 智利队	zhi li dui	709
 暖烘烘	nuan hong hong	709
 曲艺家	qu yi jia	709
-曾健超	ceng jian chao	709
+曾健超	zeng jian chao	709
 有销路	you xiao lu	709
 服务厅	fu wu ting	709
 服装节	fu zhuang jie	709
 未感染	wei gan ran	709
 本学年	ben xue nian	709
 朱家尖	zhu jia jian	709
-朴敏英	pu min ying	708
+朴敏英	piao min ying	708
 机要科	ji yao ke	708
 李寻欢	li xun huan	708
 李晓华	li xiao hua	708
@@ -38027,7 +38027,7 @@
 杭州路	hang zhou lu	708
 杰哈德	jie ha de	707
 林家栋	lin jia dong	707
-林格勒	lin ge lei	707
+林格勒	lin ge le	707
 林觉民	lin jue min	707
 柠檬色	ning meng se	707
 柳先生	liu xian sheng	707
@@ -38123,7 +38123,7 @@
 第一双	di yi shuang	700
 第五站	di wu zhan	700
 第六款	di liu kuan	700
-米勒兰	mi lei lan	700
+米勒兰	mi le lan	700
 米格机	mi ge ji	700
 粘土矿	nian tu kuang	700
 索韦托	suo wei tuo	700
@@ -38316,7 +38316,7 @@
 企业社	qi ye she	685
 伊特鲁	yi te lu	685
 伍兹霍	wu zi huo	685
-佛里曼	fu li man	685
+佛里曼	fo li man	685
 佩蒂翁	pei di weng	685
 供应部	gong ying bu	685
 修宪派	xiu xian pai	685
@@ -38482,7 +38482,7 @@
 席维斯	xi wei si	674
 平均法	ping jun fa	674
 幸运色	xing yun se	674
-广佛华	guang fu hua	674
+广佛华	guang fo hua	674
 广播操	guang bo cao	674
 床位数	chuang wei shu	674
 廷德尔	ting de er	674
@@ -38578,7 +38578,7 @@
 林格尔	lin ge er	667
 林甸县	lin dian xian	667
 林科院	lin ke yuan	667
-查继佐	cha ji zuo	667
+查继佐	zha ji zuo	667
 柯斯达	ke si da	667
 标准分	biao zhun fen	667
 标题栏	biao ti lan	667
@@ -38800,7 +38800,7 @@
 防沉迷	fang chen mi	651
 防身术	fang shen shu	651
 阳光房	yang guang fang	651
-阿尔勒	a er lei	651
+阿尔勒	a er le	651
 阿玛斯	a ma si	650
 阿苏山	a su shan	650
 陈志远	chen zhi yuan	650
@@ -39331,7 +39331,7 @@
 输入量	shu ru liang	614
 辣酱油	la jiang you	613
 这两人	zhe liang ren	613
-连卡佛	lian ka fu	613
+连卡佛	lian ka fo	613
 迷魂阵	mi hun zhen	613
 逍遥谷	xiao yao gu	613
 通信处	tong xin chu	613
@@ -39503,7 +39503,7 @@
 吸收性	xi shou xing	599
 吸烟率	xi yan lv	599
 吹哨子	chui shao zi	599
-周柏豪	zhou bai hao	599
+周柏豪	zhou bo hao	599
 和田河	he tian he	599
 哲理性	zhe li xing	598
 唐穆宗	tang mu zong	598
@@ -39636,7 +39636,7 @@
 文昌县	wen chang xian	589
 斯卡尼	si ka ni	589
 斯科格	si ke ge	589
-斯蒂勒	si di lei	589
+斯蒂勒	si di le	589
 新撰组	xin zhuan zu	589
 新都桥	xin dou qiao	589
 施泰尔	shi tai er	589
@@ -39654,7 +39654,7 @@
 未开垦	wei kai ken	588
 朱华荣	zhu hua rong	588
 朱师傅	zhu shi fu	588
-朴成哲	pu cheng zhe	588
+朴成哲	piao cheng zhe	588
 朵莉丝	duo li si	588
 机修厂	ji xiu chang	588
 机数量	ji shu liang	588
@@ -39677,8 +39677,8 @@
 林大人	lin da ren	587
 林祖涵	lin zu han	587
 枪口上	qiang kou shang	587
-柏金斯	bai jin si	587
-查慎行	cha shen xing	587
+柏金斯	bo jin si	587
+查慎行	zha shen xing	587
 柯景腾	ke jing teng	587
 柳梦梅	liu meng mei	587
 核心层	he xin ceng	587
@@ -39982,7 +39982,7 @@
 伯克兰	bo ke lan	565
 低聚糖	di ju tang	565
 体验馆	ti yan guan	565
-佛格森	fu ge sen	565
+佛格森	fo ge sen	565
 你一言	ni yi yan	565
 依利达	yi li da	565
 保安镇	bao an zhen	565
@@ -40000,7 +40000,7 @@
 光明顶	guang ming ding	564
 克丘亚	ke qiu ya	564
 克利克	ke li ke	564
-克孜勒	ke zi lei	564
+克孜勒	ke zi le	564
 克里蒙	ke li meng	564
 克钦邦	ke qin bang	564
 入门费	ru men fei	564
@@ -40157,7 +40157,7 @@
 张石川	zhang shi chuan	553
 张立昌	zhang li chang	553
 彭佳屿	peng jia yu	553
-彭加勒	peng jia lei	553
+彭加勒	peng jia le	553
 彭桓武	peng huan wu	553
 徐中舒	xu zhong shu	553
 微电机	wei dian ji	553
@@ -40833,14 +40833,14 @@
 条形图	tiao xing tu	508
 来劲儿	lai jin er	508
 松隆子	song long zi	508
-柏克曼	bai ke man	508
+柏克曼	bo ke man	508
 柿子树	shi zi shu	508
 核生化	he sheng hua	508
 格斯尔	ge si er	508
 桑蒂尼	sang di ni	508
 槽罐车	cao guan che	507
 次氯酸	ci lv suan	507
-欢喜佛	huan xi fu	507
+欢喜佛	huan xi fo	507
 死的死	si de si	507
 段思平	duan si ping	507
 每平米	mei ping mi	507
@@ -41108,7 +41108,7 @@
 体验过	ti yan guo	486
 何家湾	he jia wan	486
 何景明	he jing ming	486
-佛香阁	fu xiang ge	486
+佛香阁	fo xiang ge	486
 佩迪鲁	pei di lu	486
 佳得乐	jia de le	486
 保亭县	bao ting xian	486
@@ -41307,7 +41307,7 @@
 抗结核	kang jie he	473
 抛出来	pao chu lai	473
 报时钟	bao shi zhong	473
-拉什迪	la shen di	473
+拉什迪	la shi di	473
 拉普人	la pu ren	473
 拍下去	pai xia qu	473
 拍卖人	pai mai ren	473
@@ -41352,7 +41352,7 @@
 木化石	mu hua shi	471
 木樨园	mu xi yuan	471
 朱志刚	zhu zhi gang	471
-朴廷桓	pu ting huan	471
+朴廷桓	piao ting huan	471
 杀虫药	sha chong yao	470
 李圣杰	li sheng jie	470
 李小双	li xiao shuang	470
@@ -41446,7 +41446,7 @@
 玲珑塔	ling long ta	465
 珐琅质	fa lang zhi	465
 班结业	ban jie ye	465
-瓦勒拉	wa lei la	465
+瓦勒拉	wa le la	465
 申论题	shen lun ti	465
 电视版	dian shi ban	465
 病因学	bing yin xue	464
@@ -41479,7 +41479,7 @@
 签证处	qian zheng chu	462
 算术题	suan shu ti	462
 管接头	guan jie tou	462
-米勒德	mi lei de	462
+米勒德	mi le de	462
 米德堡	mi de bao	462
 类毒素	lei du su	462
 索雷尔	suo lei er	462
@@ -41520,7 +41520,7 @@
 落伍者	luo wu zhe	460
 董太后	dong tai hou	460
 蒋门神	jiang men shen	460
-薄太后	bao tai hou	459
+薄太后	bo tai hou	459
 藁城市	gao cheng shi	459
 行天宫	xing tian gong	459
 衡阳人	heng yang ren	459
@@ -41651,7 +41651,7 @@
 主谋者	zhu mou zhe	450
 义云高	yi yun gao	450
 乌季达	wu ji da	450
-乌德勒	wu de lei	450
+乌德勒	wu de le	450
 乐基儿	le ji er	450
 乔灌木	qiao guan mu	450
 乙未年	yi wei nian	450
@@ -42105,7 +42105,7 @@
 鸟山明	niao shan ming	416
 鸡骨头	ji gu tou	416
 鹿野苑	lu ye yuan	416
-麦佛莱	mai fu lai	416
+麦佛莱	mai fo lai	416
 麦卡蒂	mai ka di	416
 黄嘌呤	huang piao ling	416
 黄树贤	huang shu xian	416
@@ -42395,7 +42395,7 @@
 有线网	you xian wang	397
 未标明	wei biao ming	397
 本路线	ben lu xian	397
-朴海镇	pu hai zhen	397
+朴海镇	piao hai zhen	397
 机器声	ji qi sheng	397
 杀进去	sha jin qu	397
 李君如	li jun ru	396
@@ -42977,7 +42977,7 @@
 曲尺形	qu chi xing	359
 曹丞相	cao cheng xiang	359
 曹洞宗	cao dong zong	359
-曾都区	ceng dou qu	359
+曾都区	zeng du qu	359
 月经血	yue jing xue	359
 有趣儿	you qu er	359
 朔城区	shuo cheng qu	359
@@ -43159,7 +43159,7 @@
 蓝凤凰	lan feng huang	348
 蓝旗亚	lan qi ya	348
 蔡志忠	cai zhi zhong	348
-薄伽丘	bao ga qiu	347
+薄伽丘	bo jia qiu	347
 行路难	xing lu nan	347
 被拉到	bei la dao	347
 西三面	xi san mian	347
@@ -43358,7 +43358,7 @@
 别克君	bie ke jun	334
 别墅式	bie shu shi	334
 刹车声	sha che sheng	334
-加勒斯	jia lei si	334
+加勒斯	jia le si	334
 加压素	jia ya su	334
 励志书	li zhi shu	334
 北仑河	bei lun he	334
@@ -43479,7 +43479,7 @@
 希腊队	xi la dui	327
 广东菜	guang dong cai	327
 广化寺	guang hua si	327
-库勒湖	ku lei hu	326
+库勒湖	ku le hu	326
 引航员	yin hang yuan	326
 张卫国	zhang wei guo	326
 张坚庭	zhang jian ting	326
@@ -43504,7 +43504,7 @@
 戈多伊	ge duo yi	325
 扎伊德	zha yi de	325
 打埋伏	da mai fu	325
-托勒尔	tuo lei er	325
+托勒尔	tuo le er	325
 托诺夫	tuo nuo fu	325
 折叠伞	zhe die san	325
 护唇膏	hu chun gao	325
@@ -43542,7 +43542,7 @@
 期刊网	qi kan wang	322
 本溪县	ben xi xian	322
 朱智勋	zhu zhi xun	322
-朴泰桓	pu tai huan	321
+朴泰桓	piao tai huan	321
 杀妻案	sha qi an	321
 李之龙	li zhi long	321
 李代沫	li dai mo	321
@@ -44173,7 +44173,7 @@
 林宗棠	lin zong tang	281
 林清玄	lin qing xuan	281
 枪支罪	qiang zhi zui	281
-查亚峰	cha ya feng	281
+查亚峰	zha ya feng	281
 查理六	cha li liu	281
 柯特妮	ke te ni	281
 树叶子	shu ye zi	281
@@ -44266,7 +44266,7 @@
 百余座	bai yu zuo	276
 监礼人	jian li ren	276
 监视哨	jian shi shao	276
-盖丽丽	gai li li	276
+盖丽丽	ge li li	276
 盖尔人	gai er ren	276
 相空间	xiang kong jian	276
 真不该	zhen bu gai	276
@@ -44320,7 +44320,7 @@
 肥料厂	fei liao chang	273
 肾内科	shen nei ke	273
 艺术体	yi shu ti	272
-艾佛瑞	ai fu rui	272
+艾佛瑞	ai fo rui	272
 艾克索	ai ke suo	272
 节省下	jie sheng xia	272
 芨芨草	ji ji cao	272
@@ -44898,7 +44898,7 @@
 苍星石	cang xing shi	234
 苹果皮	ping guo pi	234
 苹果酱	ping guo jiang	234
-范佛里	fan fu li	234
+范佛里	fan fo li	234
 莫少聪	mo shao cong	234
 营养型	ying yang xing	234
 营员们	ying yuan men	234
@@ -45075,7 +45075,7 @@
 亮氨酸	liang an suan	223
 亲英派	qin ying pai	223
 人造花	ren zao hua	223
-仇保兴	chou bao xing	223
+仇保兴	qiu bao xing	223
 价格法	jia ge fa	223
 伊贝林	yi bei lin	223
 优劣势	you lie shi	223
@@ -45094,7 +45094,7 @@
 催人老	cui ren lao	222
 儿女情	er nv qing	222
 先进村	xian jin cun	222
-克里什	ke li shen	222
+克里什	ke li shi	222
 克雷库	ke lei ku	222
 八九个	ba jiu ge	221
 八十个	ba shi ge	221
@@ -45321,7 +45321,7 @@
 普劳斯	pu lao si	208
 晾衣绳	liang yi sheng	208
 暨首届	ji shou jie	207
-曾仕强	ceng shi qiang	207
+曾仕强	zeng shi qiang	207
 最关键	zui guan jian	207
 朝阳镇	zhao yang zhen	207
 朱大典	zhu da dian	207
@@ -45421,7 +45421,7 @@
 白鹿镇	bai lu zhen	201
 百万只	bai wan zhi	201
 百花山	bai hua shan	201
-盖叫天	gai jiao tian	201
+盖叫天	ge jiao tian	201
 盛田昭	sheng tian zhao	201
 直性子	zhi xing zi	201
 看不得	kan bu de	201
@@ -45443,7 +45443,7 @@
 第二具	di er ju	200
 第十节	di shi jie	200
 管理制	guan li zhi	199
-米德勒	mi de lei	199
+米德勒	mi de le	199
 索妮亚	suo ni ya	199
 紧靠在	jin kao zai	199
 绒山羊	rong shan yang	199
@@ -45649,7 +45649,7 @@
 休闲裤	xiu xian ku	185
 传上来	chuan shang lai	185
 传电影	chuan dian ying	185
-伦斯勒	lun si lei	185
+伦斯勒	lun si le	185
 伯纳多	bo na duo	185
 低腰裤	di yao ku	185
 低著头	di zhu tou	185
@@ -45931,7 +45931,7 @@
 杜鹃鸟	du juan niao	169
 杨宪益	yang xian yi	169
 杭帮菜	hang bang cai	168
-杰佛里	jie fu li	168
+杰佛里	jie fo li	168
 松江省	song jiang sheng	168
 极地馆	ji di guan	168
 林大哥	lin da ge	168
@@ -46316,7 +46316,7 @@
 刘石泉	liu shi quan	145
 创未来	chuang wei lai	145
 利得税	li de shui	145
-别勒古	bie lei gu	145
+别勒古	bie le gu	145
 到家后	dao jia hou	144
 削铅笔	xiao qian bi	144
 副伤寒	fu shang han	144
@@ -46324,7 +46324,7 @@
 加热管	jia re guan	144
 加罗斯	jia luo si	144
 加里东	jia li dong	144
-勒梅尔	lei mei er	144
+勒梅尔	le mei er	144
 北风吹	bei feng chui	144
 医保卡	yi bao ka	144
 十五章	shi wu zhang	144
@@ -46556,7 +46556,7 @@
 枫林路	feng lin lu	131
 枯萎病	ku wei bing	131
 柏柏人	bai bai ren	131
-查嗣庭	cha si ting	131
+查嗣庭	zha si ting	131
 柯克斯	ke ke si	131
 柳潭里	liu tan li	131
 栅栏门	zha lan men	131
@@ -46622,7 +46622,7 @@
 爱默森	ai mo sen	127
 爽肤水	shuang fu shui	127
 牛仔装	niu zai zhuang	127
-特勒姆	te lei mu	127
+特勒姆	te le mu	127
 特委会	te wei hui	127
 狡猾地	jiao hua di	127
 独行者	du xing zhe	127
@@ -46764,7 +46764,7 @@
 费鲁齐	fei lu qi	119
 贺陈旦	he chen dan	119
 贾一凡	jia yi fan	119
-贾斯柏	jia si bai	119
+贾斯柏	jia si bo	119
 贾梅纳	jia mei na	119
 赖索托	lai suo tuo	119
 赫莲娜	he lian na	119
@@ -46825,7 +46825,7 @@
 键不放	jian bu fang	116
 阎浮提	yan fu ti	116
 阿仙奴	a xian nu	115
-阿努什	a nu shen	115
+阿努什	a nu shi	115
 阿尔滕	a er teng	115
 阿斯基	a si ji	115
 阿波利	a bo li	115
@@ -47477,7 +47477,7 @@
 体操课	ti cao ke	76
 体验型	ti yan xing	76
 何兆武	he zhao wu	76
-佛莱契	fu lai qi	76
+佛莱契	fo lai qi	76
 使用证	shi yong zheng	76
 供应船	gong ying chuan	76
 供排水	gong pai shui	76
@@ -47636,7 +47636,7 @@
 奥果韦	ao guo wei	67
 女家教	nv jia jiao	67
 如山倒	ru shan dao	67
-威斯勒	wei si lei	67
+威斯勒	wei si le	67
 婉约派	wan yue pai	67
 婴儿油	ying er you	67
 嫁过去	jia guo qu	67
@@ -47960,7 +47960,7 @@
 胡秋原	hu qiu yuan	49
 胸腔镜	xiong qiang jing	49
 能传送	neng chuan song	49
-能成佛	neng cheng fu	49
+能成佛	neng cheng fo	49
 脑膜瘤	nao mo liu	49
 腊肠狗	la chang gou	49
 腐殖酸	fu zhi suan	49
@@ -48170,7 +48170,7 @@
 低聚物	di ju wu	36
 低音炮	di yin pao	36
 余永定	yu yong ding	36
-佛诞节	fu dan jie	36
+佛诞节	fo dan jie	36
 供应科	gong ying ke	36
 便雅悯	bian ya min	36
 促发展	cu fa zhan	36
@@ -48465,7 +48465,7 @@
 朱巴河	zhu ba he	20
 朱德庸	zhu de yong	20
 朱绍文	zhu shao wen	20
-朴赞郁	pu zan yu	20
+朴赞郁	piao zan yu	20
 杀进来	sha jin lai	20
 杉晋作	shan jin zuo	20
 杉林溪	shan lin xi	20
@@ -48661,7 +48661,7 @@
 营业证	ying ye zheng	9
 萨乌尔	sa wu er	9
 萨兰登	sa lan deng	9
-萨勒诺	sa lei nuo	9
+萨勒诺	sa le nuo	9
 落选者	luo xuan zhe	9
 葛利普	ge li pu	9
 葛罗音	ge luo yin	9
@@ -48886,7 +48886,7 @@
 圭亚那	gui ya na	4762
 张家界	zhang jia jie	4740
 萨摩亚	sa mo ya	4702
-阿勒颇	a lei po	4683
+阿勒颇	a le po	4683
 开普敦	kai pu dun	4619
 伯明翰	bo ming han	4363
 牡丹江	mu dan jiang	4291
@@ -48908,7 +48908,7 @@
 圣乔治	sheng qiao zhi	2301
 日喀则	ri ka ze	2252
 都江堰	du jiang yan	2193
-佛得角	fu de jiao	2159
+佛得角	fo de jiao	2159
 平顶山	ping ding shan	2114
 马拉维	ma la wei	2005
 内罗毕	nei luo bi	1841

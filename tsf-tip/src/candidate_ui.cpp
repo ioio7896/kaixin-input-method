@@ -308,6 +308,37 @@ void CSrfCandidateListUIElement::OnCandidateWheel(int wheelDelta) {
   m_tip->RedrawCandidateUi();
 }
 
+void CSrfCandidateListUIElement::OnCandidatePageRequested(int pageDelta) {
+  if (!m_tip || m_tip->m_context.candidates.items.empty() || pageDelta == 0) return;
+  if (m_tip->m_candidateView.candidatesReading != m_tip->m_compositionState.reading) return;
+
+  const bool next = pageDelta > 0;
+  std::wstring targetReading;
+  if (m_tip->ClipboardQuickPageTarget(next, targetReading)) {
+    if (!targetReading.empty()) m_tip->RequestClipboardQuickBatch(next, targetReading);
+    return;
+  }
+
+  const UINT offset = m_tip->CandidateIndexInPage(m_tip->m_candidateView.candSel);
+  if (pageDelta < 0) {
+    if (m_tip->m_candidateView.candPage == 0) return;
+    --m_tip->m_candidateView.candPage;
+  } else {
+    if (m_tip->m_candidateView.candPage >= m_tip->MaxCandidatePage() &&
+        m_tip->RequestMoreCandidatesForPage(m_tip->m_candidateView.candPage + 1)) {
+      return;
+    }
+    if (m_tip->m_candidateView.candPage >= m_tip->MaxCandidatePage()) return;
+    ++m_tip->m_candidateView.candPage;
+  }
+  const UINT pageStart = m_tip->CandidatePageStart(m_tip->m_candidateView.candPage);
+  const UINT pageEndExclusive = m_tip->CandidatePageEndExclusive(m_tip->m_candidateView.candPage);
+  m_tip->m_candidateView.candSel = std::min(pageStart + offset, pageEndExclusive - 1);
+  m_tip->ClampCandidateState();
+  m_tip->SyncCandidateContextState();
+  m_tip->RedrawCandidateUi();
+}
+
 void CSrfCandidateListUIElement::OnCandidateEnvironmentChanged() {
   if (m_tip) m_tip->m_clipboardPageSize = 0;
   if (!m_tip) return;
@@ -853,9 +884,9 @@ void CSrfCandidateListUIElement::RefreshWindow() {
   const UINT totalPages = std::max(1u, static_cast<UINT>(layout.pageStarts.size()));
   // CCandidateWindow stores the current page as a zero-based index. Clipboard
   // metadata is user-facing (1-based), so normalize it at this boundary.
-  const UINT renderPage =
-      hasClipboardPage ? (clipboardPage > 0 ? clipboardPage - 1 : 0) : clampedPage;
-  const UINT renderTotalPages = hasClipboardPage ? clipboardPages : totalPages;
+  const CandidatePageNavigation pages(clampedPage, totalPages,
+                                      hasClipboardPage && clipboardPage > 0 ? clipboardPage - 1 : 0,
+                                      hasClipboardPage ? clipboardPages : 1);
   const std::wstring title = m_tip->CandidateBarMainTitle();
   std::vector<std::wstring> modeTags = m_tip->CandidateBarModeTags();
   const bool interactive = m_tip->CandidateViewInteractive();
@@ -872,7 +903,7 @@ void CSrfCandidateListUIElement::RefreshWindow() {
       flags |= TF_CLUIE_STRING;
     }
     if (m_cachedRenderSelected != selectedInPage) flags |= TF_CLUIE_SELECTION;
-    if (m_cachedRenderPage != renderPage || m_cachedRenderTotalPages != renderTotalPages) {
+    if (!(m_cachedRenderPages == pages)) {
       flags |= TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
     }
     if (flags == TF_CLUIE_DOCUMENTMGR &&
@@ -890,7 +921,7 @@ void CSrfCandidateListUIElement::RefreshWindow() {
       m_cachedRenderPinnedItems == pagePinnedItems &&
       m_cachedRenderClipboardItems == pageClipboardItems && m_cachedRenderModeTags == modeTags &&
       m_cachedRenderInteractive == interactive && m_cachedRenderPendingVisual == pendingVisual &&
-      m_cachedRenderPage == renderPage && m_cachedRenderTotalPages == renderTotalPages &&
+      m_cachedRenderPages == pages &&
       m_cachedRenderSelected == selectedInPage &&
       m_cachedRenderAnchor.left == m_tip->m_anchor.lastCandidateRect.left &&
       m_cachedRenderAnchor.top == m_tip->m_anchor.lastCandidateRect.top &&
@@ -945,8 +976,8 @@ void CSrfCandidateListUIElement::RefreshWindow() {
       snapshot.targetHwnd = targetHwnd;
       snapshot.focusGeneration = focus.generation;
       snapshot.anchor = layoutAnchor;
-      snapshot.pageIndex = renderPage;
-      snapshot.totalPages = renderTotalPages;
+      snapshot.pageIndex = pages.DisplayPage();
+      snapshot.totalPages = pages.DisplayCount();
       snapshot.selectedInPage = selectedInPage;
       snapshot.appPath = m_tip->m_activeAppName;
       snapshot.title = title;
@@ -991,7 +1022,7 @@ void CSrfCandidateListUIElement::RefreshWindow() {
   } else {
     if (!externalAccepted) HideExternalOverlay();
     m_window.Show(title, pageItems, pageComments, pageLabels, pagePinnedItems, pageClipboardItems,
-                  renderPage, renderTotalPages, selectedInPage, m_tip->m_anchor.lastCandidateRect,
+                  pages, selectedInPage, m_tip->m_anchor.lastCandidateRect,
                   modeTags, interactive, pendingVisual);
   }
   m_cachedStyle = st;
@@ -1006,7 +1037,6 @@ void CSrfCandidateListUIElement::RefreshWindow() {
   m_cachedRenderInteractive = interactive;
   m_cachedRenderPendingVisual = pendingVisual;
   m_cachedRenderAnchor = m_tip->m_anchor.lastCandidateRect;
-  m_cachedRenderPage = renderPage;
-  m_cachedRenderTotalPages = renderTotalPages;
+  m_cachedRenderPages = pages;
   m_cachedRenderSelected = selectedInPage;
 }

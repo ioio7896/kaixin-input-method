@@ -67,7 +67,7 @@ int RunCandidatePreview() {
   window.SetGameOverlay(false, false, nullptr);
   window.SetStyle(style);
   window.PrepareResources();
-  window.Show(L"ni hao", items, comments, labels, {}, {}, 0, 2, 0, anchor, modeTags, false, false);
+  window.Show(L"ni hao", items, comments, labels, {}, {}, {0, 2}, 0, anchor, modeTags, false, false);
 
   const UINT_PTR timer =
       SetTimer(nullptr, kCandidatePreviewTimerId, kCandidatePreviewDurationMs, nullptr);
@@ -509,8 +509,9 @@ class CandidateOverlayHost : public ICandidateWindowEvents {
     candidateWindow_.SetOwnerWindow(snapshot.targetHwnd);
     candidateWindow_.SetStyle(style);
     candidateWindow_.Show(snapshot.title, snapshot.items, snapshot.comments, snapshot.labels,
-                          snapshot.pinnedItems, snapshot.clipboardItems, snapshot.pageIndex,
-                          snapshot.totalPages, snapshot.selectedInPage, snapshot.anchor,
+                          snapshot.pinnedItems, snapshot.clipboardItems,
+                          {snapshot.pageIndex, snapshot.totalPages},
+                          snapshot.selectedInPage, snapshot.anchor,
                           snapshot.modeTags, false, snapshot.pendingVisual);
     if (!visible_) SetTimer(controlWindow_, kOverlayWatchTimerId, kOverlayWatchIntervalMs, nullptr);
   }
