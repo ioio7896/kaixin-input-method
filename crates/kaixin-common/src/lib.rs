@@ -1,3 +1,4 @@
+pub mod candidate_style;
 // Generated contracts keep the generator's canonical formatting.
 #[rustfmt::skip]
 pub mod config_schema;

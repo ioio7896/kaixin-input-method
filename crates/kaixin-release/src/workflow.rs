@@ -349,6 +349,7 @@ impl Build<'_> {
     ) -> Result<()> {
         let mut inputs = if component == "native" {
             vec![
+                "crates/kaixin-common/src/candidate_style.rs",
                 "tsf-tip/CMakeLists.txt",
                 "tsf-tip/src",
                 "tsf-tip/include",

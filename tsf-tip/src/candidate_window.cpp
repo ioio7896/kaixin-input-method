@@ -1508,7 +1508,7 @@ void CCandidateWindow::RefreshFonts() {
   const UINT bodyPt = std::clamp(m_style.candidateFontSize, 10u, 28u);
   const UINT titlePt = bodyPt > 11 ? bodyPt - 2 : bodyPt;
   const UINT metaPt = bodyPt > 12 ? bodyPt - 3 : 9u;
-  const UINT labelPt = bodyPt > 11 ? bodyPt - 2 : bodyPt;
+  const UINT labelPt = std::max(9u, bodyPt - 3);
   const UINT chipPt = bodyPt > 11 ? bodyPt - 3 : 8u;
   const int bodyWeight = ResolveFontWeight(m_style.candidateFontWeight, 500, 300, 700);
   const int strongWeight = ResolveFontWeight(m_style.candidateSelectedFontWeight, 600, 400, 800);
@@ -2577,7 +2577,7 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
     } else if (selectedRingOpacity > 0.001f) {
       d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, accentColor, strokePx,
                             selectedRingOpacity * pageAlpha);
-    } else {
+    } else if (m_style.skinLoaded && m_style.skinSelectedRingOpacity < 0.0f) {
       d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, pillBorder, strokePx, 0.32f * pageAlpha);
     }
 

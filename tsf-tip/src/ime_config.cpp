@@ -27,6 +27,9 @@ void LoadSkinFileFromConfigDir(SrfConfig& config, const std::filesystem::path& c
 extern "C" void SrfTip_BackgroundWorkerAddRef();
 extern "C" void SrfTip_BackgroundWorkerRelease();
 
+extern "C" UINT srf_candidate_page_size(const char* data, size_t length);
+extern "C" bool srf_candidate_horizontal(const char* data, size_t length);
+
 namespace {
 
 constexpr wchar_t kConfigFileName[] = L"kaixin.ini";
@@ -394,6 +397,18 @@ std::wstring ReadIniString(const std::filesystem::path& path, const wchar_t* sec
                          ? TryReadIniValue(*g_activeIniDocument, section, key, &value)
                          : TryReadIniValue(LoadIniDocument(path), section, key, &value);
   return found ? value : std::wstring(fallback ? fallback : L"");
+}
+
+std::string ReadStyleValueUtf8(const std::filesystem::path& path, const wchar_t* key) {
+  const auto wide = ReadIniString(path, L"style", key);
+  if (wide.empty()) return {};
+  const auto length = static_cast<int>(wide.size());
+  const int bytes =
+      WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, nullptr, 0, nullptr, nullptr);
+  std::string result(bytes, '\0');
+  if (bytes)
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, result.data(), bytes, nullptr, nullptr);
+  return result;
 }
 
 // 候选字体可为绝对路径，需大于默认 ReadIniString 的 512 缓冲。
@@ -784,13 +799,10 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
                  350, 700);
   config.style.candidateSkinFile =
       Trim(ReadIniStringLong(path, L"style", L"candidate_skin_file", L""));
-  config.style.candidateHorizontal =
-      ParseBool(ReadIniString(path, L"style", L"candidate_horizontal", L"1"),
-                config.style.candidateHorizontal);
-  config.style.candidatePageSize =
-      std::clamp(ParseUInt(ReadIniString(path, L"style", L"candidate_page_size", L"9"),
-                           config.style.candidatePageSize),
-                 3u, 9u);
+  const auto horizontal = ReadStyleValueUtf8(path, L"candidate_horizontal");
+  const auto pageSize = ReadStyleValueUtf8(path, L"candidate_page_size");
+  config.style.candidateHorizontal = srf_candidate_horizontal(horizontal.data(), horizontal.size());
+  config.style.candidatePageSize = srf_candidate_page_size(pageSize.data(), pageSize.size());
   config.style.candidateHorizontalCount =
       std::clamp(ParseUInt(ReadIniString(path, L"style", L"candidate_horizontal_count", L"5"),
                            config.style.candidateHorizontalCount),

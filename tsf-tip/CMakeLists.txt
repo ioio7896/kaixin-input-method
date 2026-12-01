@@ -18,6 +18,23 @@ if(MSVC)
   endif()
 endif()
 
+find_program(SRF_RUSTC rustc REQUIRED)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(SRF_RUST_TARGET x86_64-pc-windows-msvc)
+else()
+  set(SRF_RUST_TARGET i686-pc-windows-msvc)
+endif()
+set(SRF_STYLE_LIB "${CMAKE_CURRENT_BINARY_DIR}/srf_candidate_style.lib")
+set(SRF_STYLE_BRIDGE "${CMAKE_CURRENT_SOURCE_DIR}/src/candidate_style_ffi.rs")
+add_custom_command(OUTPUT "${SRF_STYLE_LIB}"
+  COMMAND "${SRF_RUSTC}" --edition=2021 --crate-type=staticlib
+          --target "${SRF_RUST_TARGET}" -C panic=abort -C opt-level=s
+          "${SRF_STYLE_BRIDGE}" -o "${SRF_STYLE_LIB}"
+  DEPENDS "${SRF_STYLE_BRIDGE}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-common/src/candidate_style.rs"
+  VERBATIM)
+add_custom_target(srf_candidate_style DEPENDS "${SRF_STYLE_LIB}")
+
 add_library(srf_tip_shared STATIC
   src/candidate_accessibility.cpp
   src/candidate_input_pane.cpp
@@ -29,7 +46,8 @@ add_library(srf_tip_shared STATIC
 )
 target_include_directories(srf_tip_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_definitions(srf_tip_shared PUBLIC UNICODE _UNICODE)
-target_link_libraries(srf_tip_shared PRIVATE
+add_dependencies(srf_tip_shared srf_candidate_style)
+target_link_libraries(srf_tip_shared PRIVATE "${SRF_STYLE_LIB}"
   ole32 oleaut32 uuid advapi32 d2d1 dwmapi dwrite user32 shell32 gdi32
   uiautomationcore msimg32
 )

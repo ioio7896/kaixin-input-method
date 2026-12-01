@@ -33,7 +33,7 @@ const SETTINGS_FONT_SMALL: f32 = 13.0;
 const SETTINGS_FONT_MONOSPACE: f32 = 13.0;
 const SETTINGS_FONT_LOG: f32 = 12.0;
 const SETTINGS_CONTROL_WIDTH: f32 = 200.0;
-const SETTINGS_ROW_HEIGHT: f32 = 28.0;
+const SETTINGS_ROW_HEIGHT: f32 = pinyin_ime::ui_theme::CONTROL_HEIGHT;
 const SETTINGS_ROW_PAD_Y: f32 = 0.0;
 const SETTINGS_RADIUS_FULL: f32 = pinyin_ime::ui_theme::FLOATING_RADIUS;
 const SETTINGS_BUTTON_WIDTH: f32 = 82.0;
@@ -450,7 +450,6 @@ fn settings_content_ui(
             }
             scroll_area.show(ui, |ui| {
                 ui.set_width(ui.available_width().min(content_width));
-                ui.data_mut(|data| data.insert_temp(controls::module_counter(), 0_usize));
                 match app.active_section {
                     SettingsSection::Input => input_page_ui(ui, app),
                     SettingsSection::Appearance => {
@@ -2023,21 +2022,7 @@ fn preview_colors_for_skin(
             chip_text: parse_skin_color(&skin.chip_text, palette.text),
         };
     }
-    CandidatePreviewColors {
-        window: palette.surface,
-        header: palette.surface_alt,
-        border: palette.border,
-        divider: palette.border_subtle,
-        selected: palette.nav_selected,
-        selected_border: palette.accent,
-        text: palette.text,
-        muted: palette.muted,
-        selected_text: palette.accent_text,
-        selected_muted: palette.accent_text,
-        chip: palette.surface_alt,
-        chip_border: palette.border,
-        chip_text: palette.text,
-    }
+    default_candidate_colors(palette.dark_mode)
 }
 
 #[path = "ui_lexicons.rs"]

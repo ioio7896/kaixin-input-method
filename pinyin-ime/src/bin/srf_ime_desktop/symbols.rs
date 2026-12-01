@@ -174,15 +174,7 @@ impl SymbolsApp {
                     .inner_margin(Margin::symmetric(14.0, 10.0)),
             )
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(&self.status)
-                        .size(13.0)
-                        .color(if self.status_error {
-                            palette.danger
-                        } else {
-                            palette.muted
-                        }),
-                );
+                ui_theme::status_pill(ui, &self.status, self.status_error);
                 ui.label(
                     RichText::new(
                         "置顶临时工具 · PgUp / PgDn 翻页 · Esc 关闭 · 专业符号无需启用词库",
@@ -314,69 +306,73 @@ fn symbol_grid(
     let palette = ui_theme::UiPalette::from_visuals(ui.visuals());
     let mut clicked = None;
     let mut hovered = None;
-    egui::Grid::new("symbols_10_by_10")
-        .spacing(egui::vec2(spacing, spacing))
-        .min_col_width(width)
-        .max_col_width(width)
-        .show(ui, |ui| {
-            ui.spacing_mut().button_padding = egui::vec2(1.0, 1.0);
-            for slot in 0..catalog::PAGE_SIZE {
-                if let Some(&index) = visible.get(slot) {
-                    let symbol = &symbols[index];
-                    let supported = ui
-                        .fonts(|fonts| fonts.has_glyphs(&FontId::proportional(24.0), symbol.text));
-                    let fallback = symbol.code.replace("U+", "");
-                    let label = if supported { symbol.text } else { &fallback };
-                    let measured_width = ui.fonts(|fonts| {
-                        fonts
-                            .layout_no_wrap(
-                                label.to_owned(),
-                                FontId::proportional(24.0),
-                                palette.text,
-                            )
-                            .size()
-                            .x
-                    });
-                    let font_size = (24.0 * (width - 6.0) / measured_width.max(1.0))
-                        .clamp(9.0, if supported { 24.0 } else { 12.0 })
-                        .min(height * 0.65);
-                    let button = egui::Button::new(
-                        RichText::new(label).font(FontId::proportional(font_size)),
-                    )
+    let key_size = egui::vec2(width, height);
+    let grid_size = egui::vec2(
+        ui.available_width(),
+        height * catalog::ROWS as f32 + spacing * 9.0,
+    );
+    let (grid, _) = ui.allocate_exact_size(grid_size, egui::Sense::hover());
+    for slot in 0..catalog::PAGE_SIZE {
+        let offset = egui::vec2(
+            (slot % catalog::COLUMNS) as f32 * (width + spacing),
+            (slot / catalog::COLUMNS) as f32 * (height + spacing),
+        );
+        let rect = egui::Rect::from_min_size(grid.min + offset, key_size);
+        let mut cell = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("symbol", slot))
+                .max_rect(rect)
+                .layout(egui::Layout::centered_and_justified(
+                    egui::Direction::TopDown,
+                )),
+        );
+        cell.spacing_mut().button_padding = egui::vec2(1.0, 1.0);
+        cell.spacing_mut().interact_size = key_size;
+        if let Some(&index) = visible.get(slot) {
+            let symbol = &symbols[index];
+            let supported =
+                ui.fonts(|fonts| fonts.has_glyphs(&FontId::proportional(24.0), symbol.text));
+            let fallback = symbol.code.replace("U+", "");
+            let label = if supported { symbol.text } else { &fallback };
+            let measured_width = ui.fonts(|fonts| {
+                fonts
+                    .layout_no_wrap(label.to_owned(), FontId::proportional(24.0), palette.text)
+                    .size()
+                    .x
+            });
+            let font_size = (24.0 * (width - 6.0) / measured_width.max(1.0))
+                .clamp(9.0, if supported { 24.0 } else { 12.0 })
+                .min(height * 0.65);
+            let button =
+                egui::Button::new(RichText::new(label).font(FontId::proportional(font_size)))
                     .wrap_mode(egui::TextWrapMode::Truncate)
                     .fill(if selected == Some(index) {
                         palette.accent_soft
                     } else {
                         palette.surface
                     });
-                    let response = ui.add_sized([width, height], button);
-                    if response.hovered() {
-                        hovered = Some(index);
-                    }
-                    if response.clicked() {
-                        clicked = Some(index);
-                    }
-                    response.on_hover_text(format!(
-                        "{}\n{}\n{}{}",
-                        symbol.name,
-                        symbol.category,
-                        symbol.code,
-                        if supported {
-                            ""
-                        } else {
-                            "\n本机字体缺少此字形，按编码显示；仍可输入或复制。"
-                        }
-                    ));
-                } else {
-                    ui.add_enabled_ui(false, |ui| {
-                        ui.add_sized([width, height], egui::Button::new(""));
-                    });
-                }
-                if slot % catalog::COLUMNS == catalog::COLUMNS - 1 {
-                    ui.end_row();
-                }
+            let response = cell.add(button);
+            if response.hovered() {
+                hovered = Some(index);
             }
-        });
+            if response.clicked() {
+                clicked = Some(index);
+            }
+            response.on_hover_text(format!(
+                "{}\n{}\n{}{}",
+                symbol.name,
+                symbol.category,
+                symbol.code,
+                if supported {
+                    ""
+                } else {
+                    "\n本机字体缺少此字形，按编码显示；仍可输入或复制。"
+                }
+            ));
+        } else {
+            cell.add_enabled(false, egui::Button::new(""));
+        }
+    }
     (clicked, hovered)
 }
 

@@ -190,18 +190,15 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             "paging_on_scroll",
             defaults.paging_on_scroll,
         ),
-        candidate_page_size: read_usize(
-            config,
-            "style",
-            "candidate_page_size",
-            defaults.candidate_page_size,
-        )
-        .clamp(3, 9),
-        candidate_horizontal: read_bool(
-            config,
-            "style",
-            "candidate_horizontal",
-            defaults.candidate_horizontal,
+        candidate_page_size: kaixin_common::candidate_style::page_size(
+            config
+                .get("style", "candidate_page_size")
+                .unwrap_or_default(),
+        ),
+        candidate_horizontal: kaixin_common::candidate_style::horizontal(
+            config
+                .get("style", "candidate_horizontal")
+                .unwrap_or_default(),
         ),
         candidate_horizontal_count: read_usize(
             config,

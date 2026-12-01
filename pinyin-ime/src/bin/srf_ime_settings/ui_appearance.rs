@@ -66,41 +66,51 @@ fn candidate_preview_colors(
             chip_text: Color32::WHITE,
         };
     }
-    if model.theme == "dark" {
-        return CandidatePreviewColors {
-            window: Color32::from_rgb(31, 35, 42),
-            header: Color32::from_rgb(48, 55, 66),
-            border: Color32::from_rgb(72, 78, 90),
-            divider: Color32::from_rgb(72, 78, 90),
-            selected: Color32::from_rgb(39, 73, 68),
-            selected_border: Color32::from_rgb(76, 209, 151),
-            text: Color32::from_rgb(244, 247, 250),
-            muted: Color32::from_rgb(184, 193, 204),
-            selected_text: Color32::WHITE,
-            selected_muted: Color32::from_rgb(230, 235, 241),
-            chip: Color32::from_rgb(48, 55, 66),
-            chip_border: Color32::from_rgb(72, 78, 90),
-            chip_text: Color32::from_rgb(230, 235, 241),
-        };
+    let dark = match model.theme.as_str() {
+        "dark" => true,
+        "light" => false,
+        _ => ui
+            .ctx()
+            .system_theme()
+            .map_or(palette.dark_mode, |theme| theme == egui::Theme::Dark),
+    };
+    default_candidate_colors(dark)
+}
+
+pub(super) fn default_candidate_colors(dark: bool) -> CandidatePreviewColors {
+    if dark {
+        CandidatePreviewColors {
+            window: Color32::from_rgb(32, 34, 36),
+            header: Color32::from_rgb(43, 45, 48),
+            border: Color32::from_rgb(87, 91, 96),
+            divider: Color32::from_rgb(71, 74, 78),
+            selected: Color32::from_rgb(82, 42, 22),
+            selected_border: Color32::from_rgb(255, 112, 38),
+            text: Color32::from_rgb(242, 240, 234),
+            muted: Color32::from_rgb(193, 189, 181),
+            selected_text: Color32::from_rgb(242, 240, 234),
+            selected_muted: Color32::from_rgb(234, 213, 200),
+            chip: Color32::from_rgb(57, 59, 61),
+            chip_border: Color32::from_rgb(98, 100, 103),
+            chip_text: Color32::from_rgb(235, 231, 223),
+        }
+    } else {
+        CandidatePreviewColors {
+            window: Color32::from_rgb(252, 250, 247),
+            header: Color32::from_rgb(243, 240, 235),
+            border: Color32::from_rgb(214, 209, 201),
+            divider: Color32::from_rgb(229, 224, 216),
+            selected: Color32::from_rgb(255, 226, 208),
+            selected_border: Color32::from_rgb(196, 58, 0),
+            text: Color32::from_rgb(24, 25, 26),
+            muted: Color32::from_rgb(98, 95, 89),
+            selected_text: Color32::from_rgb(24, 25, 26),
+            selected_muted: Color32::from_rgb(85, 73, 65),
+            chip: Color32::from_rgb(252, 250, 247),
+            chip_border: Color32::from_rgb(229, 224, 216),
+            chip_text: Color32::from_rgb(98, 95, 89),
+        }
     }
-    if model.theme == "light" {
-        return CandidatePreviewColors {
-            window: Color32::from_rgb(248, 250, 252),
-            header: Color32::from_rgb(241, 245, 249),
-            border: Color32::from_rgb(203, 213, 225),
-            divider: Color32::from_rgb(226, 232, 240),
-            selected: Color32::from_rgb(226, 246, 240),
-            selected_border: Color32::from_rgb(0, 137, 110),
-            text: Color32::from_rgb(15, 23, 42),
-            muted: Color32::from_rgb(100, 116, 139),
-            selected_text: Color32::from_rgb(15, 23, 42),
-            selected_muted: Color32::from_rgb(71, 85, 105),
-            chip: Color32::from_rgb(241, 245, 249),
-            chip_border: Color32::from_rgb(226, 232, 240),
-            chip_text: Color32::from_rgb(51, 65, 85),
-        };
-    }
-    preview_colors_for_skin(palette, None)
 }
 
 fn with_preview_opacity(color: Color32, opacity: usize) -> Color32 {
@@ -705,14 +715,18 @@ fn candidate_live_preview_contents(
             stroke,
         );
         if selected {
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(row.left() + 2.0, row.center().y - 8.0),
-                    egui::vec2(2.0, 16.0),
-                ),
-                1.0,
-                apply_opacity(colors.selected_border),
-            );
+            let mark = if horizontal {
+                egui::Rect::from_center_size(
+                    egui::pos2(row.center().x, row.bottom() - 2.0 * display_scale),
+                    egui::vec2(row.width() * 0.44, 2.0 * display_scale),
+                )
+            } else {
+                egui::Rect::from_center_size(
+                    egui::pos2(row.left() + 4.0 * display_scale, row.center().y),
+                    egui::vec2(2.0 * display_scale, row.height() * 0.54),
+                )
+            };
+            painter.rect_filled(mark, display_scale, apply_opacity(colors.selected_border));
         }
         painter.text(
             egui::pos2(
@@ -887,7 +901,7 @@ fn skin_preview_card(
         localized_skin_name(key, label)
     };
     ui.painter().text(
-        egui::pos2(rect.left() + 9.0, rect.bottom() - 26.0),
+        egui::pos2(rect.left() + 9.0, rect.bottom() - 17.0),
         egui::Align2::LEFT_CENTER,
         title,
         FontId::proportional(SETTINGS_FONT_SMALL.max(SETTINGS_MIN_HINT_FONT)),
@@ -897,20 +911,6 @@ fn skin_preview_card(
             palette.text
         },
     );
-    let english = if key.is_empty() {
-        "Follow system recommendation"
-    } else {
-        label
-    };
-    if !english.is_empty() {
-        ui.painter().text(
-            egui::pos2(rect.left() + 9.0, rect.bottom() - 10.0),
-            egui::Align2::LEFT_CENTER,
-            english,
-            FontId::proportional(SETTINGS_MIN_HINT_FONT),
-            palette.muted,
-        );
-    }
     if selected {
         ui.painter().circle_filled(
             egui::pos2(rect.right() - 14.0, rect.bottom() - 17.0),
@@ -972,7 +972,11 @@ fn skin_card_grid_rows(
     let columns = ((available + 8.0) / 168.0).floor().clamp(1.0, 4.0) as usize;
     let card_width =
         ((available - 8.0 * columns.saturating_sub(1) as f32) / columns as f32).clamp(132.0, 210.0);
-    let default_colors = preview_colors_for_skin(palette, None);
+    let dark = ui
+        .ctx()
+        .system_theme()
+        .map_or(palette.dark_mode, |theme| theme == egui::Theme::Dark);
+    let default_colors = default_candidate_colors(dark);
     egui::Grid::new(grid_id)
         .num_columns(columns)
         .spacing([8.0, 8.0])
@@ -1023,6 +1027,20 @@ fn skin_card_grid_rows(
 }
 
 fn skin_card_grid(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPreview]) {
+    let featured: Vec<_> = ["light", "dark", "high-visibility"]
+        .iter()
+        .filter_map(|key| skins.iter().find(|skin| skin.key == *key))
+        .collect();
+    skin_card_grid_rows(ui, model, &featured, "featured_candidate_skins", true);
+    let current = selected_skin(model, skins);
+    let show_current =
+        current.is_some_and(|skin| !featured.iter().any(|item| item.key == skin.key));
+    egui::CollapsingHeader::new("更多皮肤")
+        .default_open(show_current)
+        .show(ui, |ui| all_skin_cards(ui, model, skins));
+}
+
+fn all_skin_cards(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPreview]) {
     let filter_id = egui::Id::new("candidate_skin_filter");
     let mut filter = ui.memory(|memory| memory.data.get_temp::<u8>(filter_id).unwrap_or(0));
     let _ = sub_page_tabs(
@@ -1041,7 +1059,7 @@ fn skin_card_grid(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPre
             _ => true,
         })
         .collect();
-    skin_card_grid_rows(ui, model, &visible, "candidate_skin_cards", filter == 0);
+    skin_card_grid_rows(ui, model, &visible, "candidate_skin_cards", false);
 }
 
 fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::UiDesignStyle> {
@@ -1189,14 +1207,11 @@ pub(super) fn candidate_appearance_ui(
     match page {
         AppearanceSettingsPage::Layout => candidate_layout_controls(ui, model),
         AppearanceSettingsPage::Theme => {
-            section_panel(
-                ui,
-                "设置页与工具箱整体视觉风格（5 款可选）",
-                |ui| {
-                    picked_style = ui_design_style_selector(ui);
-                },
-            );
-            candidate_theme_controls(ui, model, skins, chinese_fonts);
+            section_panel(ui, "设置与工具风格", |ui| {
+                picked_style = ui_design_style_selector(ui);
+            });
+            section_panel(ui, "候选窗皮肤", |ui| skin_card_grid(ui, model, skins));
+            candidate_theme_controls(ui, model, chinese_fonts);
         }
         AppearanceSettingsPage::Advanced => candidate_information_controls(ui, model),
     }
@@ -1404,7 +1419,6 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
 fn candidate_theme_controls(
     ui: &mut egui::Ui,
     model: &mut SettingsModel,
-    skins: &[SkinPreview],
     chinese_fonts: &[String],
 ) {
     responsive_settings_columns(
@@ -1602,10 +1616,6 @@ fn candidate_theme_controls(
             });
         },
     );
-
-    section_panel(ui, "皮肤库", |ui| {
-        skin_card_grid(ui, model, skins);
-    });
 }
 
 fn candidate_information_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {

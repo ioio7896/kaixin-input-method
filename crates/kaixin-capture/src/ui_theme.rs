@@ -9,7 +9,7 @@ pub const SPACE_SM: f32 = 8.0;
 pub const SPACE_MD: f32 = 12.0;
 pub const SPACE_LG: f32 = 16.0;
 pub const SPACE_XL: f32 = 24.0;
-pub const CONTROL_HEIGHT: f32 = 32.0;
+pub const CONTROL_HEIGHT: f32 = 34.0;
 pub const CONTROL_RADIUS: f32 = 4.0;
 pub const CARD_RADIUS: f32 = 6.0;
 pub const FLOATING_RADIUS: f32 = 999.0;
@@ -650,9 +650,9 @@ pub fn apply_palette_to_visuals(visuals: &mut egui::Visuals, palette: UiPalette)
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, palette.border_subtle);
     visuals.widgets.noninteractive.fg_stroke.color = palette.text;
     visuals.widgets.noninteractive.rounding = radius;
-    visuals.widgets.inactive.fg_stroke.color = palette.text;
-    visuals.widgets.hovered.fg_stroke.color = palette.text;
-    visuals.widgets.active.fg_stroke.color = palette.text;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, palette.text);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, palette.text);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, palette.text);
     visuals.widgets.open.fg_stroke.color = palette.text;
     visuals.widgets.inactive.bg_fill = palette.control_bg;
     visuals.widgets.inactive.weak_bg_fill = palette.control_bg;
@@ -664,7 +664,7 @@ pub fn apply_palette_to_visuals(visuals: &mut egui::Visuals, palette: UiPalette)
     visuals.widgets.open.weak_bg_fill = palette.control_hover;
     visuals.widgets.inactive.bg_stroke = Stroke::new(palette.border_width, palette.border);
     visuals.widgets.hovered.bg_stroke = Stroke::new(palette.border_width, palette.accent_hover);
-    visuals.widgets.active.bg_stroke = Stroke::new(palette.border_width, palette.accent_pressed);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, palette.accent_pressed);
     visuals.widgets.open.bg_stroke = Stroke::new(palette.border_width, palette.accent);
     visuals.widgets.inactive.rounding = radius;
     visuals.widgets.hovered.rounding = radius;
@@ -722,7 +722,7 @@ pub fn status_pill(ui: &mut Ui, text: &str, danger: bool) {
     let (fill, color) = if danger {
         (palette.danger_soft, palette.danger)
     } else {
-        (palette.success_soft, palette.success)
+        (palette.surface_alt, palette.text)
     };
     Frame::none()
         .fill(fill)

@@ -1,6 +1,6 @@
 //! 从用户配置 INI 读取候选页大小，供引擎做“小输入长度候选整理”时使用。
 
-const DEFAULT_PAGE_SIZE: usize = 9;
+use kaixin_common::candidate_style;
 const DEFAULT_HORIZONTAL_COUNT: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,12 +13,12 @@ pub(crate) struct CandidatePagePrefs {
 pub(crate) fn parse_candidate_page_prefs(text: &str) -> CandidatePagePrefs {
     let mut in_style = false;
     let mut out = CandidatePagePrefs {
-        page_size: DEFAULT_PAGE_SIZE,
-        horizontal: true,
+        page_size: candidate_style::page_size(""),
+        horizontal: candidate_style::horizontal(""),
         horizontal_count: DEFAULT_HORIZONTAL_COUNT,
     };
     for raw in text.lines() {
-        let line = raw.trim();
+        let line = raw.trim().trim_start_matches('\u{feff}').trim();
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
             continue;
         }
@@ -36,14 +36,9 @@ pub(crate) fn parse_candidate_page_prefs(text: &str) -> CandidatePagePrefs {
         let key = k.trim();
         let value = v.trim();
         if key.eq_ignore_ascii_case("candidate_page_size") {
-            if let Ok(parsed) = value.parse::<usize>() {
-                out.page_size = parsed.clamp(3, 9);
-            }
+            out.page_size = candidate_style::page_size(value);
         } else if key.eq_ignore_ascii_case("candidate_horizontal") {
-            out.horizontal = matches!(
-                value.to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            );
+            out.horizontal = candidate_style::horizontal(value);
         } else if key.eq_ignore_ascii_case("candidate_horizontal_count") {
             if let Ok(parsed) = value.parse::<usize>() {
                 out.horizontal_count = parsed.clamp(1, 9);

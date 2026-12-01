@@ -1,7 +1,8 @@
 SRF TSF Pinyin TIP (srf_tsf_tip.dll)
 ====================================
 
-Build (x64 only; CMake will fail on 32-bit generators):
+Build (use -A Win32 in a separate build directory for x86):
+  rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
   cmake -B build -G "Visual Studio 18 2026" -A x64
   cmake --build build --config Release
 

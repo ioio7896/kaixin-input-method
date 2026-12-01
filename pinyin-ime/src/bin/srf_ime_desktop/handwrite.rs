@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use pinyin_ime::handwrite_lookup::{match_typed, Match as LookupMatch, Point, Stroke};
 use pinyin_ime::ui_theme::{
-    apply_tool_style, sync_theme_from_prefs, UiPalette, CARD_RADIUS, CONTROL_RADIUS,
+    apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette, CARD_RADIUS, CONTROL_RADIUS,
 };
 use pinyin_ime::win_paste;
 
@@ -350,7 +350,7 @@ impl eframe::App for HandwriteApp {
             )
             .show(ctx, |ui| {
                 ui.add_space(5.0);
-                ui.label(RichText::new(&self.status).small().color(palette.muted));
+                status_pill(ui, &self.status, false);
             });
 
         egui::CentralPanel::default()

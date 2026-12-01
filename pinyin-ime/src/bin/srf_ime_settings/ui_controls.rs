@@ -488,7 +488,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
     let card = match p.style {
         TactileIndustrial => card
             .rounding(p.card_radius)
-            .stroke(Stroke::new(p.border_width, p.border))
+            .stroke(Stroke::new(1.0_f32, p.border_subtle))
             .inner_margin(egui::Margin::same(12.0)),
         Win11Mica => card
             .rounding(p.card_radius)
@@ -514,39 +514,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
             ui.set_width(content_width);
             match p.style {
                 TactileIndustrial => {
-                    let mut strip = egui::Frame::none()
-                        .fill(p.plate_bg)
-                        .stroke(Stroke::new(1.0_f32, p.plate_border))
-                        .rounding(2.0)
-                        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-                        .begin(ui);
-                    strip
-                        .content_ui
-                        .set_min_width((content_width - 16.0).max(1.0));
-                    strip.content_ui.horizontal(|ui| {
-                        indicator(ui, p.accent, false);
-                        if let Some(number) = ui.data_mut(|data| {
-                            let number = data.get_temp::<usize>(module_counter())? + 1;
-                            data.insert_temp(module_counter(), number);
-                            Some(number)
-                        }) {
-                            ui.label(
-                                RichText::new(format!("MOD // {number:02}"))
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(p.muted),
-                            );
-                        }
-                        ui.label(title.clone().color(p.plate_text));
-                    });
-                    let strip = strip.end(ui).rect;
-                    cut_line(
-                        ui.painter(),
-                        strip.expand2(vec2(0.0, 2.0)),
-                        strip.bottom(),
-                        p.border,
-                        p.surface,
-                    );
+                    ui.label(title.clone().color(p.text));
                 }
                 MacosBento => {
                     ui.label(title.clone().size(16.0).color(p.text));
@@ -586,16 +554,6 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         match p.style {
-            TactileIndustrial => {
-                for x in [rect.left() + 6.0, rect.right() - 6.0] {
-                    for y in [rect.top() + 6.0, rect.bottom() - 6.0] {
-                        painter.circle_filled(pos2(x, y), 2.7, p.border);
-                        let slot = Stroke::new(0.8_f32, p.plate_border);
-                        painter.hline(x - 1.5..=x + 1.5, y, slot);
-                        painter.vline(x, y - 1.5..=y + 1.5, slot);
-                    }
-                }
-            }
             LinearDark => horizontal_line(painter, rect, rect.top() + 1.0, 5.0, p.bevel_highlight),
             OrientalInk => {
                 painter.rect_stroke(
@@ -610,10 +568,6 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
     ui.add_space(if p.style == MacosBento { 9.0 } else { 6.0 });
 }
 
-pub(super) fn module_counter() -> egui::Id {
-    egui::Id::new("settings_module_counter")
-}
-
 fn indicator(ui: &mut egui::Ui, color: Color32, round: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(8.0, 12.0), Sense::hover());
     let lamp = Rect::from_center_size(rect.center(), vec2(6.0, 6.0));
@@ -623,15 +577,10 @@ fn indicator(ui: &mut egui::Ui, color: Color32, round: bool) {
     ui.painter().rect_filled(lamp, radius, color);
 }
 
-fn cut_line(painter: &Painter, rect: Rect, y: f32, groove: Color32, reflection: Color32) {
-    horizontal_line(painter, rect, y, 0.5, groove);
-    horizontal_line(painter, rect, y + 1.0, 0.5, reflection);
-}
-
 pub(super) fn row_divider(ui: &egui::Ui, rect: Rect, p: FluentPalette) {
     let y = rect.bottom() + 1.0;
     match p.style {
-        TactileIndustrial => cut_line(ui.painter(), rect, y, p.border_subtle, p.bevel_highlight),
+        TactileIndustrial => horizontal_line(ui.painter(), rect, y, 0.0, p.border_subtle),
         Win11Mica => horizontal_line(
             ui.painter(),
             rect.expand2(vec2(9.0, 0.0)),

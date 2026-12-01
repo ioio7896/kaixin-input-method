@@ -12,7 +12,7 @@ TSF（Text Services Framework）接入系统输入法，Rust 进程负责拼音�
 - **行为可控**：学习、剪贴板采集、功能热键、应用排除和诊断级别均可配置。
 - **可验证**：词库来源、构建流程、候选质量、IPC 和候选窗均有检查。
 
-当前版本为 **2026.1129.1950**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
+当前版本为 **2026.1201.1314**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
 TSF/辅助组件，以适配不同位数的宿主程序。
 
 当前支持 Windows 10 和 Windows 11。Windows Server、Windows on ARM、Wine
@@ -329,6 +329,7 @@ log_level=error
 从 Git 克隆源码后，可在 64 位 Windows 上用 PowerShell 和 Rust 打包。基础依赖：
 
 - Git
+- `rustup target add i686-pc-windows-msvc`
 - Rust/Cargo 1.99.0（x64 MSVC 工具链，含 rustfmt 和 Clippy）
 - CMake 3.20 或更高版本
 - Visual Studio C++/MSVC 构建工具

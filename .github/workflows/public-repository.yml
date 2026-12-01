@@ -93,5 +93,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: i686-pc-windows-msvc
       - name: Build and test native targets
         run: python scripts/verify.py native

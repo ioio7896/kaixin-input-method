@@ -18,7 +18,10 @@ use image::{DynamicImage, GenericImageView, ImageBuffer, Rgba};
 use pinyin_ime::{
     app_paths, clipboard_store, external_translation, runtime_log, screenshot_capture,
     screenshot_region_selector, screenshot_store, tool_prefs,
-    ui_theme::{apply_tool_style, sync_theme_from_prefs, UiPalette, CARD_RADIUS, CONTROL_RADIUS},
+    ui_theme::{
+        apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette, CARD_RADIUS,
+        CONTROL_RADIUS,
+    },
     win_paste, win_single_instance, windows_graphics_capture, windows_security,
 };
 use rusqlite::{params, Connection, DatabaseName};
@@ -2034,7 +2037,7 @@ impl eframe::App for OcrApp {
             )
             .show(ctx, |ui| {
                 ui.add_space(6.0);
-                ui.label(RichText::new(&self.status).small().color(palette.muted));
+                status_pill(ui, &self.status, false);
             });
 
         // Let egui own the split instead of manually subtracting widths inside
