@@ -10,6 +10,13 @@ import json
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "data_sources/lexicon_fragments/zh"
 ZH = ROOT / "lexicon/zh"
+RETIRED_LEXICON_FILES = (
+    "zh/lfie-common-3char.txt",
+    "zh/life_common_3char_20000.txt",
+    "zh/life_common_phrases_5to8.txt",
+    "zh-ext/药物2026.txt",
+    "zh/hot_terms_20261027.txt",
+)
 
 
 def read_rows(path: Path) -> list[tuple[str, str, int]]:
@@ -91,9 +98,7 @@ def consolidate_three_char() -> int:
 
 
 def retire_migrated_files() -> None:
-    for relative in json.loads(
-        (ROOT / "shared/retired_lexicon_files.json").read_text(encoding="utf-8")
-    ):
+    for relative in RETIRED_LEXICON_FILES:
         path = (ROOT / "lexicon" / relative).resolve()
         path.relative_to((ROOT / "lexicon").resolve())
         if path.is_file():

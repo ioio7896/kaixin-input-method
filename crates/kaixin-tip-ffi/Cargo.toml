@@ -1,0 +1,21 @@
+[package]
+name = "kaixin-tip-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "kaixin_tip_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+encoding_rs = { workspace = true }
+kaixin-common = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+zeroize = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }

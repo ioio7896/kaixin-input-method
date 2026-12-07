@@ -5,11 +5,12 @@ use super::*;
 enum GameTestWizardAction {
     ApplyRecommended,
     ActivateGame,
-    LearnInputField,
+    LearnInputField(GameFieldPurpose, GameFieldEnter),
     InputReady,
     InputMissing,
     CandidateVisible,
     CandidateMissing,
+    RespectGameCandidateVisibility,
     CandidatePosition,
     PositionGood,
     SavePosition,
@@ -72,6 +73,35 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                     }
                     ui.label("第二步：切回游戏并打开聊天输入栏。确认自动进入中文、可以输入拼音，关闭输入栏后移动键恢复直通；无法识别的自绘输入栏可用中文聊天热键。");
                     ui.label("学习输入栏时只保存窗口类、层级和样式特征。探测使用位置、焦点和可写性。");
+                    if let Some(current) = &mut app.game_test_wizard {
+                        let previous = current.field_purpose;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("输入框用途");
+                            for (purpose, label) in [
+                                (GameFieldPurpose::Chat, "聊天"),
+                                (GameFieldPurpose::Search, "搜索"),
+                                (GameFieldPurpose::Rename, "改名"),
+                                (GameFieldPurpose::Multiline, "多行文本"),
+                                (GameFieldPurpose::Other, "其他"),
+                            ] {
+                                ui.selectable_value(&mut current.field_purpose, purpose, label);
+                            }
+                        });
+                        if current.field_purpose != previous {
+                            current.field_enter = current.field_purpose.default_enter();
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("没有拼音时按 Enter");
+                            for (behavior, label) in [
+                                (GameFieldEnter::Inherit, "跟随游戏配置"),
+                                (GameFieldEnter::Close, "结束中文输入"),
+                                (GameFieldEnter::Stay, "保持中文输入"),
+                            ] {
+                                ui.selectable_value(&mut current.field_enter, behavior, label);
+                            }
+                        });
+                    }
+                    ui.label("可分别学习多个输入框。重新学习同一组窗口特征会更新该记录。空 Enter 交给游戏处理。");
                     if let Some((line, hint)) = recent_game_input_event(&wizard.process) {
                         ui.label(format!("该进程最近的诊断：{hint}"));
                         ui.label(RichText::new(line).monospace().small().color(palette.muted));
@@ -79,16 +109,30 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if outline_button(ui, "切换到游戏窗口").clicked() { action = Some(GameTestWizardAction::ActivateGame); }
-                        if outline_button(ui, "学习此游戏的输入栏").clicked() { action = Some(GameTestWizardAction::LearnInputField); }
+                        if outline_button(ui, "学习这个输入框").clicked() {
+                            if let Some(current) = &app.game_test_wizard {
+                                action = Some(GameTestWizardAction::LearnInputField(current.field_purpose, current.field_enter));
+                            }
+                        }
                         if ui.add(button("已进入中文输入", ButtonKind::Primary)).clicked() { action = Some(GameTestWizardAction::InputReady); }
                         if outline_button(ui, "无法启用中文").clicked() { action = Some(GameTestWizardAction::InputMissing); }
                     });
                 }
                 GameTestStep::CandidateVisibility => {
-                    let backend = matching_compat_rule(&app.model.compat_rules, &wizard.process)
+                    let rule = matching_compat_rule(&app.model.compat_rules, &wizard.process);
+                    let exclusive = rule.is_some_and(|r| r.game_chat.tested_display_mode == "exclusive");
+                    let forced = rule.is_some_and(|r| r.game_chat.force_ui);
+                    let backend = rule
                         .map(|rule| overlay_backend_label(&rule.overlay_backend))
                         .unwrap_or("自动（全屏时独立）");
-                    ui.label("第三步：在输入栏键入“nihao”，观察候选栏是否出现。游戏可能自行绘制候选；请确认只有一个候选栏。");
+                    if exclusive {
+                        ui.label("在游戏的独占全屏模式下输入 nihao。检查画面内只有一份候选，按方向键切换高亮，再翻页确认列表更新。");
+                        if forced && outline_button(ui, "关闭强制显示，重测游戏自身的候选").clicked() {
+                            action = Some(GameTestWizardAction::RespectGameCandidateVisibility);
+                        }
+                    } else {
+                        ui.label("第三步：在输入栏键入“nihao”，观察候选栏是否出现。游戏可能自行绘制候选；请确认只有一个候选栏。");
+                    }
                     ui.label(
                         RichText::new(format!("当前 Overlay 后端：{backend}"))
                             .small()
@@ -99,7 +143,8 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                         if outline_button(ui, "切换到游戏窗口").clicked() {
                             action = Some(GameTestWizardAction::ActivateGame);
                         }
-                        if ui.add(button("能看到候选", ButtonKind::Primary)).clicked() {
+                        let confirm = if exclusive { "已在独占全屏看到候选更新" } else { "能看到候选" };
+                        if ui.add(button(confirm, ButtonKind::Primary)).clicked() {
                             action = Some(GameTestWizardAction::CandidateVisible);
                         }
                         if outline_button(ui, "看不到候选，尝试独立 Overlay").clicked() {
@@ -185,7 +230,7 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                     });
                 }
                 GameTestStep::ExitAndRestore => {
-                    ui.label("第六步：有拼音时 Enter 选词、Esc 取消拼音；无拼音时发送或关闭输入栏。检查移动、Shift、数字键恢复正常，切换窗口后没有残留候选或重复文字。");
+                    ui.label("第六步：有拼音时按 Enter 检查是否按设置提交候选或原拼音，再用 Esc 测试取消。确认退出输入栏后移动、Shift 和数字键恢复正常，切换窗口后没有残留候选或重复文字。");
                     ui.label("若游戏发送后保留输入栏，请把“空 Enter 后”设为“保留中文聊天”或“根据输入栏状态判断”。");
                     ui.horizontal_wrapped(|ui| {
                         if outline_button(ui, "切换到游戏窗口").clicked() { action = Some(GameTestWizardAction::ActivateGame); }
@@ -228,13 +273,13 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                 Err(err) => app.status = err,
             }
         }
-        Some(GameTestWizardAction::LearnInputField) => {
-            match arm_game_field_learning(&wizard.process)
+        Some(GameTestWizardAction::LearnInputField(purpose, enter)) => {
+            match arm_game_field_learning(&wizard.process, purpose, enter)
                 .and_then(|()| activate_process_window(&wizard.process))
             {
                 Ok(()) => {
                     app.status =
-                        "请在 2 分钟内打开聊天框，再按中文聊天热键记录输入栏。".to_string();
+                        "请在 2 分钟内将焦点放到目标输入框，再按中文聊天热键保存设置。".to_string();
                 }
                 Err(err) => app.status = err,
             }
@@ -292,6 +337,21 @@ pub(super) fn game_test_wizard_ui(ctx: &egui::Context, app: &mut SettingsApp) {
                     "已为 {} 改用独立 Overlay；切回游戏后再键入 nihao 测试。",
                     wizard.process
                 );
+            }
+        }
+        Some(GameTestWizardAction::RespectGameCandidateVisibility) => {
+            if let Some(rule) = app
+                .model
+                .compat_rules
+                .iter_mut()
+                .find(|r| r.process.eq_ignore_ascii_case(&wizard.process))
+            {
+                rule.game_chat.force_ui = false;
+                rule.game_chat.tested_candidate = false;
+                if app.save().is_ok() {
+                    app.status = "已关闭强制显示。请回到游戏的独占全屏输入框，重新输入拼音并翻页。"
+                        .to_string();
+                }
             }
         }
         Some(GameTestWizardAction::CandidatePosition) => {
@@ -427,7 +487,17 @@ pub(super) fn game_chat_options_ui(
 ) {
     let before = chat.clone();
     ui.push_id(id, |ui| {
-        setting_row(ui, "空 Enter 后", "有拼音时始终先选词。", |ui| {
+        setting_row(ui, "有拼音时按 Enter", "确认后，再按一次 Enter 交给游戏。输入英文 ID 或命令时可选择提交原拼音。", |ui| {
+            let label = match chat.enter_select_candidate.as_str() {
+                "0" => "提交原拼音", "inherit" => "使用全局设置", _ => "确认当前候选",
+            };
+            ComboBox::from_id_salt("game_enter_select_candidate").selected_text(label).show_settings(ui, |ui| {
+                if per_app { ui.selectable_value(&mut chat.enter_select_candidate, "inherit".into(), "使用全局设置"); }
+                ui.selectable_value(&mut chat.enter_select_candidate, "1".into(), "确认当前候选");
+                ui.selectable_value(&mut chat.enter_select_candidate, "0".into(), "提交原拼音");
+            });
+        });
+        setting_row(ui, "空 Enter 后", "拼音为空时，Enter 交给游戏。", |ui| {
             ComboBox::from_id_salt("game_enter_behavior").selected_text(match chat.enter_behavior.as_str() {
                 "close" => "返回游戏直通", "stay" => "保留中文聊天", "inherit" => "使用全局设置", _ => "根据输入栏状态判断",
             }).show_settings(ui, |ui| {
@@ -472,7 +542,7 @@ pub(super) fn game_chat_options_ui(
                     .max(40.0);
                 controls::slider(ui, &mut chat.status_duration_ms, 500..=5000, track_width);
                 ui.add_sized(
-                    [numeric_width, SETTINGS_ROW_HEIGHT],
+                    [numeric_width, settings_row_height()],
                     egui::DragValue::new(&mut chat.status_duration_ms)
                         .range(500..=5000)
                         .suffix(" 毫秒"),
@@ -486,7 +556,7 @@ pub(super) fn game_chat_options_ui(
                     .max(40.0);
                 controls::slider(ui, &mut chat.status_scale_percent, 70..=200, track_width);
                 ui.add_sized(
-                    [numeric_width, SETTINGS_ROW_HEIGHT],
+                    [numeric_width, settings_row_height()],
                     egui::DragValue::new(&mut chat.status_scale_percent)
                         .range(70..=200)
                         .suffix("%"),
@@ -508,6 +578,10 @@ pub(super) fn game_chat_options_ui(
     } else {
         if before.force_ui != chat.force_ui {
             chat.tested_candidate = false;
+        }
+        if before.enter_select_candidate != chat.enter_select_candidate {
+            chat.tested_commit = false;
+            chat.tested_exit = false;
         }
         if before.close_key != chat.close_key || before.enter_behavior != chat.enter_behavior {
             chat.tested_exit = false;
@@ -556,23 +630,42 @@ pub(super) fn compatibility_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
     });
     section_panel(ui, "应用规则", |ui| {
         compatibility_rules_ui(ui, app);
-        egui::CollapsingHeader::new("从最近运行的应用添加规则")
-            .id_salt("compat_recent_processes")
-            .show(ui, |ui| recent_process_suggestions_ui(ui, app));
+        controls::collapsing(
+            ui,
+            "compat_recent_processes",
+            "从最近运行的应用添加规则",
+            false,
+            None,
+            |ui| recent_process_suggestions_ui(ui, app),
+        );
     });
     section_panel(ui, "运行状态", |ui| {
         compatibility_match_status_ui(ui, app);
-        egui::CollapsingHeader::new("游戏诊断与上屏预设")
-            .id_salt("game_input_summary")
-            .show(ui, |ui| game_input_summary_ui(ui, app));
-        egui::CollapsingHeader::new("最近兼容 / 降级日志")
-            .id_salt("compat_recent_logs")
-            .show(ui, compatibility_recent_logs_ui);
+        controls::collapsing(
+            ui,
+            "game_input_summary",
+            "游戏诊断与上屏预设",
+            false,
+            None,
+            |ui| game_input_summary_ui(ui, app),
+        );
+        controls::collapsing(
+            ui,
+            "compat_recent_logs",
+            "最近兼容 / 降级日志",
+            false,
+            None,
+            compatibility_recent_logs_ui,
+        );
     });
 }
 
 #[cfg(windows)]
-fn arm_game_field_learning(process: &str) -> Result<(), String> {
+fn arm_game_field_learning(
+    process: &str,
+    purpose: GameFieldPurpose,
+    enter: GameFieldEnter,
+) -> Result<(), String> {
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY_CURRENT_USER, KEY_SET_VALUE,
         REG_OPTION_NON_VOLATILE, REG_QWORD,
@@ -587,13 +680,13 @@ fn arm_game_field_learning(process: &str) -> Result<(), String> {
         .encode_utf16()
         .chain(Some(0))
         .collect();
-    let name: Vec<u16> = "LearnUntil".encode_utf16().chain(Some(0)).collect();
-    let until = (std::time::SystemTime::now()
+    let name: Vec<u16> = "LearnRequest".encode_utf16().chain(Some(0)).collect();
+    let until = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|err| err.to_string())?
         .as_secs()
-        + 120)
-        .to_le_bytes();
+        + 120;
+    let request = purpose.learn_request(enter, until).to_le_bytes();
     let mut key = 0;
     let open = unsafe {
         RegCreateKeyExW(
@@ -617,8 +710,8 @@ fn arm_game_field_learning(process: &str) -> Result<(), String> {
             name.as_ptr(),
             0,
             REG_QWORD,
-            until.as_ptr(),
-            until.len() as u32,
+            request.as_ptr(),
+            request.len() as u32,
         )
     };
     unsafe { RegCloseKey(key) };
@@ -629,7 +722,11 @@ fn arm_game_field_learning(process: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn arm_game_field_learning(_process: &str) -> Result<(), String> {
+fn arm_game_field_learning(
+    _process: &str,
+    _purpose: GameFieldPurpose,
+    _enter: GameFieldEnter,
+) -> Result<(), String> {
     Err("游戏输入栏学习需要 Windows。".to_string())
 }
 
@@ -1008,7 +1105,7 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 game_input_mode: "auto_text".to_string(),
                 game_chat: GameChatOptions::inherited(),
                 game_profile: true,
-                overlay_anchor: "bottom_left".to_string(),
+                overlay_anchor: schema_default::OVERLAY_ANCHOR.to_string(),
                 overlay_offset_x: 0,
                 overlay_offset_y: 0,
                 overlay_scale_percent: schema_default::OVERLAY_SCALE_PERCENT,
@@ -1049,7 +1146,7 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             ui.end_row();
 
             for (idx, rule) in app.model.compat_rules.iter_mut().enumerate() {
-                ui.checkbox(&mut rule.enabled, "");
+                controls::checkbox(ui, &mut rule.enabled, "");
                 ui.add(text_field(
                     TextEdit::singleline(&mut rule.process).desired_width(180.0),
                 ));
@@ -1080,7 +1177,7 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                             );
                         }
                     });
-                ui.checkbox(&mut rule.game_profile, "");
+                controls::checkbox(ui, &mut rule.game_profile, "");
                 ui.horizontal(|ui| {
                     if outline_button(ui, "编辑").clicked() {
                         edit_index = Some(idx);
@@ -1176,19 +1273,28 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 ("app_game_input_mode", idx),
                 true,
             );
-            egui::CollapsingHeader::new("聊天开启、退出与显示协商")
-                .id_salt(("game_chat_options", idx))
-                .show(ui, |ui| {
+            controls::collapsing(
+                ui,
+                ("game_chat_options", idx),
+                "聊天开启、退出与显示协商",
+                false,
+                None,
+                |ui| {
                     game_chat_options_ui(
                         ui,
                         &mut rule.game_chat,
                         true,
                         &format!("game_chat_{idx}"),
                     );
-                });
-            egui::CollapsingHeader::new("兼容验证记录")
-                .id_salt(("game_test_records", idx))
-                .show(ui, |ui| {
+                },
+            );
+            controls::collapsing(
+                ui,
+                ("game_test_records", idx),
+                "兼容验证记录",
+                false,
+                None,
+                |ui| {
                     game_test_metadata_ui(ui, &mut rule.game_chat);
                     ui.label(format!(
                         "按键接入：{}；候选：{}；上屏：{}；退出：{}",
@@ -1216,7 +1322,8 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                     if outline_button(ui, "清除验证结果").clicked() {
                         rule.game_chat.reset_test_results();
                     }
-                });
+                },
+            );
             rule.overlay_anchor = normalize_overlay_anchor_value(&rule.overlay_anchor);
             rule.overlay_monitor = normalize_overlay_monitor_value(&rule.overlay_monitor);
             rule.overlay_backend = normalize_overlay_backend_value(&rule.overlay_backend);
@@ -1244,83 +1351,87 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 },
             );
 
-            egui::CollapsingHeader::new(format!(
-                "{} · {} · {}%",
-                process_label,
-                overlay_anchor_label(&rule.overlay_anchor),
-                rule.overlay_scale_percent
-            ))
-            .id_salt(("compat_overlay", idx))
-            .show(ui, |ui| {
-                setting_combo_row(
-                    ui,
-                    "锚点",
-                    "选择独立候选窗相对于游戏窗口的定位基准。",
+            controls::collapsing(
+                ui,
+                ("compat_overlay", idx),
+                format!(
+                    "{} · {} · {}%",
+                    process_label,
                     overlay_anchor_label(&rule.overlay_anchor),
-                    ("compat_overlay_anchor", idx),
-                    |ui| {
-                        for anchor in schema_options::OVERLAY_ANCHORS {
-                            ui.selectable_value(
-                                &mut rule.overlay_anchor,
-                                (*anchor).to_string(),
-                                overlay_anchor_label(anchor),
+                    rule.overlay_scale_percent
+                ),
+                false,
+                None,
+                |ui| {
+                    setting_combo_row(
+                        ui,
+                        "锚点",
+                        "选择独立候选窗相对于游戏窗口的定位基准。",
+                        overlay_anchor_label(&rule.overlay_anchor),
+                        ("compat_overlay_anchor", idx),
+                        |ui| {
+                            for anchor in schema_options::OVERLAY_ANCHORS {
+                                ui.selectable_value(
+                                    &mut rule.overlay_anchor,
+                                    (*anchor).to_string(),
+                                    overlay_anchor_label(anchor),
+                                );
+                            }
+                        },
+                    );
+                    setting_row(
+                        ui,
+                        "位置偏移 X / Y",
+                        "以像素调整候选窗相对于锚点的水平和垂直位置。",
+                        |ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut rule.overlay_offset_x)
+                                    .range(-4000..=4000)
+                                    .prefix("X: ")
+                                    .suffix(" px"),
                             );
-                        }
-                    },
-                );
-                setting_row(
-                    ui,
-                    "位置偏移 X / Y",
-                    "以像素调整候选窗相对于锚点的水平和垂直位置。",
-                    |ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut rule.overlay_offset_x)
-                                .range(-4000..=4000)
-                                .prefix("X: ")
-                                .suffix(" px"),
-                        );
-                        ui.add(
-                            egui::DragValue::new(&mut rule.overlay_offset_y)
-                                .range(-4000..=4000)
-                                .prefix("Y: ")
-                                .suffix(" px"),
-                        );
-                    },
-                );
-                setting_slider_usize(
-                    ui,
-                    "缩放",
-                    "单独调整该应用的候选窗大小，范围为 50% 到 200%。",
-                    &mut rule.overlay_scale_percent,
-                    50..=200,
-                );
-                setting_combo_row(
-                    ui,
-                    "目标显示器",
-                    "自动跟随游戏所在显示器，也可指定主显示器或显示器编号。",
-                    overlay_monitor_label(&rule.overlay_monitor),
-                    ("compat_overlay_monitor", idx),
-                    |ui| {
-                        ui.selectable_value(
-                            &mut rule.overlay_monitor,
-                            "auto".to_string(),
-                            "游戏所在显示器（推荐）",
-                        );
-                        ui.selectable_value(
-                            &mut rule.overlay_monitor,
-                            "primary".to_string(),
-                            "主显示器",
-                        );
-                        for monitor_index in 0..8 {
+                            ui.add(
+                                egui::DragValue::new(&mut rule.overlay_offset_y)
+                                    .range(-4000..=4000)
+                                    .prefix("Y: ")
+                                    .suffix(" px"),
+                            );
+                        },
+                    );
+                    setting_slider_usize(
+                        ui,
+                        "缩放",
+                        "单独调整该应用的候选窗大小，范围为 50% 到 200%。",
+                        &mut rule.overlay_scale_percent,
+                        50..=200,
+                    );
+                    setting_combo_row(
+                        ui,
+                        "目标显示器",
+                        "自动跟随游戏所在显示器，也可指定主显示器或显示器编号。",
+                        overlay_monitor_label(&rule.overlay_monitor),
+                        ("compat_overlay_monitor", idx),
+                        |ui| {
                             ui.selectable_value(
                                 &mut rule.overlay_monitor,
-                                monitor_index.to_string(),
-                                format!("显示器 {}", monitor_index + 1),
+                                "auto".to_string(),
+                                "游戏所在显示器（推荐）",
                             );
-                        }
-                    },
-                );
-                setting_combo_row(
+                            ui.selectable_value(
+                                &mut rule.overlay_monitor,
+                                "primary".to_string(),
+                                "主显示器",
+                            );
+                            for monitor_index in 0..8 {
+                                ui.selectable_value(
+                                    &mut rule.overlay_monitor,
+                                    monitor_index.to_string(),
+                                    format!("显示器 {}", monitor_index + 1),
+                                );
+                            }
+                        },
+                    );
+                    setting_combo_row(
                     ui,
                     "Overlay 后端",
                     "自动选择候选后端，并尊重游戏接管候选绘制；只有启用强制显示才覆盖宿主的隐藏要求。独占全屏可能仍无法显示外部候选。",
@@ -1336,26 +1447,27 @@ pub(super) fn compatibility_rules_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                         }
                     },
                 );
-                ui.horizontal_wrapped(|ui| {
-                    if outline_button(ui, "恢复游戏推荐").clicked() {
-                        rule.overlay_anchor = schema_default::OVERLAY_ANCHOR.to_string();
-                        rule.overlay_offset_x = 0;
-                        rule.overlay_offset_y = 0;
-                        rule.overlay_scale_percent = schema_default::OVERLAY_SCALE_PERCENT;
-                        rule.overlay_monitor = schema_default::OVERLAY_MONITOR.to_string();
-                        rule.overlay_backend = schema_default::OVERLAY_BACKEND.to_string();
-                    }
-                    if ui
-                        .add_enabled(
-                            !rule.process.trim().is_empty(),
-                            button("测试该游戏", ButtonKind::Secondary),
-                        )
-                        .clicked()
-                    {
-                        test_process = Some(rule.process.clone());
-                    }
-                });
-            });
+                    ui.horizontal_wrapped(|ui| {
+                        if outline_button(ui, "恢复游戏推荐").clicked() {
+                            rule.overlay_anchor = schema_default::OVERLAY_ANCHOR.to_string();
+                            rule.overlay_offset_x = 0;
+                            rule.overlay_offset_y = 0;
+                            rule.overlay_scale_percent = schema_default::OVERLAY_SCALE_PERCENT;
+                            rule.overlay_monitor = schema_default::OVERLAY_MONITOR.to_string();
+                            rule.overlay_backend = schema_default::OVERLAY_BACKEND.to_string();
+                        }
+                        if ui
+                            .add_enabled(
+                                !rule.process.trim().is_empty(),
+                                button("测试该游戏", ButtonKind::Secondary),
+                            )
+                            .clicked()
+                        {
+                            test_process = Some(rule.process.clone());
+                        }
+                    });
+                },
+            );
         }
     }
     sync_compat_rules_to_legacy_fields(&mut app.model);

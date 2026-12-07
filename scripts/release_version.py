@@ -6,6 +6,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
+import subprocess
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,12 +75,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if not args.check:
-        update_version(ROOT, timestamp_version(datetime.now(SHANGHAI)))
-    errors = validate_sources(ROOT)
-    if errors:
-        raise SystemExit("\n".join(errors))
-    print((ROOT / "VERSION").read_text().strip())
+    cmd = ["cargo", "xtask", "set-version"]
+    if args.check:
+        cmd.append("--check")
+    code = subprocess.call(cmd, cwd=ROOT)
+    if code != 0:
+        raise SystemExit(code)
 
 
 if __name__ == "__main__":

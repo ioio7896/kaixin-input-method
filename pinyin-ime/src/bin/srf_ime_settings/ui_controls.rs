@@ -15,9 +15,10 @@ fn shadow(y: f32, blur: f32, color: Color32) -> Shadow {
 
 fn horizontal_line(painter: &Painter, rect: Rect, y: f32, inset: f32, color: Color32) {
     if rect.width() > 2.0 * inset {
+        let snapped_y = painter.round_to_pixel_center(y);
         painter.hline(
             rect.left() + inset..=rect.right() - inset,
-            y,
+            snapped_y,
             Stroke::new(1.0_f32, color),
         );
     }
@@ -38,8 +39,8 @@ pub(super) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> Respon
         LinearDark => vec2(36.0, 18.0),
         OrientalInk => vec2(38.0, 20.0),
     };
-    let (bounds, mut response) =
-        ui.allocate_exact_size(vec2(size.x, SETTINGS_ROW_HEIGHT), Sense::click());
+    let row_height = pinyin_ime::ui_theme::active_layout_metrics().row_height;
+    let (bounds, mut response) = ui.allocate_exact_size(vec2(size.x, row_height), Sense::click());
     if response.clicked() {
         *value = !*value;
         response.mark_changed();
@@ -199,14 +200,15 @@ pub(super) enum ButtonKind {
 pub(super) fn button(label: &str, kind: ButtonKind) -> impl egui::Widget + '_ {
     move |ui: &mut egui::Ui| {
         let p = fluent_palette(ui);
+        let metrics = pinyin_ime::ui_theme::active_layout_metrics();
         let (min_width, height) = match kind {
-            ButtonKind::Primary => (104.0, 32.0),
+            ButtonKind::Primary => (104.0, (metrics.row_height - 2.0).max(28.0)),
             ButtonKind::Secondary | ButtonKind::Danger => {
-                (SETTINGS_BUTTON_WIDTH, SETTINGS_ROW_HEIGHT)
+                (SETTINGS_BUTTON_WIDTH, metrics.row_height)
             }
-            ButtonKind::Compact(_) => (42.0, 24.0),
-            ButtonKind::Key(_) => (34.0, 24.0),
-            ButtonKind::Tab(_) => (72.0, 27.0),
+            ButtonKind::Compact(_) => (42.0, (metrics.row_height - 10.0).max(22.0)),
+            ButtonKind::Key(_) => (34.0, (metrics.row_height - 10.0).max(22.0)),
+            ButtonKind::Tab(_) => (72.0, (metrics.row_height - 6.0).max(25.0)),
         };
         let font = if matches!(kind, ButtonKind::Key(_)) {
             FontId::monospace(12.0)
@@ -478,6 +480,7 @@ pub(super) fn paint_segment(
 
 pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
     let p = fluent_palette(ui);
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
     let title = RichText::new(title)
         .strong()
         .size(SETTINGS_FONT_SECTION_TITLE);
@@ -489,24 +492,39 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
         TactileIndustrial => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .inner_margin(egui::Margin::same(12.0)),
+            .inner_margin(egui::Margin::symmetric(
+                metrics.card_margin_x,
+                metrics.card_margin_y,
+            )),
         Win11Mica => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
-            .inner_margin(egui::Margin::symmetric(10.0, 4.0)),
+            .inner_margin(egui::Margin::symmetric(
+                (metrics.card_margin_x - 2.0).max(8.0),
+                (metrics.card_margin_y * 0.5).max(4.0),
+            )),
         MacosBento => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
             .shadow(shadow(3.0, 12.0, p.shadow_color))
-            .inner_margin(egui::Margin::same(14.0)),
+            .inner_margin(egui::Margin::symmetric(
+                metrics.card_margin_x + 2.0,
+                metrics.card_margin_y + 2.0,
+            )),
         LinearDark => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.0_f32, p.border))
-            .inner_margin(egui::Margin::same(10.0)),
+            .inner_margin(egui::Margin::symmetric(
+                (metrics.card_margin_x - 2.0).max(8.0),
+                (metrics.card_margin_y - 2.0).max(6.0),
+            )),
         OrientalInk => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.2_f32, p.border))
-            .inner_margin(egui::Margin::same(13.0)),
+            .inner_margin(egui::Margin::symmetric(
+                metrics.card_margin_x + 1.0,
+                metrics.card_margin_y + 1.0,
+            )),
     };
     let content_width = (ui.available_width() - card.total_margin().sum().x).max(1.0);
     let rect = card
@@ -529,14 +547,12 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
                 }
                 OrientalInk => {
                     ui.horizontal(|ui| {
-                        let (seal, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                        ui.painter().rect_filled(seal, 1.0, p.accent);
-                        ui.painter().text(
-                            seal.center(),
-                            Align2::CENTER_CENTER,
-                            "印",
-                            FontId::proportional(10.0),
-                            p.accent_text,
+                        let (mark, _) = ui.allocate_exact_size(vec2(6.0, 14.0), Sense::hover());
+                        let x = ui.painter().round_to_pixel_center(mark.left() + 2.0);
+                        ui.painter().vline(
+                            x,
+                            mark.top() + 1.0..=mark.bottom() - 1.0,
+                            Stroke::new(2.0_f32, p.accent),
                         );
                         ui.label(title.clone().color(p.text));
                     });
@@ -544,7 +560,11 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
                 Win11Mica => {}
             }
             if p.style != Win11Mica {
-                ui.add_space(if p.style == MacosBento { 6.0 } else { 4.0 });
+                ui.add_space(if p.style == MacosBento {
+                    metrics.section_gap.max(6.0)
+                } else {
+                    (metrics.section_gap * 0.65).max(4.0)
+                });
             }
             add_contents(ui);
         })
@@ -565,7 +585,11 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
             _ => {}
         }
     }
-    ui.add_space(if p.style == MacosBento { 9.0 } else { 6.0 });
+    ui.add_space(if p.style == MacosBento {
+        metrics.card_gap + 2.0
+    } else {
+        metrics.card_gap
+    });
 }
 
 fn indicator(ui: &mut egui::Ui, color: Color32, round: bool) {
@@ -573,8 +597,356 @@ fn indicator(ui: &mut egui::Ui, color: Color32, round: bool) {
     let lamp = Rect::from_center_size(rect.center(), vec2(6.0, 6.0));
     let radius = if round { 3.0 } else { 1.0 };
     ui.painter()
-        .rect_filled(lamp.expand(1.0), radius, color.gamma_multiply(0.38));
+        .rect_filled(lamp.expand(1.0), radius, color.gamma_multiply(0.32));
     ui.painter().rect_filled(lamp, radius, color);
+}
+
+pub(super) fn status_indicator(ui: &mut egui::Ui, color: Color32) {
+    let p = fluent_palette(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 12.0), Sense::hover());
+    let painter = ui.painter();
+    let center = rect.center();
+    match p.style {
+        TactileIndustrial => {
+            let sq = Rect::from_center_size(center, vec2(6.0, 6.0));
+            painter.rect_filled(sq, 1.5, color);
+        }
+        Win11Mica => {
+            let bar = Rect::from_center_size(
+                pos2(painter.round_to_pixel_center(center.x), center.y),
+                vec2(3.0, 10.0),
+            );
+            painter.rect_filled(bar, 1.5, color);
+        }
+        MacosBento => {
+            painter.circle_filled(center, 3.8, color);
+        }
+        LinearDark => {
+            let sq = Rect::from_center_size(center, vec2(6.0, 6.0));
+            painter.rect_filled(sq.expand(1.5), 1.5, color.gamma_multiply(0.28));
+            painter.rect_filled(sq, 1.0, color);
+        }
+        OrientalInk => {
+            let seal = Rect::from_center_size(center, vec2(6.0, 6.0));
+            painter.rect_filled(seal, 1.0, color);
+        }
+    }
+}
+
+pub(super) fn selection_badge(painter: &Painter, card_rect: Rect, p: FluentPalette) {
+    match p.style {
+        TactileIndustrial => {
+            let badge = Rect::from_center_size(
+                pos2(card_rect.right() - 15.0, card_rect.bottom() - 15.0),
+                vec2(18.0, 18.0),
+            );
+            painter.rect(badge, 2.0, p.accent, Stroke::new(1.0_f32, p.accent_pressed));
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                "✓",
+                FontId::proportional(11.5),
+                p.accent_text,
+            );
+        }
+        Win11Mica => {
+            let badge = Rect::from_center_size(
+                pos2(card_rect.right() - 22.0, card_rect.bottom() - 15.0),
+                vec2(32.0, 18.0),
+            );
+            painter.rect_filled(badge, 4.0, p.accent);
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                "已选",
+                FontId::proportional(10.5),
+                p.accent_text,
+            );
+        }
+        MacosBento => {
+            let badge = Rect::from_center_size(
+                pos2(card_rect.right() - 15.0, card_rect.bottom() - 15.0),
+                vec2(18.0, 18.0),
+            );
+            painter.rect_filled(badge, 9.0, p.accent);
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                "✓",
+                FontId::proportional(11.5),
+                p.accent_text,
+            );
+        }
+        LinearDark => {
+            let badge = Rect::from_center_size(
+                pos2(card_rect.right() - 15.0, card_rect.bottom() - 15.0),
+                vec2(18.0, 18.0),
+            );
+            painter.rect(badge, 3.0, p.info_soft, Stroke::new(1.0_f32, p.accent));
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                "✓",
+                FontId::proportional(11.5),
+                p.accent,
+            );
+        }
+        OrientalInk => {
+            let badge = Rect::from_center_size(
+                pos2(card_rect.right() - 15.0, card_rect.bottom() - 15.0),
+                vec2(18.0, 18.0),
+            );
+            painter.rect_filled(badge, 1.5, p.accent);
+            painter.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                "选",
+                FontId::proportional(10.5),
+                p.accent_text,
+            );
+        }
+    }
+}
+
+pub(super) fn checkbox(ui: &mut egui::Ui, value: &mut bool, label: &str) -> Response {
+    let p = fluent_palette(ui);
+    let box_size = 16.0;
+    let rounding = match p.style {
+        MacosBento => 5.0,
+        Win11Mica | LinearDark => 3.5,
+        TactileIndustrial | OrientalInk => 2.0,
+    };
+    let galley = (!label.is_empty()).then(|| {
+        egui::WidgetText::from(RichText::new(label).color(p.text)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            (ui.available_width() - box_size - 8.0).max(40.0),
+            TextStyle::Body,
+        )
+    });
+    let width = match &galley {
+        Some(g) => box_size + 6.0 + g.size().x,
+        None => box_size + 4.0,
+    };
+    let height = match &galley {
+        Some(g) => g.size().y.max(box_size + 4.0),
+        None => box_size + 4.0,
+    };
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    response
+        .widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), *value, label));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let box_rect = Rect::from_center_size(
+            pos2(rect.left() + box_size * 0.5 + 1.0, rect.center().y),
+            vec2(box_size, box_size),
+        );
+        let fill = if *value {
+            if p.style == LinearDark {
+                p.info_soft
+            } else if response.hovered() {
+                p.accent_hover
+            } else {
+                p.accent
+            }
+        } else if response.hovered() {
+            p.control_hover
+        } else {
+            p.control_bg
+        };
+        let border = if *value || response.hovered() {
+            p.accent
+        } else {
+            p.border
+        };
+        painter.rect(box_rect, rounding, fill, Stroke::new(1.0_f32, border));
+        if *value {
+            let check_color = if p.style == LinearDark {
+                p.accent
+            } else {
+                p.accent_text
+            };
+            let stroke = Stroke::new(1.8_f32, check_color);
+            let p1 = pos2(box_rect.left() + 3.8, box_rect.center().y + 0.3);
+            let p2 = pos2(box_rect.center().x - 0.8, box_rect.bottom() - 4.0);
+            let p3 = pos2(box_rect.right() - 3.6, box_rect.top() + 4.2);
+            painter.line_segment([p1, p2], stroke);
+            painter.line_segment([p2, p3], stroke);
+        }
+        if let Some(g) = galley {
+            painter.galley(
+                pos2(box_rect.right() + 6.0, rect.center().y - g.size().y * 0.5),
+                g,
+                p.text,
+            );
+        }
+        focus_ring(painter, box_rect.expand(1.5), rounding, p.accent, &response);
+    }
+    response
+}
+
+pub(super) fn collapsing(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
+    title: impl Into<String>,
+    default_open: bool,
+    forced_open: Option<bool>,
+    add_body: impl FnOnce(&mut egui::Ui),
+) -> Response {
+    let p = fluent_palette(ui);
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+    let title = title.into();
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        default_open,
+    );
+    if let Some(open) = forced_open {
+        state.set_open(open);
+    }
+    let header_h = (metrics.row_height - 2.0).max(26.0);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), header_h), Sense::click());
+    if response.clicked() {
+        state.toggle(ui);
+    }
+    let is_open = state.is_open();
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let fill = if response.hovered() {
+            p.nav_hover
+        } else if is_open {
+            p.surface_alt
+        } else {
+            Color32::TRANSPARENT
+        };
+        if fill != Color32::TRANSPARENT {
+            painter.rect_filled(rect, p.control_radius, fill);
+        }
+        if is_open || response.hovered() {
+            painter.rect_stroke(
+                rect,
+                p.control_radius,
+                Stroke::new(1.0_f32, p.border_subtle),
+            );
+        }
+        let arrow_center = pos2(rect.left() + 12.0, rect.center().y);
+        let arrow_color = if is_open { p.accent } else { p.muted };
+        let stroke = Stroke::new(1.5_f32, arrow_color);
+        if is_open {
+            painter.line_segment(
+                [
+                    arrow_center + vec2(-3.5, -1.5),
+                    arrow_center + vec2(0.0, 2.5),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    arrow_center + vec2(0.0, 2.5),
+                    arrow_center + vec2(3.5, -1.5),
+                ],
+                stroke,
+            );
+        } else {
+            painter.line_segment(
+                [
+                    arrow_center + vec2(-1.5, -3.5),
+                    arrow_center + vec2(2.5, 0.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    arrow_center + vec2(2.5, 0.0),
+                    arrow_center + vec2(-1.5, 3.5),
+                ],
+                stroke,
+            );
+        }
+        let galley = egui::WidgetText::from(
+            RichText::new(&title)
+                .strong()
+                .size(SETTINGS_FONT_BODY)
+                .color(p.text),
+        )
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (rect.width() - 28.0).max(20.0),
+            TextStyle::Body,
+        );
+        painter.galley(
+            pos2(rect.left() + 24.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            p.text,
+        );
+        focus_ring(painter, rect, p.control_radius, p.accent, &response);
+    }
+    let _ = state.show_body_indented(&response, ui, |ui| {
+        ui.add_space(4.0);
+        add_body(ui);
+    });
+    response
+}
+
+pub(super) fn menu_button(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
+    label: &str,
+    kind: ButtonKind,
+    add_menu: impl FnOnce(&mut egui::Ui, &mut bool),
+) {
+    let p = fluent_palette(ui);
+    let popup_id = ui.make_persistent_id(id_salt);
+    let response = ui.add(button(label, kind));
+    if response.clicked() {
+        ui.memory_mut(|mem| mem.toggle_popup(popup_id));
+    }
+    let mut should_close = false;
+    egui::popup_below_widget(
+        ui,
+        popup_id,
+        &response,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
+        |ui| {
+            ui.set_min_width(156.0);
+            ui.visuals_mut().widgets.inactive.rounding = egui::Rounding::same(p.control_radius);
+            ui.visuals_mut().widgets.hovered.rounding = egui::Rounding::same(p.control_radius);
+            add_menu(ui, &mut should_close);
+        },
+    );
+    if should_close {
+        ui.memory_mut(|mem| mem.close_popup());
+    }
+}
+
+pub(super) fn menu_item_button(ui: &mut egui::Ui, label: &str, danger: bool) -> Response {
+    let p = fluent_palette(ui);
+    let height = (pinyin_ime::ui_theme::active_layout_metrics().row_height - 4.0).max(26.0);
+    let width = ui.available_width().max(132.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if response.hovered() {
+            let fill = if danger { p.danger_soft } else { p.nav_hover };
+            painter.rect_filled(rect, p.control_radius, fill);
+        }
+        let color = if danger { p.danger } else { p.text };
+        painter.text(
+            pos2(rect.left() + 8.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(SETTINGS_FONT_BODY),
+            color,
+        );
+    }
+    response
 }
 
 pub(super) fn row_divider(ui: &egui::Ui, rect: Rect, p: FluentPalette) {
@@ -592,14 +964,6 @@ pub(super) fn row_divider(ui: &egui::Ui, rect: Rect, p: FluentPalette) {
     }
 }
 
-pub(super) fn section_number(section: SettingsSection) -> usize {
-    SettingsSection::ALL
-        .iter()
-        .position(|&item| item == section)
-        .unwrap_or_default()
-        + 1
-}
-
 pub(super) fn navigation(
     ui: &mut egui::Ui,
     section: SettingsSection,
@@ -607,10 +971,11 @@ pub(super) fn navigation(
     hint: String,
 ) -> Response {
     let p = fluent_palette(ui);
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
     let height = match p.style {
-        LinearDark => 26.0,
-        MacosBento => 32.0,
-        _ => 30.0,
+        LinearDark => (metrics.nav_item_height - 2.0).max(24.0),
+        MacosBento => metrics.nav_item_height + 1.0,
+        _ => metrics.nav_item_height,
     };
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
@@ -632,43 +997,33 @@ pub(super) fn navigation(
     let (icon_x, text_x) = match p.style {
         TactileIndustrial => {
             if selected {
-                painter.rect(
-                    rect,
-                    p.control_radius,
-                    p.nav_hover,
-                    Stroke::new(1.2_f32, p.plate_border),
+                painter.rect_filled(rect, p.control_radius, p.nav_hover);
+                let bar_h = painter.round_to_pixel((rect.height() * 0.52).clamp(12.0, 18.0));
+                let bar = Rect::from_center_size(
+                    pos2(
+                        painter.round_to_pixel_center(rect.left() + 3.0),
+                        painter.round_to_pixel(rect.center().y),
+                    ),
+                    vec2(3.0, bar_h),
                 );
-                horizontal_line(painter, rect, rect.top() + 1.5, 3.0, p.bevel_shadow);
-                horizontal_line(painter, rect, rect.bottom() - 1.5, 3.0, p.bevel_highlight);
-                let lamp = Rect::from_center_size(
-                    pos2(rect.right() - 9.0, rect.center().y),
-                    vec2(6.0, 6.0),
-                );
-                painter.rect_filled(lamp.expand(1.0), 1.0, p.plate_bg);
-                painter.rect_filled(lamp, 0.5, p.accent);
+                painter.rect_filled(bar, 1.5, p.accent);
             } else if hover {
                 painter.rect_filled(rect, p.control_radius, p.nav_hover);
             }
-            let plate =
-                Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(20.0, 16.0));
-            painter.rect_filled(plate, 1.5, p.plate_bg);
-            painter.text(
-                plate.center(),
-                Align2::CENTER_CENTER,
-                format!("{:02}", section_number(section)),
-                FontId::monospace(10.0),
-                p.plate_text,
-            );
-            (40.0, 56.0)
+            (20.0, 38.0)
         }
         Win11Mica => {
             if selected || hover {
                 painter.rect_filled(rect, p.control_radius, p.nav_hover);
             }
             if selected {
+                let bar_h = painter.round_to_pixel((rect.height() * 0.52).clamp(12.0, 18.0));
                 let bar = Rect::from_center_size(
-                    pos2(rect.left() + 3.5, rect.center().y),
-                    vec2(3.0, 16.0),
+                    pos2(
+                        painter.round_to_pixel_center(rect.left() + 3.5),
+                        painter.round_to_pixel(rect.center().y),
+                    ),
+                    vec2(3.0, bar_h),
                 );
                 painter.rect_filled(bar, 1.5, p.accent);
             }
@@ -690,7 +1045,7 @@ pub(super) fn navigation(
             if selected {
                 let bar = Rect::from_center_size(
                     pos2(rect.left() + 2.0, rect.center().y),
-                    vec2(2.0, 16.0),
+                    vec2(2.0, (rect.height() * 0.52).clamp(12.0, 18.0)),
                 );
                 painter.add(shadow(0.0, 6.0, p.accent.gamma_multiply(0.5)).as_shape(bar, 1.0));
                 painter.rect_filled(bar, 1.0, p.accent);
@@ -722,20 +1077,26 @@ pub(super) fn navigation(
                 );
             }
             if selected {
-                let x = rect.left() + 6.0;
+                let x = painter.round_to_pixel_center(rect.left() + 6.0);
                 painter.vline(
                     x,
                     rect.top() + 4.0..=rect.bottom() - 4.0,
                     Stroke::new(1.5_f32, p.accent),
                 );
-                let stamp = pos2(rect.right() - 10.0, rect.center().y);
-                painter.circle_stroke(stamp, 3.5, Stroke::new(0.8_f32, p.accent));
-                painter.circle_filled(stamp, 1.7, p.accent);
+                let stamp = Rect::from_center_size(
+                    pos2(rect.right() - 10.0, rect.center().y),
+                    vec2(5.0, 5.0),
+                );
+                painter.rect_filled(stamp, 1.0, p.accent);
             }
             (22.0, 40.0)
         }
     };
-    let icon_color = if selected && matches!(p.style, MacosBento | LinearDark | OrientalInk) {
+    let icon_color = if selected
+        && matches!(
+            p.style,
+            TactileIndustrial | MacosBento | LinearDark | OrientalInk
+        ) {
         p.accent
     } else {
         p.text
@@ -810,12 +1171,13 @@ pub(super) fn slider<T: egui::emath::Numeric>(
     let start = range.start().to_f64();
     let end = range.end().to_f64();
     // Keep egui's drag, keyboard, clamping and accessibility behavior. Paint the rail and cap here.
+    let row_height = pinyin_ime::ui_theme::active_layout_metrics().row_height;
     let response = ui
         .scope(|ui| {
             ui.set_opacity(0.0);
             ui.spacing_mut().slider_width = width;
             ui.add_sized(
-                [width, SETTINGS_ROW_HEIGHT],
+                [width, row_height],
                 Slider::new(value, range)
                     .show_value(false)
                     .handle_shape(egui::style::HandleShape::Circle),
@@ -864,16 +1226,9 @@ pub(super) fn slider<T: egui::emath::Numeric>(
     );
     match p.style {
         TactileIndustrial => {
-            for mark in 0..=10 {
-                let x = egui::lerp(left..=right, mark as f32 / 10.0);
-                let tick = if mark % 5 == 0 { 4.0 } else { 2.0 };
-                painter.vline(x, y + 8.0..=y + 8.0 + tick, Stroke::new(0.8_f32, p.muted));
-            }
-            let cap = Rect::from_center_size(center, vec2(13.0, 17.0));
-            painter.rect_filled(cap.translate(vec2(0.0, 1.5)), 2.0, p.bevel_shadow);
+            let cap = Rect::from_center_size(center, vec2(12.0, 16.0));
             painter.rect(cap, 2.0, p.control_bg, Stroke::new(1.0_f32, p.plate_border));
-            horizontal_line(painter, cap, cap.top() + 1.5, 2.0, p.bevel_highlight);
-            painter.vline(center.x, y - 5.0..=y + 5.0, Stroke::new(2.0_f32, accent));
+            painter.vline(center.x, y - 4.5..=y + 4.5, Stroke::new(1.8_f32, accent));
         }
         Win11Mica => {
             painter.circle(center, 7.0, p.surface, Stroke::new(1.0_f32, p.border));
@@ -890,48 +1245,27 @@ pub(super) fn slider<T: egui::emath::Numeric>(
             );
         }
         LinearDark => {
-            painter.circle_filled(center, 6.0, accent.gamma_multiply(0.24));
-            painter.circle(center, 3.5, p.app_bg, Stroke::new(1.0_f32, accent));
+            let cap = Rect::from_center_size(center, vec2(8.0, 14.0));
+            painter.add(shadow(0.0, 6.0, accent.gamma_multiply(0.36)).as_shape(cap, 2.0));
+            painter.rect(cap, 2.0, p.info_soft, Stroke::new(1.0_f32, accent));
         }
         OrientalInk => {
-            painter.circle(center, 4.5, accent, Stroke::new(0.7_f32, p.surface));
+            let seal = Rect::from_center_size(center, vec2(9.0, 11.0));
+            painter.rect(seal, 1.0, accent, Stroke::new(0.8_f32, p.surface));
         }
     }
     focus_ring(painter, rect, p.control_radius, p.accent, &response);
 }
 
-fn lcd_fill(p: FluentPalette) -> Color32 {
-    if p.dark_mode {
-        p.app_bg
-    } else {
-        Color32::from_rgb(220, 223, 210)
-    }
-}
-
-fn recessed_edges(ui: &egui::Ui, rect: Rect, p: FluentPalette) {
-    if ui.is_rect_visible(rect) {
-        horizontal_line(ui.painter(), rect, rect.top() + 1.0, 3.0, p.bevel_shadow);
-        horizontal_line(
-            ui.painter(),
-            rect,
-            rect.bottom() - 1.0,
-            3.0,
-            p.bevel_highlight,
-        );
-    }
-}
-
 pub(super) fn text_field(edit: TextEdit<'_>) -> impl egui::Widget + '_ {
     move |ui: &mut egui::Ui| {
         let p = fluent_palette(ui);
-        if p.style != TactileIndustrial {
-            return ui.add(edit);
-        }
         let previous_fill = ui.visuals().extreme_bg_color;
-        ui.visuals_mut().extreme_bg_color = lcd_fill(p);
+        if p.style == TactileIndustrial {
+            ui.visuals_mut().extreme_bg_color = p.control_bg;
+        }
         let response = ui.add(edit);
         ui.visuals_mut().extreme_bg_color = previous_fill;
-        recessed_edges(ui, response.rect, p);
         response
     }
 }
@@ -950,39 +1284,17 @@ impl SettingsComboBoxExt for ComboBox {
         ui: &mut egui::Ui,
         menu: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::InnerResponse<Option<R>> {
-        let p = fluent_palette(ui);
-        if p.style != TactileIndustrial {
-            return self.show_ui(ui, menu);
-        }
-        let fill = lcd_fill(p);
-        let previous_widgets = ui.visuals().widgets.clone();
-        let widgets = &mut ui.visuals_mut().widgets;
-        for widget in [
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-            &mut widgets.open,
-        ] {
-            widget.weak_bg_fill = fill;
-            widget.bg_fill = fill;
-        }
-        let result = self.show_ui(ui, |ui| {
-            ui.visuals_mut().widgets = previous_widgets.clone();
-            menu(ui)
-        });
-        ui.visuals_mut().widgets = previous_widgets;
-        recessed_edges(ui, result.response.rect, p);
-        result
+        self.show_ui(ui, menu)
     }
 }
 
 pub(super) fn header_frame(p: FluentPalette) -> egui::Frame {
-    let frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(9.0, 4.0));
+    let frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 6.0));
     match p.style {
         TactileIndustrial => frame
-            .fill(p.plate_bg)
+            .fill(p.surface_alt)
             .rounding(p.control_radius)
-            .stroke(Stroke::new(1.0_f32, p.plate_border)),
+            .stroke(Stroke::new(1.0_f32, p.border_subtle)),
         Win11Mica => egui::Frame::none(),
         MacosBento => frame
             .fill(p.surface)
@@ -1003,21 +1315,17 @@ pub(super) fn header_frame(p: FluentPalette) -> egui::Frame {
 pub(super) fn page_title(ui: &mut egui::Ui, section: SettingsSection, p: FluentPalette) {
     let color = match p.style {
         TactileIndustrial => {
-            indicator(ui, p.accent, false);
-            ui.label(
-                RichText::new(format!("{:02}", section_number(section)))
-                    .monospace()
-                    .size(13.0)
-                    .color(p.plate_text),
-            );
-            p.plate_text
+            let (bar, _) = ui.allocate_exact_size(vec2(5.0, 18.0), Sense::hover());
+            let mark = Rect::from_center_size(bar.center(), vec2(3.0, 16.0));
+            ui.painter().rect_filled(mark, 1.5, p.accent);
+            p.text
         }
         LinearDark => {
             ui.label(RichText::new(">").monospace().strong().color(p.accent));
             p.text
         }
         OrientalInk => {
-            indicator(ui, p.accent, true);
+            indicator(ui, p.accent, false);
             p.text
         }
         _ => p.text,
@@ -1099,40 +1407,25 @@ pub(super) fn footer_readout(
     match p.style {
         TactileIndustrial => {
             let frame = egui::Frame::none()
-                .fill(p.plate_bg)
-                .stroke(Stroke::new(1.0_f32, p.plate_border))
+                .fill(p.surface_alt)
+                .stroke(Stroke::new(1.0_f32, p.border_subtle))
                 .rounding(p.control_radius)
-                .inner_margin(egui::Margin::symmetric(7.0, 3.0));
+                .inner_margin(egui::Margin::symmetric(8.0, 4.0));
             let width = (ui.available_width() - frame.total_margin().sum().x).max(1.0);
-            let rect = frame
-                .show(ui, |ui| {
-                    ui.set_width(width);
-                    ui.horizontal_top(|ui| {
-                        let lamp = if dirty {
-                            p.accent
-                        } else {
-                            Color32::from_rgb(142, 213, 155)
-                        };
-                        indicator(ui, lamp, false);
-                        ui.label(
-                            RichText::new(if dirty { "DIRTY" } else { "READY" })
-                                .monospace()
-                                .strong()
-                                .size(11.0)
-                                .color(lamp),
-                        );
-                        footer_status(ui, text, Color32::from_rgb(201, 215, 188), true);
-                    });
-                })
-                .response
-                .rect;
-            recessed_edges(ui, rect, p);
-            let y = rect.bottom() - 5.0;
-            for index in 0..((rect.width() - 14.0) / 4.0).max(0.0) as usize {
-                let x = rect.left() + 7.0 + index as f32 * 4.0;
-                ui.painter()
-                    .circle_filled(pos2(x, y), 0.55, Color32::from_rgb(76, 91, 77));
-            }
+            frame.show(ui, |ui| {
+                ui.set_width(width);
+                ui.horizontal_top(|ui| {
+                    let lamp = if dirty { p.accent } else { p.success };
+                    status_indicator(ui, lamp);
+                    ui.label(
+                        RichText::new(if dirty { "待保存" } else { "已同步" })
+                            .strong()
+                            .size(12.0)
+                            .color(lamp),
+                    );
+                    footer_status(ui, text, color, false);
+                });
+            });
         }
         LinearDark | OrientalInk => {
             ui.horizontal_top(|ui| {
@@ -1141,12 +1434,12 @@ pub(super) fn footer_readout(
                 } else {
                     egui::Frame::none()
                         .fill(p.accent)
-                        .rounding(1.0)
-                        .inner_margin(egui::Margin::same(2.0))
+                        .rounding(1.5)
+                        .inner_margin(egui::Margin::symmetric(4.0, 1.0))
                         .show(ui, |ui| {
                             ui.label(
                                 RichText::new(if dirty { "待存" } else { "本机" })
-                                    .size(10.0)
+                                    .size(10.5)
                                     .color(p.accent_text),
                             );
                         });

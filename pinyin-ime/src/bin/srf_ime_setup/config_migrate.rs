@@ -44,24 +44,6 @@ fn ini_has_key(lines: &[String], section: &str, key: &str) -> bool {
     false
 }
 
-fn get_ini_value(lines: &[String], section: &str, key: &str) -> Option<String> {
-    let mut in_section = false;
-    for line in lines {
-        if let Some(sec) = parse_section_header(line) {
-            in_section = sec.eq_ignore_ascii_case(section);
-            continue;
-        }
-        if in_section {
-            if let Some((k, v)) = split_key_value(line) {
-                if k.eq_ignore_ascii_case(key) {
-                    return Some(v.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
 fn set_ini_value(lines: &mut [String], section: &str, key: &str, value: &str) -> bool {
     let mut in_section = false;
     let mut changed = false;
@@ -82,33 +64,6 @@ fn set_ini_value(lines: &mut [String], section: &str, key: &str, value: &str) ->
                 }
             }
         }
-    }
-    changed
-}
-
-fn remove_ini_key(lines: &mut Vec<String>, section: &str, key: &str) -> bool {
-    let mut in_section = false;
-    let mut changed = false;
-    let mut updated = Vec::with_capacity(lines.len());
-    for line in lines.iter() {
-        if let Some(sec) = parse_section_header(line) {
-            in_section = sec.eq_ignore_ascii_case(section);
-            updated.push(line.clone());
-            continue;
-        }
-        if in_section {
-            let matches_key = split_key_value(line)
-                .map(|(k, _)| k.eq_ignore_ascii_case(key))
-                .unwrap_or(false);
-            if matches_key {
-                changed = true;
-                continue;
-            }
-        }
-        updated.push(line.clone());
-    }
-    if changed {
-        *lines = updated;
     }
     changed
 }
@@ -162,46 +117,6 @@ fn set_ini_value_or_add(lines: &mut Vec<String>, section: &str, key: &str, value
     add_ini_default_if_missing(lines, section, key, value)
 }
 
-fn get_app_ini_sections(lines: &[String]) -> Vec<String> {
-    let mut sections = Vec::new();
-    for line in lines {
-        if let Some(sec) = parse_section_header(line) {
-            if sec.len() >= 4
-                && sec[..4].eq_ignore_ascii_case("app:")
-                && !sections.iter().any(|s: &String| s.eq_ignore_ascii_case(sec))
-            {
-                sections.push(sec.to_string());
-            }
-        }
-    }
-    sections
-}
-
-fn migrate_app_section_alias(
-    lines: &mut Vec<String>,
-    section: &str,
-    canonical_key: &str,
-    aliases: &[&str],
-) -> bool {
-    let mut changed = false;
-    if !ini_has_key(lines, section, canonical_key) {
-        for alias in aliases {
-            if let Some(value) = get_ini_value(lines, section, alias) {
-                if set_ini_value_or_add(lines, section, canonical_key, &value) {
-                    changed = true;
-                }
-                break;
-            }
-        }
-    }
-    for alias in aliases {
-        if remove_ini_key(lines, section, alias) {
-            changed = true;
-        }
-    }
-    changed
-}
-
 fn save_text_atomically(path: &Path, lines: &[String]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -221,16 +136,11 @@ fn save_text_atomically(path: &Path, lines: &[String]) -> Result<(), String> {
     if path.exists() {
         let _ = fs::remove_file(path);
     }
-    fs::rename(&temp_path, path)
-        .map_err(|e| format!("replace config {}: {e}", path.display()))?;
+    fs::rename(&temp_path, path).map_err(|e| format!("replace config {}: {e}", path.display()))?;
     Ok(())
 }
 
-fn backup_user_config(
-    config_path: &Path,
-    install_root: &Path,
-    log: &mut dyn FnMut(&str),
-) {
+fn backup_user_config(config_path: &Path, install_root: &Path, log: &mut dyn FnMut(&str)) {
     if !config_path.is_file() {
         return;
     }
@@ -287,79 +197,6 @@ pub fn migrate_user_config(
     let mut lines: Vec<String> = raw.lines().map(|l| l.to_string()).collect();
     let mut changed = false;
 
-    let existing_version: usize = get_ini_value(&lines, "general", "config_version")
-        .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(0);
-
-    if existing_version < 4 {
-        let auto_save = get_ini_value(&lines, "screenshot", "auto_save");
-        if auto_save
-            .as_deref()
-            .map(|v| v.trim().is_empty() || v.trim() == "0")
-            .unwrap_or(true)
-            && set_ini_value(&mut lines, "screenshot", "auto_save", "1")
-        {
-            changed = true;
-            log("OK: migrated screenshot auto_save old default 0 -> 1");
-        }
-    }
-
-    if existing_version < 5 {
-        let soft_budget = get_ini_value(&lines, "engine", "long_lookup_soft_budget_ms");
-        if soft_budget
-            .as_deref()
-            .map(|v| v.trim().is_empty() || v.trim() == "4")
-            .unwrap_or(true)
-            && set_ini_value(&mut lines, "engine", "long_lookup_soft_budget_ms", "16")
-        {
-            changed = true;
-            log("OK: migrated long_lookup_soft_budget_ms old default 4 -> 16");
-        }
-    }
-
-    if existing_version < 10 {
-        let mut canonicalized = false;
-        if remove_ini_key(&mut lines, "style", "candidate_layout_variant") {
-            canonicalized = true;
-        }
-        let app_sections = get_app_ini_sections(&lines);
-        let alias_table: &[(&str, &[&str])] = &[
-            ("ascii_mode", &["ascii"]),
-            ("hide_ui", &["hide"]),
-            ("inline_preedit", &["inline"]),
-            ("enhanced_position", &["position"]),
-            ("candidate_topmost", &["topmost"]),
-            ("focus_policy", &["focus"]),
-            ("commit_transport", &["commit", "transport"]),
-            ("game_profile", &["game", "profile", "candidate_profile"]),
-            ("overlay_anchor", &["anchor"]),
-            ("overlay_offset_x", &["offset_x"]),
-            ("overlay_offset_y", &["offset_y"]),
-            ("overlay_scale", &["scale"]),
-            ("overlay_monitor", &["monitor"]),
-            ("overlay_backend", &["backend"]),
-        ];
-        for sec in &app_sections {
-            for (canonical, aliases) in alias_table {
-                if migrate_app_section_alias(&mut lines, sec, canonical, aliases) {
-                    canonicalized = true;
-                }
-            }
-        }
-        if canonicalized {
-            changed = true;
-            log("OK: canonicalized legacy app rule aliases and removed obsolete config keys");
-        }
-    }
-
-    if get_ini_value(&lines, "lexicon", "lexicon_people_names").is_some_and(|value| {
-        kaixin_common::is_legacy_people_names_default(existing_version, &value)
-    }) && remove_ini_key(&mut lines, "lexicon", "lexicon_people_names")
-    {
-        changed = true;
-        log("OK: migrated the old default for the people names lexicon");
-    }
-
     for entry in ENTRIES {
         if add_ini_default_if_missing(&mut lines, entry.section, entry.key, entry.default) {
             changed = true;
@@ -374,7 +211,7 @@ pub fn migrate_user_config(
         backup_user_config(config_path, install_root, log);
         save_text_atomically(config_path, &lines)?;
         log(&format!(
-            "OK: migrated user config defaults and canonicalized legacy keys: {}",
+            "OK: migrated user config defaults: {}",
             config_path.display()
         ));
     } else {
@@ -388,8 +225,26 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    fn get_ini_value(lines: &[String], section: &str, key: &str) -> Option<String> {
+        let mut in_section = false;
+        for line in lines {
+            if let Some(sec) = parse_section_header(line) {
+                in_section = sec.eq_ignore_ascii_case(section);
+                continue;
+            }
+            if in_section {
+                if let Some((k, v)) = split_key_value(line) {
+                    if k.eq_ignore_ascii_case(key) {
+                        return Some(v.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
     #[test]
-    fn migrates_legacy_ini_and_creates_backup() {
+    fn backfills_defaults_updates_version_creates_backup_and_is_idempotent() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -401,7 +256,7 @@ mod tests {
         let ini_path = dir.join("kaixin.ini");
         fs::write(
             &ini_path,
-            "[general]\r\nconfig_version=3\r\n[screenshot]\r\nauto_save=0\r\n[style]\r\ncandidate_layout_variant=compact\r\n[app:notepad.exe]\r\nascii=1\r\ncommit=tsf\r\n",
+            "[general]\r\nconfig_version=14\r\n[style]\r\ntheme=dark\r\n",
         )
         .unwrap();
 
@@ -415,32 +270,31 @@ mod tests {
             Some(CONFIG_VERSION.to_string().as_str())
         );
         assert_eq!(
+            get_ini_value(&migrated_lines, "style", "theme").as_deref(),
+            Some("dark")
+        );
+        assert_eq!(
+            get_ini_value(&migrated_lines, "diagnostics", "log_level").as_deref(),
+            Some("error")
+        );
+        assert_eq!(
             get_ini_value(&migrated_lines, "screenshot", "auto_save").as_deref(),
             Some("1")
         );
-        assert!(!ini_has_key(
-            &migrated_lines,
-            "style",
-            "candidate_layout_variant"
-        ));
-        assert_eq!(
-            get_ini_value(&migrated_lines, "app:notepad.exe", "ascii_mode").as_deref(),
-            Some("1")
-        );
-        assert_eq!(
-            get_ini_value(&migrated_lines, "app:notepad.exe", "commit_transport").as_deref(),
-            Some("tsf")
-        );
-        assert!(!ini_has_key(&migrated_lines, "app:notepad.exe", "ascii"));
+        for entry in ENTRIES {
+            assert!(
+                ini_has_key(&migrated_lines, entry.section, entry.key),
+                "missing backfilled key [{}/{}]",
+                entry.section,
+                entry.key
+            );
+        }
 
-        let backup_exists = fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .any(|e| {
-                e.file_name()
-                    .to_string_lossy()
-                    .starts_with("kaixin.ini.backup.2026.1123.1800.")
-            });
+        let backup_exists = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("kaixin.ini.backup.2026.1123.1800.")
+        });
         assert!(backup_exists);
 
         // Second run must be a no-op.
@@ -449,6 +303,7 @@ mod tests {
         assert!(second_logs
             .iter()
             .any(|m| m.contains("user config migration not needed")));
+        assert_eq!(fs::read_to_string(&ini_path).unwrap(), migrated);
 
         let _ = fs::remove_dir_all(&dir);
     }

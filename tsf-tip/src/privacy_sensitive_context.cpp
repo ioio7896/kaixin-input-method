@@ -72,14 +72,29 @@ HWND CurrentSensitiveFocusWindow() {
   return GetForegroundWindow();
 }
 
+bool IsEditLikeWindowClass(const std::wstring& className) {
+  if (className.empty()) return false;
+  std::wstring lower = className;
+  for (wchar_t& ch : lower) {
+    if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+  }
+  return lower == L"edit" || lower.rfind(L"richedit", 0) == 0;
+}
+
 bool WindowOrParentHasPasswordStyle(HWND hwnd) {
   std::unordered_set<HWND> seen;
   for (HWND current = hwnd; current && IsWindow(current) && seen.insert(current).second;
        current = GetParent(current)) {
-    const LONG_PTR style = GetWindowLongPtrW(current, GWL_STYLE);
-    if ((style & ES_PASSWORD) != 0) return true;
-
     const std::wstring className = WindowClassName(current);
+    // ES_PASSWORD (0x0020) is a class-specific style bit reused by Dialog,
+    // ListView, TreeView, Button, ListBox/ComboBox, and custom frameworks.
+    // Only test ES_PASSWORD on the focused control itself when it is a real
+    // Win32 Edit or RichEdit control.
+    if (current == hwnd && IsEditLikeWindowClass(className)) {
+      const LONG_PTR style = GetWindowLongPtrW(current, GWL_STYLE);
+      if ((style & ES_PASSWORD) != 0) return true;
+    }
+
     if (!className.empty() && (WildcardMatchNoCase(L"*password*", className) ||
                                WildcardMatchNoCase(L"*credential*", className))) {
       return true;

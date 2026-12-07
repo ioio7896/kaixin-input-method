@@ -533,11 +533,13 @@ pub(super) fn run() -> eframe::Result<()> {
         return Ok(());
     }
     let target_hwnd = current_foreground_hwnd();
+    let placement =
+        pinyin_ime::ui_theme::window_placement_for_cursor(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(DEFAULT_WINDOW_SIZE)
-            .with_min_inner_size(MIN_WINDOW_SIZE)
-            .with_title(WINDOW_TITLE),
+        viewport: pinyin_ime::ui_theme::apply_window_placement(
+            egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+            placement,
+        ),
         ..Default::default()
     };
     eframe::run_native(

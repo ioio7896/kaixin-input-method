@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::options::{Options, Variant};
-use crate::{corpus, lexicon_checks, read_utf8, Result};
+use crate::{
+    checks, contracts, corpus, lexicon_checks, publish, read_utf8, stage, tools, validation,
+    verify, version, Result,
+};
 
 const HEADLESS: &[&str] = &[
     "srf_ime_engine",
@@ -58,7 +61,7 @@ pub fn run(options: &Options) -> Result<()> {
 
 fn describe(options: &Options) -> String {
     if options.check {
-        return "Check source encoding, installer sources, corpus and lexicons".into();
+        return "Check source encoding, contracts, installer sources, corpus and lexicons".into();
     }
     let profile = if options.debug { "Debug" } else { "Release" };
     let rust = if options.skip_cargo {
@@ -105,45 +108,59 @@ impl Build<'_> {
             self.command("git")
                 .args(["rev-parse", "--short=12", "HEAD"]),
         )?;
+        let commit = commit.trim();
         self.check_toolchain()?;
+
         if self.options.verify {
             self.run(self.cargo().args(["fmt", "--all", "--", "--check"]))?;
-            self.platform("Check", &[])?;
+            checks::check_release_source_encoding(&self.repo)?;
+            checks::check_installer_sources(&self.repo)?;
+            contracts::check(&self.repo)?;
+            checks::check_shared_rules(&self.repo)?;
+            checks::check_architecture(&self.repo)?;
         }
-        if !self.options.check && (!self.options.skip_cmake || self.options.release) {
-            let mut switches = Vec::new();
+
+        let signing = if !self.options.check {
             if !self.options.skip_cmake {
-                switches.push(("-NativeBuild", None));
+                tools::find_cmake()?;
             }
             if self.options.release {
-                switches.push(("-Installers", None));
+                tools::find_iscc()?;
+                tools::resolve_signing(self.options.sign, self.options.sign_required)?
+            } else {
+                tools::resolve_signing(self.options.sign, self.options.sign_required)?
             }
-            self.platform("Preflight", &switches)?;
-        }
+        } else {
+            tools::SigningConfig {
+                enabled: false,
+                signtool: None,
+                cert_sha1: None,
+                pfx_path: None,
+                pfx_password: None,
+                timestamp_url: None,
+            }
+        };
 
         let shanghai = Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
         let stamp = shanghai.format("%Y%m%d-%H%M%S").to_string();
-        let version = if self.options.release {
-            let version = format!(
+        let release_ver = if self.options.release {
+            let ver = format!(
                 "{}.{}.{}",
                 shanghai.format("%Y"),
                 shanghai.format("%m%d").to_string().parse::<u32>()?,
                 shanghai.format("%H%M").to_string().parse::<u32>()?
             );
-            if self
-                .repo
-                .join(format!("kaixin-source-{version}.zip"))
-                .exists()
-                || dist.join(format!("release-{version}.json")).exists()
+            if self.repo.join(format!("kaixin-source-{ver}.zip")).exists()
+                || dist.join(format!("release-{ver}.json")).exists()
             {
                 return Err(format!(
-                    "version {version} was already published; retry in the next minute"
+                    "version {ver} was already published; retry in the next minute"
                 )
                 .into());
             }
-            self.platform("Version", &[("-Version", Some(&version))])?;
-            println!("Release version {version}");
-            version
+            version::set_release_version(&self.repo, &ver)?;
+            println!("Release version {ver}");
+            ver
         } else {
             read_utf8(&self.repo.join("VERSION"))?.trim().to_owned()
         };
@@ -152,7 +169,7 @@ impl Build<'_> {
             self.clean()?;
         }
         if self.options.regenerate_lexicons {
-            self.platform("RegenerateLexicons", &[])?;
+            self.regenerate_lexicons()?;
         }
         if self.options.rebuild_corpus {
             remove_file(&self.repo.join("pinyin-ime/data/corpus.txt"))?;
@@ -170,82 +187,143 @@ impl Build<'_> {
 
         let work = dist.join(format!(".release-work-{stamp}-{}", std::process::id()));
         fs::create_dir(&work)?;
-        let work_arg = work.to_str().ok_or("build path is not Unicode")?;
+        let result = self.execute_build_stages(dist, &work, commit, &release_ver, &stamp, &signing);
+        let cleanup_res = self.remove_build_directory(&work);
+        result?;
+        cleanup_res
+    }
+
+    fn execute_build_stages(
+        &self,
+        dist: &Path,
+        work: &Path,
+        commit: &str,
+        release_ver: &str,
+        stamp: &str,
+        signing: &tools::SigningConfig,
+    ) -> Result<()> {
         if self.options.verify {
-            self.platform("RustTests", &[("-Work", Some(work_arg))])?;
+            verify::run_rust_verification(&self.repo, work)?;
         }
-        self.rust_artifacts(commit.trim())?;
-        self.native_artifacts(commit.trim())?;
+        self.rust_artifacts(commit)?;
+        self.native_artifacts(commit)?;
         if self.options.check_skins && !self.options.release {
-            self.platform("Skins", &[])?;
+            checks::check_skins(&self.repo)?;
         }
 
-        let bin = env::current_exe()?;
-        let tool = bin.to_str().ok_or("build tool path is not Unicode")?;
-        let mut prepared = None;
+        let tip_x64 = self
+            .repo
+            .join("tsf-tip/build-package")
+            .join(self.profile)
+            .join("srf_tsf_tip.dll");
+        let tip_x86 = self
+            .repo
+            .join("tsf-tip/build-package-x86")
+            .join(self.profile)
+            .join("srf_tsf_tip.dll");
+
+        let mut prepared_variant: Option<&'static str> = None;
         for variant in &self.options.variants {
-            let mut args = vec![
-                ("-Profile", Some(self.profile)),
-                ("-Work", Some(work_arg)),
-                ("-Version", Some(version.as_str())),
-                ("-Stamp", Some(stamp.as_str())),
-                ("-Commit", Some(commit.trim())),
-                ("-Variant", Some(variant.name())),
-                ("-PackageTool", Some(tool)),
-            ];
-            if let Some(previous) = prepared {
-                args.push(("-PreparedVariant", Some(previous)));
-            }
-            if self.options.smoke {
-                args.push(("-Smoke", None));
-            }
-            if self.options.portable {
-                args.push(("-Portable", None));
-            }
-            if self.options.release && self.options.smoke && *variant == Variant::Ime {
-                args.push(("-RuntimeProfile", None));
-            }
-            self.platform("Stage", &args)?;
-            prepared = Some(variant.name());
+            let output_root = dist.join(format!("kaixin-package-{}", variant.name()));
+            let prepared_lexicon_dir =
+                prepared_variant.map(|prev| dist.join(format!("kaixin-package-{prev}/lexicon")));
+            let runtime_profile =
+                self.options.release && self.options.smoke && *variant == Variant::Ime;
+            stage::stage_package(&stage::StageOptions {
+                repo: &self.repo,
+                output_root: &output_root,
+                include_ocr: *variant == Variant::Ocr,
+                profile: self.profile,
+                lexicon_profile: "standard",
+                tip_dll_x64: &tip_x64,
+                tip_dll_x86: &tip_x86,
+                prepared_lexicon_dir: prepared_lexicon_dir.as_deref(),
+                version: release_ver,
+                stamp,
+                commit,
+                variant_name: variant.name(),
+                work_dir: work,
+                smoke: self.options.smoke,
+                runtime_profile,
+                portable: self.options.portable,
+                signing,
+            })?;
+            prepared_variant = Some(variant.name());
         }
+
         if self.options.perf {
-            let p99 = self.options.perf_max_p99.unwrap_or(2000).to_string();
-            let incremental_p99 = self
-                .options
-                .perf_max_incremental_p99
-                .unwrap_or(40000)
-                .to_string();
-            self.platform(
-                "Perf",
-                &[
-                    ("-Work", Some(work_arg)),
-                    ("-Variant", prepared),
-                    ("-MaxP99", Some(&p99)),
-                    ("-MaxIncrementalP99", Some(&incremental_p99)),
-                ],
-            )?;
+            let perf_variant = prepared_variant
+                .ok_or("cannot run --perf-smoke without at least one staged package variant")?;
+            let bin_dir = self.target.join(self.profile.to_ascii_lowercase());
+            let lexicon_dir = dist.join(format!("kaixin-package-{perf_variant}/lexicon"));
+            let max_p99 = u64::from(self.options.perf_max_p99.unwrap_or(2000));
+            let max_incremental_p99 =
+                u64::from(self.options.perf_max_incremental_p99.unwrap_or(40000));
+            validation::run_input_perf(&bin_dir, &lexicon_dir, work, max_p99, max_incremental_p99)?;
         }
+
         if self.options.collect_logs {
-            self.platform("CollectLogs", &[])?;
+            checks::collect_logs(&self.repo)?;
         }
+
         if self.options.release {
             let verification = if self.options.verify && self.options.smoke {
                 "passed"
             } else {
                 "skipped_by_request"
             };
-            let mut args = vec![
-                ("-Work", Some(work_arg)),
-                ("-Version", Some(version.as_str())),
-                ("-Stamp", Some(stamp.as_str())),
-                ("-Verification", Some(verification)),
-            ];
-            if self.options.user_installer {
-                args.push(("-UserInstaller", None));
-            }
-            self.platform("Publish", &args)?;
+            publish::publish_release(
+                &self.repo,
+                work,
+                release_ver,
+                stamp,
+                verification,
+                self.options.user_installer,
+                signing,
+            )?;
         }
-        self.remove_build_directory(&work)?;
+        Ok(())
+    }
+
+    fn regenerate_lexicons(&self) -> Result<()> {
+        let core_dir = self.repo.join("lexicon/core");
+        let zh_ext_dir = self.repo.join("lexicon/zh-ext");
+        fs::create_dir_all(&core_dir)?;
+        for name in [
+            "kaixin_explicit.txt",
+            "kaixin_polyphone.txt",
+            "kaixin_pronunciation_aliases.txt",
+        ] {
+            let src = zh_ext_dir.join(name);
+            let dst = core_dir.join(name);
+            if src.exists() {
+                if dst.exists() {
+                    fs::remove_file(&dst)?;
+                }
+                fs::rename(&src, &dst)?;
+            }
+        }
+        let mut build_ai = self.cargo();
+        build_ai.current_dir(self.repo.join("pinyin-ime")).args([
+            "run",
+            "--locked",
+            "--offline",
+            "--features",
+            "dev-tools",
+            "--bin",
+            "build_ai_lexicons",
+        ]);
+        self.run(&mut build_ai)?;
+
+        let python = tools::find_tool("python.exe", &[])?;
+        for script in [
+            "scripts/optimize_lexicons.py",
+            "scripts/build_short_hot_lexicons.py",
+        ] {
+            let mut cmd = Command::new(&python);
+            cmd.current_dir(&self.repo).arg(self.repo.join(script));
+            self.run(&mut cmd)?;
+        }
         Ok(())
     }
 
@@ -323,11 +401,7 @@ impl Build<'_> {
 
     fn native_artifacts(&self, commit: &str) -> Result<()> {
         if !self.options.skip_cmake {
-            let mut args = vec![("-Profile", Some(self.profile))];
-            if self.options.verify {
-                args.push(("-Verify", None));
-            }
-            self.platform("Native", &args)?;
+            publish::build_native_tsf(&self.repo, self.profile, self.options.verify)?;
         }
         let artifacts = NATIVE_DIRS.into_iter().flat_map(|directory| {
             [
@@ -349,8 +423,12 @@ impl Build<'_> {
     ) -> Result<()> {
         let mut inputs = if component == "native" {
             vec![
-                "crates/kaixin-common/src/candidate_style.rs",
+                "Cargo.toml",
+                "Cargo.lock",
+                "crates/kaixin-tip-ffi",
+                "crates/kaixin-common",
                 "tsf-tip/CMakeLists.txt",
+                "tsf-tip/build_tip_ffi.cmake",
                 "tsf-tip/src",
                 "tsf-tip/include",
                 "tsf-tip/srf_tsf_tip.def",
@@ -497,31 +575,6 @@ impl Build<'_> {
         Ok(())
     }
 
-    fn platform(&self, action: &str, options: &[(&str, Option<&str>)]) -> Result<()> {
-        let mut command = self.command("powershell.exe");
-        command
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(self.repo.join("scripts/release-platform.ps1"))
-            .args(["-Action", action]);
-        for (name, value) in options {
-            command.arg(name).args(value);
-        }
-        if self.options.sign {
-            command.arg("-Sign");
-        }
-        if self.options.sign_required {
-            command.arg("-SignRequired");
-        }
-        command.env("CARGO_TARGET_DIR", &self.target);
-        self.run(&mut command)
-    }
-
     fn command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
         command.current_dir(&self.repo);
@@ -598,6 +651,30 @@ fn release_rustflags(repo: &Path) -> String {
     )
 }
 
+fn has_static_crt_flag(flags: &[String]) -> bool {
+    let mut enabled = false;
+    let mut iter = flags.iter();
+    while let Some(flag) = iter.next() {
+        let spec = if flag == "-C" || flag == "--codegen" {
+            iter.next().map(String::as_str)
+        } else if let Some(rest) = flag.strip_prefix("-C") {
+            Some(rest)
+        } else {
+            flag.strip_prefix("--codegen=")
+        };
+        if let Some(features) = spec.and_then(|s| s.strip_prefix("target-feature=")) {
+            for feature in features.split(',') {
+                match feature {
+                    "+crt-static" => enabled = true,
+                    "-crt-static" => enabled = false,
+                    _ => {}
+                }
+            }
+        }
+    }
+    enabled
+}
+
 fn rustflags<'a>(
     encoded: Option<&str>,
     plain: &str,
@@ -611,6 +688,10 @@ fn rustflags<'a>(
             .collect::<Vec<_>>(),
         None => plain.split_whitespace().map(str::to_owned).collect(),
     };
+    if !has_static_crt_flag(&flags) {
+        flags.push("-C".to_owned());
+        flags.push("target-feature=+crt-static".to_owned());
+    }
     for (path, replacement) in mappings {
         let native = path.to_string_lossy();
         if native.is_empty() {
@@ -641,11 +722,52 @@ mod tests {
             [
                 "--cfg",
                 "example=\"two words\"",
+                "-C",
+                "target-feature=+crt-static",
                 "--remap-path-prefix=G:\\workspace with spaces=/build/kaixin",
                 "--remap-path-prefix=G:/workspace with spaces=/build/kaixin",
             ]
         );
-        assert_eq!(rustflags(Some(""), "--cfg ignored", []), "");
-        assert_eq!(rustflags(None, "-C debuginfo=1", []), "-C\x1fdebuginfo=1");
+        assert_eq!(
+            rustflags(Some(""), "--cfg ignored", []),
+            "-C\x1ftarget-feature=+crt-static"
+        );
+        assert_eq!(
+            rustflags(None, "-C debuginfo=1", []),
+            "-C\x1fdebuginfo=1\x1f-C\x1ftarget-feature=+crt-static"
+        );
+    }
+
+    #[test]
+    fn release_rustflags_enables_static_crt_without_duplicates() {
+        assert_eq!(
+            rustflags(Some("-C\x1ftarget-feature=+crt-static"), "", []),
+            "-C\x1ftarget-feature=+crt-static"
+        );
+        assert_eq!(
+            rustflags(None, "-Ctarget-feature=+crt-static", []),
+            "-Ctarget-feature=+crt-static"
+        );
+        assert_eq!(
+            rustflags(None, "-C target-feature=+sse4.2,+crt-static", []),
+            "-C\x1ftarget-feature=+sse4.2,+crt-static"
+        );
+        assert_eq!(
+            rustflags(None, "--codegen=target-feature=+crt-static", []),
+            "--codegen=target-feature=+crt-static"
+        );
+        assert_eq!(
+            rustflags(None, "-C target-feature=-crt-static", []),
+            "-C\x1ftarget-feature=-crt-static\x1f-C\x1ftarget-feature=+crt-static"
+        );
+
+        let flags = release_rustflags(Path::new("G:\\workspace"));
+        let tokens: Vec<String> = flags.split('\x1f').map(str::to_owned).collect();
+        assert!(has_static_crt_flag(&tokens));
+        if env::var_os("CARGO_ENCODED_RUSTFLAGS").is_none() && env::var_os("RUSTFLAGS").is_none() {
+            assert!(tokens
+                .windows(2)
+                .any(|pair| pair[0] == "-C" && pair[1] == "target-feature=+crt-static"));
+        }
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use pinyin_ime::ui_theme::UiDesignStyle;
+use pinyin_ime::ui_theme::{UiDesignStyle, UiLayoutDensity, UiZoomScale};
 
 #[path = "ui_controls.rs"]
 mod controls;
@@ -33,10 +33,11 @@ const SETTINGS_FONT_SMALL: f32 = 13.0;
 const SETTINGS_FONT_MONOSPACE: f32 = 13.0;
 const SETTINGS_FONT_LOG: f32 = 12.0;
 const SETTINGS_CONTROL_WIDTH: f32 = 200.0;
-const SETTINGS_ROW_HEIGHT: f32 = pinyin_ime::ui_theme::CONTROL_HEIGHT;
-const SETTINGS_ROW_PAD_Y: f32 = 0.0;
-const SETTINGS_RADIUS_FULL: f32 = pinyin_ime::ui_theme::FLOATING_RADIUS;
 const SETTINGS_BUTTON_WIDTH: f32 = 82.0;
+
+fn settings_row_height() -> f32 {
+    pinyin_ime::ui_theme::active_layout_metrics().row_height
+}
 const DEFAULT_SCREENSHOT_DIR_DESCRIPTION: &str = "留空时使用“图片\\Kaixin Screenshots”。";
 const DEFAULT_SCREENSHOT_DIR_HINT: &str = "默认：图片\\Kaixin Screenshots";
 
@@ -114,8 +115,18 @@ impl eframe::App for SettingsApp {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
+        let screen_height = ctx.screen_rect().height();
+        if pinyin_ime::ui_theme::active_layout_density() == UiLayoutDensity::Auto
+            && screen_height > 100.0
+        {
+            pinyin_ime::ui_theme::set_reference_logical_height(screen_height);
+        }
+        let low_dpi = ctx.pixels_per_point() <= 1.05;
         let current_style_key = (
             pinyin_ime::ui_theme::active_design_style(),
+            pinyin_ime::ui_theme::active_layout_density().resolved(),
+            pinyin_ime::ui_theme::active_zoom_scale(),
+            low_dpi,
             ctx.style().visuals.dark_mode,
         );
         if self.applied_style_key != Some(current_style_key) {
@@ -160,6 +171,13 @@ impl eframe::App for SettingsApp {
             egui::Window::new("未保存的更改")
                 .collapsible(false)
                 .resizable(false)
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0_f32, palette.border))
+                        .rounding(egui::Rounding::same(palette.card_radius))
+                        .inner_margin(egui::Margin::same(14.0)),
+                )
                 .constrain_to(dialog_bounds)
                 .max_width(dialog_bounds.width())
                 .max_height(dialog_bounds.height())
@@ -225,17 +243,21 @@ impl eframe::App for SettingsApp {
                                     );
                                 }
                             });
-                        settings_style_picker(ui, self, 148.0);
-                        settings_theme_picker(ui, self, 132.0);
+                        settings_style_picker(ui, self, 140.0);
+                        settings_density_picker(ui, self, 102.0);
+                        settings_zoom_picker(ui, self, 92.0);
+                        settings_theme_picker(ui, self, 124.0);
                     });
                     if self.active_section != previous_section {
                         self.reset_section_scroll = true;
                     }
                 });
         } else {
+            let nav_metrics = pinyin_ime::ui_theme::active_layout_metrics();
+            let caption_font_size = if low_dpi { 12.0 } else { 11.0 };
             egui::SidePanel::left("settings_nav")
                 .resizable(false)
-                .exact_width(SETTINGS_NAV_WIDTH)
+                .exact_width(nav_metrics.nav_width)
                 .show_separator_line(false)
                 .frame(
                     egui::Frame::none()
@@ -251,9 +273,10 @@ impl eframe::App for SettingsApp {
                         Stroke::new(1.0_f32, palette.border_subtle),
                     );
                     fluent_nav_header(ui);
-                    ui.add_space(8.0);
+                    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+                    ui.add_space(metrics.section_gap);
 
-                    let bottom_reserved = SETTINGS_ROW_HEIGHT * 2.0 + 26.0;
+                    let bottom_reserved = metrics.row_height * 3.0 + 36.0;
                     let nav_height = (ui.available_height() - bottom_reserved).max(80.0);
                     egui::ScrollArea::vertical()
                         .max_height(nav_height)
@@ -265,33 +288,55 @@ impl eframe::App for SettingsApp {
                             for section in SettingsSection::ALL {
                                 if section.nav_group() != current_group {
                                     if !current_group.is_empty() {
-                                        ui.add_space(8.0);
+                                        ui.add_space(metrics.nav_group_gap * 0.5);
+                                        let sep_rect = ui
+                                            .allocate_exact_size(
+                                                egui::vec2(ui.available_width(), 1.0),
+                                                egui::Sense::hover(),
+                                            )
+                                            .0;
+                                        let sep_y =
+                                            ui.painter().round_to_pixel_center(sep_rect.center().y);
+                                        ui.painter().hline(
+                                            sep_rect.left() + 4.0..=sep_rect.right() - 4.0,
+                                            sep_y,
+                                            Stroke::new(1.0_f32, palette.border_subtle),
+                                        );
+                                        ui.add_space(metrics.nav_group_gap * 0.6);
                                     }
                                     current_group = section.nav_group();
                                     ui.label(
                                         RichText::new(current_group)
-                                            .size(11.0)
+                                            .size(caption_font_size)
                                             .color(palette.muted),
                                     );
                                     ui.add_space(3.0);
                                 }
                                 nav_item(ui, &mut self.active_section, section, &self.model);
-                                ui.add_space(2.0);
+                                ui.add_space(metrics.nav_item_gap);
                             }
                             if self.active_section != previous_section {
                                 self.reset_section_scroll = true;
                             }
-                            ui.add_space(8.0);
+                            ui.add_space(metrics.nav_group_gap);
                             ui.label(
-                                RichText::new("隐私说明：配置与日志仅保存在本机。")
-                                    .strong()
-                                    .small()
+                                RichText::new("本地存储 · 仅保存在本机")
+                                    .size(caption_font_size)
                                     .color(palette.muted),
-                            );
+                            )
+                            .on_hover_text("隐私说明：配置、词库与日志均仅保存在本机，不会上传。");
                         });
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                         let picker_width = ui.available_width();
                         settings_theme_picker(ui, self, picker_width);
+                        ui.add_space(2.0);
+                        ui.horizontal(|ui| {
+                            let gap = 4.0;
+                            ui.spacing_mut().item_spacing.x = gap;
+                            let half = ((picker_width - gap) * 0.5).max(56.0);
+                            settings_density_picker(ui, self, half);
+                            settings_zoom_picker(ui, self, (picker_width - gap - half).max(52.0));
+                        });
                         ui.add_space(2.0);
                         settings_style_picker(ui, self, picker_width);
                         ui.separator();
@@ -351,7 +396,66 @@ fn settings_style_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32) {
             }
         });
     if selected != previous {
-        app.queue_design_style_change(selected, None);
+        apply_style_pack_with_candidate_skin(app, selected, ui.visuals().dark_mode, None);
+        ui.ctx().request_repaint();
+    }
+}
+
+fn apply_style_pack_with_candidate_skin(
+    app: &mut SettingsApp,
+    style: UiDesignStyle,
+    dark_mode: bool,
+    status: Option<String>,
+) {
+    let effective_dark = style == UiDesignStyle::LinearDark || dark_mode;
+    app.model.candidate_skin_file = style.matched_candidate_skin(effective_dark).to_string();
+    app.queue_design_style_change(style, status);
+}
+
+fn settings_density_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32) {
+    let previous = pinyin_ime::ui_theme::active_layout_density();
+    let mut selected = app.pending_layout_density.unwrap_or(previous);
+    let label = if width < 96.0 {
+        selected.label().to_string()
+    } else {
+        format!("布局：{}", selected.label())
+    };
+    ComboBox::from_id_salt("settings_layout_density")
+        .selected_text(label)
+        .width(width)
+        .truncate()
+        .show_settings(ui, |ui| {
+            for candidate in UiLayoutDensity::ALL {
+                ui.selectable_value(&mut selected, candidate, candidate.label())
+                    .on_hover_text(candidate.subtitle());
+            }
+        });
+    if selected != previous {
+        app.queue_layout_density_change(selected);
+        ui.ctx().request_repaint();
+    }
+}
+
+fn settings_zoom_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32) {
+    let previous = pinyin_ime::ui_theme::active_zoom_scale();
+    let mut selected = app.pending_zoom_scale.unwrap_or(previous);
+    let label = if width < 96.0 {
+        selected.label().to_string()
+    } else {
+        format!("缩放：{}", selected.label())
+    };
+    ComboBox::from_id_salt("settings_zoom_scale")
+        .selected_text(label)
+        .width(width)
+        .truncate()
+        .show_settings(ui, |ui| {
+            for candidate in UiZoomScale::ALL {
+                ui.selectable_value(&mut selected, candidate, candidate.label())
+                    .on_hover_text("在系统 DPI 缩放基础上额外微调设置页界面比例");
+            }
+        });
+    if selected != previous {
+        app.queue_zoom_scale_change(selected);
         ui.ctx().request_repaint();
     }
 }
@@ -409,17 +513,21 @@ fn settings_content_ui(
     if app.search_focus_target.is_some() {
         ui.ctx().request_repaint_after(Duration::from_millis(80));
     }
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+    let base_margin_x = if ui.available_width() < 480.0 {
+        metrics.content_margin_x.min(12.0)
+    } else {
+        metrics.content_margin_x
+    };
+    let max_width = SETTINGS_CONTENT_MAX_WIDTH.max(metrics.content_max_width);
+    let extra_side_pad = ((ui.available_width() - base_margin_x * 2.0 - max_width) * 0.5).max(0.0);
     egui::Frame::none()
         .inner_margin(egui::Margin::symmetric(
-            if ui.available_width() < 480.0 {
-                12.0
-            } else {
-                16.0
-            },
-            12.0,
+            base_margin_x + extra_side_pad,
+            metrics.content_margin_y,
         ))
         .show(ui, |ui| {
-            let content_width = ui.available_width().min(SETTINGS_CONTENT_MAX_WIDTH);
+            let content_width = ui.available_width().min(max_width);
             ui.set_width(content_width);
             if let Some(page) = active_tool_page(app) {
                 app.tool_page = page;
@@ -431,14 +539,14 @@ fn settings_content_ui(
             }
             section_header(ui, app);
             settings_search_ui(ui, app, true);
-            ui.add_space(4.0);
+            ui.add_space(metrics.section_gap * 0.5);
             match app.active_section {
                 SettingsSection::Appearance => appearance_page_tabs(ui, app),
                 SettingsSection::Learning => lexicon_page_tabs(ui, app),
                 SettingsSection::System => system_page_tabs(ui, app),
                 _ => {}
             }
-            ui.add_space(8.0);
+            ui.add_space(metrics.section_gap);
 
             let reset_scroll = app.reset_section_scroll;
             app.reset_section_scroll = false;
@@ -482,33 +590,40 @@ pub(super) fn fluent_palette(ui: &egui::Ui) -> FluentPalette {
 
 fn settings_action_buttons(ui: &mut egui::Ui, app: &mut SettingsApp, is_dirty: bool) {
     ui.horizontal_wrapped(|ui| {
-        ui.menu_button("更多", |ui| {
-            ui.set_min_width(150.0);
-            if ui.button(OPEN_CFG_CN).clicked() {
-                app.open_config_dir();
-                ui.close_menu();
-            }
-            if ui.button("恢复全部默认").clicked() {
-                let confirmed = matches!(
-                    rfd::MessageDialog::new()
-                        .set_title("恢复全部默认设置")
-                        .set_description("这会重置所有输入、外观、工具、兼容和隐私选项。用户词库和历史数据不会被删除。")
-                        .set_level(rfd::MessageLevel::Warning)
-                        .set_buttons(rfd::MessageButtons::OkCancel)
-                        .show(),
-                    rfd::MessageDialogResult::Ok
-                );
-                if confirmed { app.reset_defaults(); }
-                ui.close_menu();
-            }
-        });
+        controls::menu_button(
+            ui,
+            "settings_footer_more_menu",
+            "更多",
+            ButtonKind::Secondary,
+            |ui, close| {
+                if controls::menu_item_button(ui, OPEN_CFG_CN, false).clicked() {
+                    app.open_config_dir();
+                    *close = true;
+                }
+                if controls::menu_item_button(ui, "恢复全部默认", true).clicked() {
+                    let confirmed = matches!(
+                        rfd::MessageDialog::new()
+                            .set_title("恢复全部默认设置")
+                            .set_description("这会重置所有输入、外观、工具、兼容和隐私选项。用户词库和历史数据不会被删除。")
+                            .set_level(rfd::MessageLevel::Warning)
+                            .set_buttons(rfd::MessageButtons::OkCancel)
+                            .show(),
+                        rfd::MessageDialogResult::Ok
+                    );
+                    if confirmed {
+                        app.reset_defaults();
+                    }
+                    *close = true;
+                }
+            },
+        );
         if is_dirty {
             if outline_button(ui, "放弃修改").clicked() {
                 app.model = app.last_saved_model.clone();
                 app.status = "已撤销未保存更改。".to_string();
             }
         } else {
-            ui.allocate_space(egui::vec2(SETTINGS_BUTTON_WIDTH, SETTINGS_ROW_HEIGHT));
+            ui.allocate_space(egui::vec2(SETTINGS_BUTTON_WIDTH, settings_row_height()));
         }
         if ui.add_enabled(is_dirty, button(SAVE_CN, ButtonKind::Primary)).clicked() {
             let _ = app.save();
@@ -602,7 +717,7 @@ fn settings_footer_ui(
         ui.horizontal(|ui| {
             ui.add_space((width - actions_width).max(0.0));
             ui.allocate_ui_with_layout(
-                egui::vec2(actions_width, SETTINGS_ROW_HEIGHT),
+                egui::vec2(actions_width, settings_row_height()),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_width(actions_width);
@@ -659,11 +774,7 @@ fn fluent_nav_header(ui: &mut egui::Ui) {
                     .strong()
                     .size(SETTINGS_FONT_BRAND_TITLE),
             );
-            let sub = if palette.style == pinyin_ime::ui_theme::UiDesignStyle::TactileIndustrial {
-                format!("KX-05 · v{}", env!("CARGO_PKG_VERSION"))
-            } else {
-                format!("设置 · v{}", env!("CARGO_PKG_VERSION"))
-            };
+            let sub = format!("设置 · v{}", env!("CARGO_PKG_VERSION"));
             ui.label(RichText::new(sub).small().color(palette.muted));
         });
     });
@@ -840,6 +951,12 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
 
 pub(super) fn enforce_settings_min_font_size(ctx: &egui::Context) {
     let active_style = pinyin_ime::ui_theme::active_design_style();
+    let low_dpi = ctx.pixels_per_point() <= 1.05;
+    let min_small_font = if low_dpi {
+        12.0
+    } else {
+        SETTINGS_MIN_HINT_FONT
+    };
     for (theme, dark_mode) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
         ctx.style_mut_of(theme, |style| {
             style.text_styles.insert(
@@ -854,21 +971,37 @@ pub(super) fn enforce_settings_min_font_size(ctx: &egui::Context) {
                 .insert(TextStyle::Button, FontId::proportional(SETTINGS_FONT_BODY));
             style.text_styles.insert(
                 TextStyle::Small,
-                FontId::proportional(SETTINGS_FONT_SMALL.max(SETTINGS_MIN_HINT_FONT)),
+                FontId::proportional(SETTINGS_FONT_SMALL.max(min_small_font)),
             );
             style.text_styles.insert(
                 TextStyle::Monospace,
                 FontId::monospace(SETTINGS_FONT_MONOSPACE),
             );
-            style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-            style.spacing.button_padding = egui::vec2(7.0, 3.0);
+            let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+            style.spacing.item_spacing = egui::vec2(metrics.item_spacing_x, metrics.item_spacing_y);
+            style.spacing.button_padding = egui::vec2(metrics.button_pad_x, metrics.button_pad_y);
             style.spacing.icon_width = 16.0;
             style.spacing.icon_width_inner = 10.0;
             style.interaction.tooltip_delay = 0.35;
             style.spacing.tooltip_width = 420.0;
-            style.spacing.interact_size.y = SETTINGS_ROW_HEIGHT;
+            style.spacing.interact_size.y = metrics.row_height;
+            style.spacing.scroll.bar_width = match active_style {
+                UiDesignStyle::MacosBento => 7.0,
+                UiDesignStyle::LinearDark => 5.0,
+                _ => 6.0,
+            };
+            style.spacing.scroll.floating = true;
 
-            let palette = FluentPalette::for_style(active_style, dark_mode);
+            let mut palette = FluentPalette::for_style(active_style, dark_mode);
+            if low_dpi && !dark_mode {
+                let [r, g, b, a] = palette.muted.to_array();
+                palette.muted = Color32::from_rgba_unmultiplied(
+                    (f32::from(r) * 0.86).round() as u8,
+                    (f32::from(g) * 0.86).round() as u8,
+                    (f32::from(b) * 0.86).round() as u8,
+                    a,
+                );
+            }
             pinyin_ime::ui_theme::apply_palette_to_visuals(&mut style.visuals, palette);
         });
     }
@@ -1043,8 +1176,8 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         lexicon_page: None,
     },
     SettingsSearchEntry {
-        title: "界面视觉风格",
-        hint: "5 款设置页与工具箱设计风格（默认风格 5 工业硬件风）",
+        title: "整套主题风格",
+        hint: "设置页、工具窗与候选栏一体化风格",
         keywords: "style design 风格 工业 云母 bento linear 水墨",
         section: SettingsSection::Appearance,
         tool_page: None,
@@ -1216,7 +1349,7 @@ fn settings_search_ui(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
         };
         let width = (ui.available_width() - clear_space).max(1.0);
         let search_response = ui.add_sized(
-            [width, SETTINGS_ROW_HEIGHT],
+            [width, settings_row_height()],
             text_field(
                 TextEdit::singleline(&mut app.settings_search).hint_text("搜索设置 (Ctrl+F)"),
             ),
@@ -1249,8 +1382,9 @@ fn settings_search_ui(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
         if matches > 6 {
             break;
         }
-        let response = ui.selectable_label(false, format!("{}  ·  {}", entry.title, entry.hint));
-        if response.clicked() {
+        if controls::menu_item_button(ui, &format!("{}  ·  {}", entry.title, entry.hint), false)
+            .clicked()
+        {
             navigate_to_search_entry(app, entry);
         }
     }
@@ -1556,8 +1690,7 @@ fn tool_row(
 }
 
 fn status_dot(ui: &mut egui::Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 4.0, color);
+    controls::status_indicator(ui, color);
 }
 
 #[derive(Clone, Copy)]
@@ -1584,7 +1717,7 @@ fn status_badge(ui: &mut egui::Ui, tone: StatusTone, text: &str) {
     egui::Frame::none()
         .fill(fill)
         .stroke(Stroke::new(1.0_f32, color))
-        .rounding(SETTINGS_RADIUS_FULL)
+        .rounding(palette.badge_radius)
         .inner_margin(egui::Margin::symmetric(8.0, 4.0))
         .show(ui, |ui| {
             ui.set_max_width(max_width);
@@ -1728,7 +1861,7 @@ fn setting_text(
     requirement: RestartRequirement,
 ) {
     ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), SETTINGS_ROW_HEIGHT),
+        egui::vec2(ui.available_width(), settings_row_height()),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.add(
@@ -1784,7 +1917,7 @@ fn setting_slider_usize(
             .max(40.0);
         controls::slider(ui, value, range.clone(), track_width);
         ui.add_sized(
-            [numeric_width, SETTINGS_ROW_HEIGHT],
+            [numeric_width, settings_row_height()],
             egui::DragValue::new(value).range(range).speed(1.0),
         );
     });
@@ -1805,7 +1938,7 @@ fn setting_slider_f64(
             .max(40.0);
         controls::slider(ui, value, range.clone(), track_width);
         ui.add_sized(
-            [numeric_width, SETTINGS_ROW_HEIGHT],
+            [numeric_width, settings_row_height()],
             egui::DragValue::new(value).range(range).speed(0.01),
         );
     });
@@ -1851,8 +1984,9 @@ fn setting_spec_row_enabled(
 ) {
     // Reserve a paint slot before the row's controls so the highlight stays behind them.
     let highlight = ui.painter().add(egui::Shape::Noop);
+    let row_pad_y = pinyin_ime::ui_theme::active_layout_metrics().row_pad_y;
     let response = egui::Frame::none()
-        .inner_margin(egui::Margin::symmetric(0.0, SETTINGS_ROW_PAD_Y))
+        .inner_margin(egui::Margin::symmetric(0.0, row_pad_y))
         .show(ui, |ui| {
             responsive_settings_row(
                 ui,
@@ -2197,10 +2331,12 @@ fn candidate_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp, request_real_prev
         request_real_preview,
         app.appearance_page,
     ) {
-        app.queue_design_style_change(
+        apply_style_pack_with_candidate_skin(
+            app,
             selected_style,
+            ui.visuals().dark_mode,
             Some(format!(
-                "已切换设置页与工具箱视觉风格：{}",
+                "已切换整套主题风格：{}（候选栏同步匹配，保存后生效）",
                 selected_style.label()
             )),
         );

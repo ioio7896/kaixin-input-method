@@ -33,7 +33,10 @@
     "cod.exe",
     "cod22-cod.exe",
     "modernwarfare*.exe",
-    "bf*.exe",
+    "bf1.exe",
+    "bf4.exe",
+    "bfv.exe",
+    "bf2042.exe",
     "titanfall2.exe",
     "pubg*.exe",
     "tarkov.exe",
@@ -46,7 +49,6 @@
     "rdr2.exe",
     "warframe.x64.exe",
     "pathofexile*.exe",
-    "poe*.exe",
     "diablo iv.exe",
     "diabloiii64.exe",
     "sekiro.exe",
@@ -60,14 +62,14 @@
     "tekken8.exe",
     "streetfighter6.exe",
     "nba2k*.exe",
-    "fc*.exe",
+    "fc24.exe",
+    "fc25.exe",
+    "fc26.exe",
     "eafc*.exe"
   ],
   "window_classes": [
     "UnityWndClass",
     "UnrealWindow",
-    "SDL_app",
-    "GLFW30",
     "Valve001",
     "LaunchUnrealUWindowsClient"
   ]

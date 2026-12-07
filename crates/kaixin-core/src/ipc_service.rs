@@ -46,7 +46,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT,
+    PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES,
+    PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE};
 use windows_sys::Win32::System::IO::{
@@ -62,11 +63,11 @@ const PIPE_HEADER_IO_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 // A TIP process keeps its engine pipe open for the lifetime of the host process.
 // Modern Windows sessions can therefore have far more than 16 clients (browser
 // renderers, the shell, editors, and input hosts all load the TIP independently).
-// Keep one named-pipe instance in reserve for the listener: if active clients
-// are allowed to consume every instance, CreateNamedPipeW repeatedly fails and
-// the listener eventually treats normal saturation as a fatal service failure.
-const PIPE_MAX_INSTANCES: u32 = 128;
-const PIPE_MAX_ACTIVE_CLIENTS: usize = PIPE_MAX_INSTANCES as usize - 1;
+// CreateNamedPipeW only accepts 1..=254 or PIPE_UNLIMITED_INSTANCES (255), so
+// use PIPE_UNLIMITED_INSTANCES at the Win32 layer and enforce our 512-client
+// cap in ActivePipeClient without risking ERROR_PIPE_BUSY listener exhaustion.
+const PIPE_MAX_INSTANCES: u32 = PIPE_UNLIMITED_INSTANCES;
+const PIPE_MAX_ACTIVE_CLIENTS: usize = 512;
 const MAX_BRIDGE_INPUT_UNITS: usize = 256;
 const MAX_LEARN_PHRASE_UNITS: usize = 512;
 const MAX_SELECTION_FEEDBACK_SKIPPED: usize = 64;
@@ -265,7 +266,18 @@ static LOOKUP_MODEL: ArcSwapOption<PublishedLookup> = ArcSwapOption::const_empty
 struct SharedEngine {
     engine: Option<PinyinEngine>,
     target_dir: Option<PathBuf>,
-    dictionary_error: Option<String>,
+}
+
+fn log_compiled_model_unhealthy_if_needed(context: &'static str) {
+    if !crate::compiled_data::compiled_model_healthy() {
+        let detail = crate::compiled_data::compiled_model_diagnostic()
+            .unwrap_or_else(|| "error=compiled_model_empty".to_string());
+        runtime_log::log_engine(
+            RuntimeLogLevel::Error,
+            "srf_compiled_model_unavailable",
+            format!("context={context} {detail}"),
+        );
+    }
 }
 
 fn perf_log_enabled() -> bool {
@@ -302,19 +314,13 @@ impl SharedEngine {
                         runtime_log::log_engine(
                             RuntimeLogLevel::Error,
                             "srf_user_dict_open_failed",
-                            error.to_string(),
+                            format!("fallback=ephemeral_memory error={error}"),
                         );
-                        self.dictionary_error = Some(error.to_string());
+                        engine.attach_user_dictionary(UserLexicon::default());
                     }
                 }
             }
-            if let Some(error) = crate::compiled_data::compiled_model_error() {
-                runtime_log::log_engine(
-                    RuntimeLogLevel::Error,
-                    "srf_compiled_model_unavailable",
-                    error,
-                );
-            }
+            log_compiled_model_unhealthy_if_needed("install_model");
             self.engine = Some(engine);
         }
         self.target_dir = trusted_dir;
@@ -337,9 +343,6 @@ impl SharedEngine {
     }
 
     fn engine_mut(&mut self) -> Result<&mut PinyinEngine, String> {
-        if let Some(error) = &self.dictionary_error {
-            return Err(format!("user dictionary unavailable: {error}"));
-        }
         self.engine
             .as_mut()
             .ok_or_else(|| "shared engine is not initialized".to_string())
@@ -1242,6 +1245,7 @@ pub fn start_engine_service() {
                 error.to_string(),
             );
         }
+        log_compiled_model_unhealthy_if_needed("engine_service_start");
         SERVICE_OWNER.store(true, Ordering::Release);
         clipboard_store::start_store_owner();
         let _ = std::thread::Builder::new()
@@ -1682,26 +1686,88 @@ fn listen_loop_inner(access_mode: PipeAccessMode) {
 
 fn ensure_engine_capability_file() -> io::Result<()> {
     use std::os::windows::io::FromRawHandle;
-    use windows_sys::Win32::Foundation::GENERIC_WRITE;
-    use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, MoveFileExW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, MOVEFILE_WRITE_THROUGH,
+    use windows_sys::Win32::Foundation::{
+        ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, GENERIC_WRITE,
     };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, MoveFileExW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, MOVEFILE_REPLACE_EXISTING,
+        MOVEFILE_WRITE_THROUGH,
+    };
+
+    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
     let path =
         capability_path().ok_or_else(|| io::Error::other("missing engine capability path"))?;
-    if path.is_file() {
-        return Ok(());
+
+    let read_with_retry = || {
+        const BACKOFF_MS: [u64; 3] = [10, 20, 30];
+        let mut last_err = None;
+        for attempt in 0..=BACKOFF_MS.len() {
+            match read_engine_capability_token() {
+                Ok(token) => return Ok(token),
+                Err(err)
+                    if matches!(
+                        err.raw_os_error(),
+                        Some(code)
+                            if code == ERROR_SHARING_VIOLATION as i32
+                                || code == ERROR_LOCK_VIOLATION as i32
+                    ) =>
+                {
+                    if let Some(&delay) = BACKOFF_MS.get(attempt) {
+                        std::thread::sleep(Duration::from_millis(delay));
+                        last_err = Some(err);
+                        continue;
+                    }
+                    return Err(err);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| io::Error::other("capability read failed")))
+    };
+
+    let mut replace_broken_existing = false;
+    match read_with_retry() {
+        Ok(mut token) => {
+            zeroize_string(&mut token);
+            // Heal/upgrade legacy TokenLogonSid-locked files to persistent
+            // TokenUser ACL before the next reboot.
+            let _ = crate::windows_security::repair_file_dacl_to_current_user(&path);
+            return Ok(());
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => {
+            // Attempt to heal files locked to a stale TokenLogonSid from an
+            // earlier boot before deciding to regenerate.
+            let _ = crate::windows_security::repair_file_dacl_to_current_user(&path);
+            match read_with_retry() {
+                Ok(mut token) => {
+                    zeroize_string(&mut token);
+                    return Ok(());
+                }
+                Err(retry_err) if retry_err.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    replace_broken_existing = true;
+                }
+            }
+        }
     }
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let token = zeroize::Zeroizing::new(crate::windows_security::generate_capability_token()?);
     let protected =
         crate::windows_security::dpapi_protect_with_magic(CAPABILITY_MAGIC, token.as_bytes())?;
-    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let stamp = SystemTime::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_nanos();
+    let temp = path.with_extension(format!("{}.{}.{}.tmp", std::process::id(), stamp, seq));
     let temp_wide = wide_os_path(&temp);
     let path_wide = wide_os_path(&path);
-    let security = crate::windows_security::LocalLogonPipeSecurity::new()?;
+    let security = crate::windows_security::CurrentUserFileSecurity::new()?;
     let handle = unsafe {
         CreateFileW(
             temp_wide.as_ptr(),
@@ -1716,28 +1782,45 @@ fn ensure_engine_capability_file() -> io::Result<()> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // CREATE_NEW confines writes to our temporary file. Publication never
-    // replaces a capability another TIP or engine already installed.
+    // CREATE_NEW confines writes to our unique temporary file. Fresh
+    // publication omits MOVEFILE_REPLACE_EXISTING so a concurrent valid
+    // publisher is preserved; verified-broken files are atomically replaced.
     let mut file = unsafe { std::fs::File::from_raw_handle(handle as _) };
     let written = file.write_all(&protected).and_then(|()| file.sync_all());
     drop(file);
+    let move_flags = if replace_broken_existing {
+        MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
     let result = written.and_then(|()| {
-        if unsafe {
-            MoveFileExW(
-                temp_wide.as_ptr(),
-                path_wide.as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        } == 0
-        {
-            let error = io::Error::last_os_error();
-            if path.is_file() {
-                Ok(())
-            } else {
-                Err(error)
+        if unsafe { MoveFileExW(temp_wide.as_ptr(), path_wide.as_ptr(), move_flags) } != 0 {
+            if replace_broken_existing {
+                if let Ok(mut cache) = CAPABILITY_CACHE.lock() {
+                    if let Some((_, _, mut old)) = cache.take() {
+                        zeroize_string(&mut old);
+                    }
+                }
             }
-        } else {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if replace_broken_existing {
+            let _ = std::fs::remove_file(&path);
+            if unsafe { MoveFileExW(temp_wide.as_ptr(), path_wide.as_ptr(), move_flags) } != 0 {
+                if let Ok(mut cache) = CAPABILITY_CACHE.lock() {
+                    if let Some((_, _, mut old)) = cache.take() {
+                        zeroize_string(&mut old);
+                    }
+                }
+                return Ok(());
+            }
+            Err(error)
+        } else if let Ok(mut existing) = read_with_retry() {
+            zeroize_string(&mut existing);
             Ok(())
+        } else {
+            Err(error)
         }
     });
     let _ = std::fs::remove_file(temp);
@@ -2145,6 +2228,12 @@ fn append_lookup_text(out: &mut Vec<u8>, value: &str) {
 }
 
 fn handle_health(access_mode: PipeAccessMode) -> (i32, Vec<u8>) {
+    static HEALTH_MODEL_ERROR_LOGGED: OnceLock<()> = OnceLock::new();
+    if !crate::compiled_data::compiled_model_healthy() {
+        HEALTH_MODEL_ERROR_LOGGED.get_or_init(|| {
+            log_compiled_model_unhealthy_if_needed("health_check");
+        });
+    }
     let model = LOOKUP_MODEL.load();
     let loaded = model.is_some();
     let target_dir = model.as_ref().and_then(|model| model.target_dir.clone());

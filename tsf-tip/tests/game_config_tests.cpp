@@ -1,7 +1,10 @@
 #include <windows.h>
 #include <cstdlib>
+#include <cwchar>
 #include <iostream>
 #include <string>
+#include "game_field_registry.h"
+#include "game_rules.generated.h"
 #include "ime_config.h"
 
 extern "C" void SrfTip_BackgroundWorkerAddRef() {
@@ -9,7 +12,73 @@ extern "C" void SrfTip_BackgroundWorkerAddRef() {
 extern "C" void SrfTip_BackgroundWorkerRelease() {
 }
 
+static bool TestFieldRegistry() {
+  // Use a newly-created volatile key outside the actual game settings tree.
+  const auto path = L"Software\\KaixinFieldTest_" + std::to_wstring(GetCurrentProcessId()) + L"_" +
+                    std::to_wstring(GetTickCount64());
+  HKEY key = nullptr;
+  DWORD disposition = 0;
+  const auto status =
+      RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, REG_OPTION_VOLATILE,
+                      KEY_SET_VALUE, nullptr, &key, &disposition);
+  if (status != ERROR_SUCCESS) return false;
+  if (disposition != REG_CREATED_NEW_KEY) {
+    RegCloseKey(key);
+    return false;
+  }
+  constexpr std::uint64_t chat = 0x100000001ULL, search = 0x200000001ULL, legacy = 42;
+  bool ok = RegSetValueExW(key, L"FieldSignature", 0, REG_QWORD,
+                           reinterpret_cast<const BYTE*>(&legacy), sizeof(legacy)) == ERROR_SUCCESS;
+  RegCloseKey(key);
+  // Every read below reopens the key through the same path used on a fresh TIP activation.
+  ok = ok && SrfReadGameFieldProfile(path, legacy) == 1 &&
+       SrfReadGameFieldProfile(path, chat) == 0 && SrfWriteGameFieldProfile(path, chat, 1) &&
+       SrfWriteGameFieldProfile(path, search, 0x22) && SrfReadGameFieldProfile(path, chat) == 1 &&
+       SrfReadGameFieldProfile(path, search) == 0x22;
+  ok = ok && SrfWriteGameFieldProfile(path, chat, 0x13) &&
+       SrfReadGameFieldProfile(path, chat) == 0x13 &&
+       SrfReadGameFieldProfile(path, search) == 0x22 && SrfReadGameFieldProfile(path, legacy) == 1;
+  ok = ok && SrfWriteGameFieldProfile(path, legacy, 0x24) &&
+       SrfReadGameFieldProfile(path, legacy) == 0x24 && SrfReadGameFieldProfile(path, chat) == 0x13;
+  return RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS && ok;
+}
+
+static bool TestBuiltinGameRules() {
+  auto hasProcess = [](const wchar_t* expected) {
+    for (const auto* entry : SrfGameRules::BUILTIN_GAME_PROCESSES) {
+      if (_wcsicmp(entry, expected) == 0) return true;
+    }
+    return false;
+  };
+  auto hasClass = [](const wchar_t* expected) {
+    for (const auto* entry : SrfGameRules::BUILTIN_GAME_CLASSES) {
+      if (_wcsicmp(entry, expected) == 0) return true;
+    }
+    return false;
+  };
+
+  if (hasProcess(L"bf*.exe") || hasProcess(L"fc*.exe") || hasProcess(L"poe*.exe")) return false;
+  for (const wchar_t* expected : {L"bf1.exe", L"bf4.exe", L"bfv.exe", L"bf2042.exe", L"fc24.exe",
+                                  L"fc25.exe", L"fc26.exe", L"pathofexile*.exe", L"eafc*.exe"}) {
+    if (!hasProcess(expected)) return false;
+  }
+  if (hasClass(L"GLFW30") || hasClass(L"SDL_app")) return false;
+  for (const wchar_t* expected :
+       {L"UnityWndClass", L"UnrealWindow", L"Valve001", L"LaunchUnrealUWindowsClient"}) {
+    if (!hasClass(expected)) return false;
+  }
+  return true;
+}
+
 int main() {
+  if (!TestBuiltinGameRules()) {
+    std::cerr << "Builtin game rules verification failed\n";
+    return 1;
+  }
+  if (!TestFieldRegistry()) {
+    std::cerr << "Game input field registry round trip failed\n";
+    return 1;
+  }
   wchar_t directory[MAX_PATH] = {}, file[MAX_PATH] = {};
   if (!GetTempPathW(MAX_PATH, directory) || !GetTempFileNameW(directory, L"kxg", 0, file)) return 1;
   const char* modes[] = {"manual", "passthrough", "chinese", "auto_text"};
@@ -25,7 +94,7 @@ int main() {
         "\r\n[app:mygame.exe]\r\ngame_profile=compact\r\ngame_input_mode=" + modes[i] +
         "\r\ncommit_transport=clipboard_paste\r\noverlay_anchor=bottom_left\r\n"
         "game_enter_behavior=stay\r\ngame_auto_uia=0\r\ngame_status_indicator=0\r\n"
-        "game_shift_toggle=0\r\n"
+        "game_shift_toggle=0\r\ngame_enter_select_candidate=0\r\n"
         "game_chat_open_key=Enter\r\ngame_chat_close_key=Escape\r\noverlay_force_ui=1\r\n";
     HANDLE handle =
         CreateFileW(file, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -49,7 +118,8 @@ int main() {
          app->gameInputMode == expected[i] && app->hasCommitTransport &&
          app->commitTransport == SrfCommitTransport::ClipboardPaste &&
          app->overlayAnchor == SrfOverlayAnchor::BottomLeft && config.input.gameModeHotkey.enabled;
-    ok = ok && app && app->hasGameEnterBehavior &&
+    ok = ok && app && app->hasGameEnterSelectCandidate && !app->gameEnterSelectCandidate &&
+         config.compatibility.gameEnterSelectCandidate && app->hasGameEnterBehavior &&
          app->gameEnterBehavior == SrfGameEnterBehavior::Stay && app->hasGameAutoUia &&
          !app->gameAutoUia && app->hasGameStatusIndicator && !app->gameStatusIndicator &&
          app->hasGameShiftToggle && !app->gameShiftToggle && app->gameChatOpenKey.enabled &&

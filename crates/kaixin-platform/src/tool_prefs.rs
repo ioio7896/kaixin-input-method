@@ -36,10 +36,34 @@ pub fn set_ui_design_style(value: &str) -> Result<(), String> {
     write_atomic(&path, updated.as_bytes())
 }
 
+pub fn ui_layout_density() -> String {
+    config_value("style", "ui_layout_density").unwrap_or_else(|| "auto".to_string())
+}
+
+pub fn set_ui_layout_density(value: &str) -> Result<(), String> {
+    let path = app_paths::config_ini_path().ok_or_else(|| "配置文件路径不可用。".to_string())?;
+    let original = fs::read_to_string(&path).unwrap_or_default();
+    let updated = set_ini_value(&original, "style", "ui_layout_density", value);
+    write_atomic(&path, updated.as_bytes())
+}
+
+pub fn ui_zoom_scale() -> String {
+    config_value("style", "ui_zoom_scale").unwrap_or_else(|| "100".to_string())
+}
+
+pub fn set_ui_zoom_scale(value: &str) -> Result<(), String> {
+    let path = app_paths::config_ini_path().ok_or_else(|| "配置文件路径不可用。".to_string())?;
+    let original = fs::read_to_string(&path).unwrap_or_default();
+    let updated = set_ini_value(&original, "style", "ui_zoom_scale", value);
+    write_atomic(&path, updated.as_bytes())
+}
+
 pub fn set_ui_appearance(
     path: &Path,
     design_style: Option<&str>,
     theme_preference: Option<&str>,
+    layout_density: Option<&str>,
+    zoom_scale: Option<&str>,
 ) -> Result<(), String> {
     let mut text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -51,6 +75,12 @@ pub fn set_ui_appearance(
     }
     if let Some(preference) = theme_preference {
         text = set_ini_value(&text, "style", "ui_theme_preference", preference);
+    }
+    if let Some(density) = layout_density {
+        text = set_ini_value(&text, "style", "ui_layout_density", density);
+    }
+    if let Some(zoom) = zoom_scale {
+        text = set_ini_value(&text, "style", "ui_zoom_scale", zoom);
     }
     write_atomic(path, text.as_bytes())
 }

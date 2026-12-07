@@ -21,7 +21,6 @@ foreach ($script in $scripts) {
 $required = @(
     "restart_stale_hosts.ps1",
     "export_diagnostics.ps1",
-    "stage_package.ps1",
     "kaixin.iss",
     "kaixin-user.iss",
     "kaixin-common-code.iss",

@@ -332,6 +332,7 @@ struct SrfScreenshotOptions {
 struct SrfCompatibilityOptions {
   SrfGameInputMode gameInputMode = SrfGameInputMode::AutoText;
   SrfGameEnterBehavior gameEnterBehavior = SrfGameEnterBehavior::Auto;
+  bool gameEnterSelectCandidate = true;
   bool gameAutoUia = true;
   bool gameStatusIndicator = true;
   bool gameShiftToggle = false;
@@ -348,6 +349,8 @@ struct SrfCompatibilityOptions {
 struct SrfAppOptions {
   bool hasGameEnterBehavior = false;
   SrfGameEnterBehavior gameEnterBehavior = SrfGameEnterBehavior::Auto;
+  bool hasGameEnterSelectCandidate = false;
+  bool gameEnterSelectCandidate = true;
   bool hasGameAutoUia = false;
   bool gameAutoUia = true;
   bool hasGameStatusIndicator = false;

@@ -146,6 +146,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | tools | wintranslator_path |  | string |  |
 | tools | translate_target_language | auto-opposite | string |  |
 | compatibility | game_enter_behavior | auto | string | auto, close, stay |
+| compatibility | game_enter_select_candidate | 1 | bool |  |
 | compatibility | game_auto_uia | 1 | bool |  |
 | compatibility | game_status_indicator | 1 | bool |  |
 | compatibility | game_status_duration_ms | 1600 | integer |  |

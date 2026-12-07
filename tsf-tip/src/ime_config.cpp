@@ -1,5 +1,6 @@
 #include "background_worker.h"
 #include "ime_config.h"
+#include "kaixin_tip_ffi.h"
 #include "overlapped_io.h"
 
 #include "config_schema.h"
@@ -8,18 +9,14 @@
 #include <msctf.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <cctype>
-#include <cwctype>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
+#include <cwchar>
+#include <cwctype>
 #include <limits>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -27,21 +24,14 @@ void LoadSkinFileFromConfigDir(SrfConfig& config, const std::filesystem::path& c
 extern "C" void SrfTip_BackgroundWorkerAddRef();
 extern "C" void SrfTip_BackgroundWorkerRelease();
 
-extern "C" UINT srf_candidate_page_size(const char* data, size_t length);
-extern "C" bool srf_candidate_horizontal(const char* data, size_t length);
-
 namespace {
+
+static_assert(sizeof(wchar_t) == sizeof(uint16_t), "Windows UTF-16 wchar_t expected");
 
 constexpr wchar_t kConfigFileName[] = L"kaixin.ini";
 constexpr wchar_t kLocalConfigSubdir[] = L"kaixin";
 constexpr DWORD kConfigWatchFallbackIntervalMs = 30000;
 constexpr DWORD kConfigWatchDebounceMs = 80;
-constexpr std::uintmax_t kMaxConfigFileBytes = 4ull * 1024ull * 1024ull;
-constexpr std::size_t kOversizedConfigPrefixBytes = 64 * 1024;
-// A configuration value is scalar metadata, not a serialized lexicon. Ignore
-// corrupted/generated megabyte-sized lines so helper startup cannot be held
-// hostage by one malformed setting.
-constexpr std::size_t kMaxConfigLineChars = 4 * 1024;
 
 struct ConfigCache {
   std::mutex mutex;
@@ -53,15 +43,32 @@ struct ConfigCache {
   bool initialized = false;
 };
 
-struct IniSection {
-  std::wstring name;
-  std::wstring loweredName;
-  std::unordered_map<std::wstring, std::wstring> values;
-};
+void AssignUtf16Sink(void* ctx, const uint16_t* data, size_t len) {
+  if (!ctx) return;
+  auto* out = static_cast<std::wstring*>(ctx);
+  if (data && len > 0) {
+    out->assign(reinterpret_cast<const wchar_t*>(data), len);
+  } else {
+    out->clear();
+  }
+}
 
-struct IniDocument {
+struct IniDocHandle {
   std::filesystem::path path;
-  std::vector<IniSection> sections;
+  KxIniDoc* doc = nullptr;
+
+  IniDocHandle() = default;
+  explicit IniDocHandle(const std::filesystem::path& p) : path(p) {
+    const std::wstring raw = path.wstring();
+    if (!raw.empty()) {
+      doc = kx_tip_ini_load(reinterpret_cast<const uint16_t*>(raw.data()), raw.size());
+    }
+  }
+  ~IniDocHandle() {
+    if (doc) kx_tip_ini_free(doc);
+  }
+  IniDocHandle(const IniDocHandle&) = delete;
+  IniDocHandle& operator=(const IniDocHandle&) = delete;
 };
 
 ConfigCache& GetConfigCache() {
@@ -86,176 +93,20 @@ std::wstring Trim(const std::wstring& value) {
   return value.substr(first, last - first + 1);
 }
 
-std::wstring StripBomThenTrim(std::wstring value) {
-  if (!value.empty() && value.front() == L'\ufeff') value.erase(value.begin());
-  return Trim(value);
-}
-
-std::wstring DecodeConfigBytes(const std::string& bytes) {
-  if (bytes.empty()) return {};
-  const char* data = bytes.data();
-  int size = static_cast<int>(bytes.size());
-  if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xEF &&
-      static_cast<unsigned char>(bytes[1]) == 0xBB &&
-      static_cast<unsigned char>(bytes[2]) == 0xBF) {
-    data += 3;
-    size -= 3;
-  }
-
-  UINT codePage = CP_UTF8;
-  DWORD flags = MB_ERR_INVALID_CHARS;
-  int needed = MultiByteToWideChar(codePage, flags, data, size, nullptr, 0);
-  if (needed <= 0) {
-    codePage = CP_ACP;
-    flags = 0;
-    needed = MultiByteToWideChar(codePage, flags, data, size, nullptr, 0);
-  }
-  if (needed <= 0) return {};
-
-  std::wstring decoded(static_cast<size_t>(needed), L'\0');
-  MultiByteToWideChar(codePage, flags, data, size, decoded.data(), needed);
-  return decoded;
-}
-
-IniSection* FindOrAddIniSection(IniDocument& doc, const std::wstring& name) {
-  const std::wstring lowered = ToLower(name);
-  for (auto& section : doc.sections) {
-    if (section.loweredName == lowered) return &section;
-  }
-  IniSection section;
-  section.name = name;
-  section.loweredName = lowered;
-  doc.sections.push_back(std::move(section));
-  return &doc.sections.back();
-}
-
-IniDocument ParseIniDocument(const std::filesystem::path& path, const std::wstring& text) {
-  IniDocument doc;
-  doc.path = path;
-  IniSection* current = nullptr;
-  size_t start = 0;
-  while (start <= text.size()) {
-    const size_t end = text.find_first_of(L"\r\n", start);
-    const size_t lineLength = end == std::wstring::npos ? text.size() - start : end - start;
-    if (lineLength > kMaxConfigLineChars) {
-      if (end == std::wstring::npos) break;
-      start = end + 1;
-      if (text[end] == L'\r' && start < text.size() && text[start] == L'\n') ++start;
-      continue;
-    }
-    std::wstring line =
-        text.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
-    if (end == std::wstring::npos) {
-      start = text.size() + 1;
-    } else {
-      start = end + 1;
-      if (text[end] == L'\r' && start < text.size() && text[start] == L'\n') ++start;
-    }
-
-    const std::wstring trimmed = StripBomThenTrim(std::move(line));
-    if (trimmed.empty() || trimmed[0] == L'#' || trimmed[0] == L';') continue;
-    if (trimmed.front() == L'[' && trimmed.back() == L']' && trimmed.size() >= 2) {
-      current = FindOrAddIniSection(doc, Trim(trimmed.substr(1, trimmed.size() - 2)));
-      continue;
-    }
-    if (!current) continue;
-    const size_t eq = trimmed.find(L'=');
-    if (eq == std::wstring::npos) continue;
-    const std::wstring key = ToLower(Trim(trimmed.substr(0, eq)));
-    if (key.empty()) continue;
-    current->values[key] = Trim(trimmed.substr(eq + 1));
-  }
-  return doc;
-}
-
-IniDocument LoadIniDocument(const std::filesystem::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    IniDocument empty;
-    empty.path = path;
-    return empty;
-  }
-
-  std::error_code sizeError;
-  const std::uintmax_t fileSize = std::filesystem::file_size(path, sizeError);
-  if (!sizeError && fileSize > kMaxConfigFileBytes) {
-    // An oversized INI is already outside the scalar configuration contract.
-    // Keep the ordinary settings at the beginning, but do not read the rest
-    // of a potentially corrupted lexicon dump during helper startup.
-    std::string prefix(kOversizedConfigPrefixBytes, '\0');
-    file.read(prefix.data(), static_cast<std::streamsize>(prefix.size()));
-    prefix.resize(static_cast<size_t>(file.gcount()));
-    return ParseIniDocument(path, DecodeConfigBytes(prefix));
-  }
-
-  // Keep malformed/generated lexicon entries out of the decoder entirely.
-  // Reading the whole file first is especially expensive when a broken
-  // configuration contains megabyte-sized values: the UTF-8 conversion would
-  // otherwise allocate and scan the complete payload before ParseIniDocument
-  // can discard it.  Valid settings are scalar values and comfortably fit in
-  // this bound, so retain only bounded lines while streaming the file.
-  std::string bytes;
-  std::string line;
-  line.reserve(kMaxConfigLineChars);
-  std::array<char, 64 * 1024> chunk = {};
-  bool lineTooLong = false;
-  while (file) {
-    file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-    const std::streamsize count = file.gcount();
-    for (std::streamsize index = 0; index < count; ++index) {
-      const char value = chunk[static_cast<size_t>(index)];
-      if (value == '\n') {
-        if (!lineTooLong) {
-          bytes.append(line);
-          bytes.push_back('\n');
-        }
-        line.clear();
-        lineTooLong = false;
-        continue;
-      }
-      if (lineTooLong) continue;
-      if (line.size() < kMaxConfigLineChars) {
-        line.push_back(value);
-      } else {
-        line.clear();
-        lineTooLong = true;
-      }
-    }
-  }
-  if (!lineTooLong && !line.empty()) bytes.append(line);
-  return ParseIniDocument(path, DecodeConfigBytes(bytes));
-}
-
-thread_local const IniDocument* g_activeIniDocument = nullptr;
+thread_local const IniDocHandle* g_activeIniDocument = nullptr;
 
 struct ActiveIniDocumentScope {
-  explicit ActiveIniDocumentScope(const IniDocument& doc) : previous(g_activeIniDocument) {
-    g_activeIniDocument = &doc;
+  explicit ActiveIniDocumentScope(const std::filesystem::path& path)
+      : owned(path), previous(g_activeIniDocument) {
+    g_activeIniDocument = &owned;
   }
   ~ActiveIniDocumentScope() { g_activeIniDocument = previous; }
-  const IniDocument* previous = nullptr;
+  ActiveIniDocumentScope(const ActiveIniDocumentScope&) = delete;
+  ActiveIniDocumentScope& operator=(const ActiveIniDocumentScope&) = delete;
+
+  IniDocHandle owned;
+  const IniDocHandle* previous = nullptr;
 };
-
-const IniSection* FindIniSection(const IniDocument& doc, const wchar_t* section) {
-  if (!section) return nullptr;
-  const std::wstring lowered = ToLower(section);
-  for (const auto& item : doc.sections) {
-    if (item.loweredName == lowered) return &item;
-  }
-  return nullptr;
-}
-
-bool TryReadIniValue(const IniDocument& doc, const wchar_t* section, const wchar_t* key,
-                     std::wstring* out) {
-  if (!key || !out) return false;
-  const IniSection* iniSection = FindIniSection(doc, section);
-  if (!iniSection) return false;
-  const std::wstring loweredKey = ToLower(key);
-  auto it = iniSection->values.find(loweredKey);
-  if (it == iniSection->values.end()) return false;
-  *out = it->second;
-  return true;
-}
 
 bool ActiveIniDocumentMatches(const std::filesystem::path& path) {
   return g_activeIniDocument && g_activeIniDocument->path == path;
@@ -392,11 +243,28 @@ SrfHotkeyScope ParseHotkeyScope(const std::wstring& value, SrfHotkeyScope fallba
 std::wstring ReadIniString(const std::filesystem::path& path, const wchar_t* section,
                            const wchar_t* key, const wchar_t* fallback = L"") {
   if (const auto* canonical = SrfConfigSchema::DefaultValue(section, key)) fallback = canonical;
+  const std::wstring fallbackStr(fallback ? fallback : L"");
+  if (!section || !key) return fallbackStr;
+  const size_t sectionLen = wcslen(section);
+  const size_t keyLen = wcslen(key);
   std::wstring value;
-  const bool found = ActiveIniDocumentMatches(path)
-                         ? TryReadIniValue(*g_activeIniDocument, section, key, &value)
-                         : TryReadIniValue(LoadIniDocument(path), section, key, &value);
-  return found ? value : std::wstring(fallback ? fallback : L"");
+  bool found = false;
+  if (ActiveIniDocumentMatches(path)) {
+    if (g_activeIniDocument->doc) {
+      found = kx_tip_ini_get(g_activeIniDocument->doc, reinterpret_cast<const uint16_t*>(section),
+                             sectionLen, reinterpret_cast<const uint16_t*>(key), keyLen,
+                             AssignUtf16Sink, &value);
+    }
+  } else {
+    const std::wstring rawPath = path.wstring();
+    if (!rawPath.empty()) {
+      found = kx_tip_ini_read_value_from_file(
+          reinterpret_cast<const uint16_t*>(rawPath.data()), rawPath.size(),
+          reinterpret_cast<const uint16_t*>(section), sectionLen,
+          reinterpret_cast<const uint16_t*>(key), keyLen, AssignUtf16Sink, &value);
+    }
+  }
+  return found ? value : fallbackStr;
 }
 
 std::string ReadStyleValueUtf8(const std::filesystem::path& path, const wchar_t* key) {
@@ -418,11 +286,23 @@ std::wstring ReadIniStringLong(const std::filesystem::path& path, const wchar_t*
 }
 
 std::vector<std::wstring> ReadIniSectionNames(const std::filesystem::path& path) {
-  IniDocument doc = ActiveIniDocumentMatches(path) ? *g_activeIniDocument : LoadIniDocument(path);
   std::vector<std::wstring> names;
-  names.reserve(doc.sections.size());
-  for (const auto& section : doc.sections) {
-    names.push_back(section.name);
+  auto collectSections = [&names](const KxIniDoc* doc) {
+    if (!doc) return;
+    const size_t count = kx_tip_ini_section_count(doc);
+    names.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+      std::wstring sectionName;
+      if (kx_tip_ini_section_name(doc, i, AssignUtf16Sink, &sectionName)) {
+        names.push_back(std::move(sectionName));
+      }
+    }
+  };
+  if (ActiveIniDocumentMatches(path)) {
+    collectSections(g_activeIniDocument->doc);
+  } else {
+    IniDocHandle loaded(path);
+    collectSections(loaded.doc);
   }
   return names;
 }
@@ -548,32 +428,8 @@ bool IsAllowedLocalSkinPath(const std::filesystem::path& path) {
   if (path.empty()) return false;
   const std::wstring raw = path.wstring();
   if (raw.empty()) return false;
-
-  // Win32 extended-length path prefix: \\?\...
-  // 其中 \\?\UNC\... 仍是网络路径，必须拒绝。
-  if (raw.rfind(L"\\\\?\\UNC\\", 0) == 0) return false;
-
-  // 普通 UNC：\\server\share\...
-  if (raw.rfind(L"\\\\", 0) == 0) return false;
-
-  if (!path.is_absolute()) return true;
-
-  // 允许 C:\... 的本地盘符形式。
-  std::wstring root = path.root_name().wstring();
-  if (root.size() >= 2 && root[1] == L':') return true;
-
-  // 允许 \\?\C:\... 这类扩展本地盘符路径。
-  if (raw.rfind(L"\\\\?\\", 0) == 0 && raw.size() >= 7 /* \\?\C:\ */) {
-    const wchar_t drive = raw[4];
-    const wchar_t colon = raw[5];
-    const wchar_t slash = raw[6];
-    if (((drive >= L'A' && drive <= L'Z') || (drive >= L'a' && drive <= L'z')) && colon == L':' &&
-        (slash == L'\\' || slash == L'/')) {
-      return true;
-    }
-  }
-
-  return false;
+  return kx_tip_is_allowed_local_skin_path(reinterpret_cast<const uint16_t*>(raw.data()),
+                                           raw.size());
 }
 
 SrfThemeMode ParseTheme(const std::filesystem::path& path) {
@@ -801,8 +657,10 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
       Trim(ReadIniStringLong(path, L"style", L"candidate_skin_file", L""));
   const auto horizontal = ReadStyleValueUtf8(path, L"candidate_horizontal");
   const auto pageSize = ReadStyleValueUtf8(path, L"candidate_page_size");
-  config.style.candidateHorizontal = srf_candidate_horizontal(horizontal.data(), horizontal.size());
-  config.style.candidatePageSize = srf_candidate_page_size(pageSize.data(), pageSize.size());
+  config.style.candidateHorizontal = srf_candidate_horizontal(
+      reinterpret_cast<const uint8_t*>(horizontal.data()), horizontal.size());
+  config.style.candidatePageSize = static_cast<UINT>(
+      srf_candidate_page_size(reinterpret_cast<const uint8_t*>(pageSize.data()), pageSize.size()));
   config.style.candidateHorizontalCount =
       std::clamp(ParseUInt(ReadIniString(path, L"style", L"candidate_horizontal_count", L"5"),
                            config.style.candidateHorizontalCount),
@@ -839,26 +697,18 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
   config.style.candidateDensity = ParseCandidateDensity(
       ReadIniString(path, SrfConfigSchema::section::kStyle, SrfConfigSchema::key::kCandidateDensity,
                     SrfConfigSchema::defaults::kCandidateDensity));
-  const std::wstring legacyLayout = Trim(ReadIniString(
-      path, SrfConfigSchema::section::kStyle, SrfConfigSchema::key::kCandidateLayoutVariant, L""));
   const std::wstring verticalLayout =
       Trim(ReadIniString(path, SrfConfigSchema::section::kStyle,
                          SrfConfigSchema::key::kCandidateVerticalLayoutVariant, L""));
   const std::wstring horizontalLayout =
       Trim(ReadIniString(path, SrfConfigSchema::section::kStyle,
                          SrfConfigSchema::key::kCandidateHorizontalLayoutVariant, L""));
-  const bool hasExplicitLayout =
-      !legacyLayout.empty() || !verticalLayout.empty() || !horizontalLayout.empty();
+  const bool hasExplicitLayout = !verticalLayout.empty() || !horizontalLayout.empty();
   const SrfCandidateLayoutVariant explicitVerticalLayout = ParseCandidateLayoutVariant(
-      verticalLayout.empty()
-          ? (legacyLayout.empty() ? SrfConfigSchema::defaults::kCandidateLayoutVariant
-                                  : legacyLayout)
-          : verticalLayout);
+      verticalLayout.empty() ? SrfConfigSchema::defaults::kCandidateLayoutVariant : verticalLayout);
   const SrfCandidateLayoutVariant explicitHorizontalLayout = ParseCandidateLayoutVariant(
-      horizontalLayout.empty()
-          ? (legacyLayout.empty() ? SrfConfigSchema::defaults::kCandidateHorizontalLayoutVariant
-                                  : legacyLayout)
-          : horizontalLayout);
+      horizontalLayout.empty() ? SrfConfigSchema::defaults::kCandidateHorizontalLayoutVariant
+                               : horizontalLayout);
   config.style.candidateLayoutVariant =
       config.style.candidateHorizontal ? explicitHorizontalLayout : explicitVerticalLayout;
   const UINT configuredFontSize = config.style.candidateFontSize;
@@ -1056,6 +906,8 @@ void LoadCompatibility(const std::filesystem::path& path, SrfConfig& config) {
   config.compatibility.gameEnterBehavior = enter == L"stay"    ? SrfGameEnterBehavior::Stay
                                            : enter == L"close" ? SrfGameEnterBehavior::Close
                                                                : SrfGameEnterBehavior::Auto;
+  config.compatibility.gameEnterSelectCandidate =
+      ParseBool(ReadIniString(path, L"compatibility", L"game_enter_select_candidate", L"1"), true);
   config.compatibility.gameAutoUia =
       ParseBool(ReadIniString(path, L"compatibility", L"game_auto_uia", L"1"), true);
   config.compatibility.gameStatusIndicator =
@@ -1163,6 +1015,12 @@ void LoadAppOptions(const std::filesystem::path& path, SrfConfig& config) {
         options.gameEnterBehavior = enter == L"stay"    ? SrfGameEnterBehavior::Stay
                                     : enter == L"close" ? SrfGameEnterBehavior::Close
                                                         : SrfGameEnterBehavior::Auto;
+      }
+      const auto selectCandidate =
+          ToLower(Trim(ReadIniString(path, section.c_str(), L"game_enter_select_candidate")));
+      if (!selectCandidate.empty() && selectCandidate != L"inherit") {
+        options.hasGameEnterSelectCandidate = true;
+        options.gameEnterSelectCandidate = ParseBool(selectCandidate, true);
       }
       const auto uia = ToLower(Trim(ReadIniString(path, section.c_str(), L"game_auto_uia")));
       if (!uia.empty() && uia != L"inherit") {
@@ -1318,8 +1176,7 @@ SrfConfig LoadSrfConfigFromPathInternal(const std::filesystem::path& path) {
   std::error_code ec;
   if (path.empty() || !std::filesystem::exists(path, ec) || ec) return config;
 
-  const IniDocument ini = LoadIniDocument(path);
-  ActiveIniDocumentScope activeIni(ini);
+  ActiveIniDocumentScope activeIni(path);
   LoadGeneral(path, config);
   LoadStyle(path, config);
   LoadEngine(path, config);
@@ -1432,262 +1289,8 @@ SrfConfig LoadSrfConfigFromPath(const std::filesystem::path& path) {
   return LoadSrfConfigFromPathInternal(path);
 }
 
-// Skin file parsing lives outside the anonymous namespace so it can call
-// the public LoadSkinFile declaration from the header.
-
-int HexDigit(char ch) {
-  if (ch >= '0' && ch <= '9') return ch - '0';
-  if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-  if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-  return -1;
-}
-
-bool ParseHexByte(const std::string& text, size_t offset, BYTE& out) {
-  if (offset + 1 >= text.size()) return false;
-  const int hi = HexDigit(text[offset]);
-  const int lo = HexDigit(text[offset + 1]);
-  if (hi < 0 || lo < 0) return false;
-  out = static_cast<BYTE>((hi << 4) | lo);
-  return true;
-}
-
-COLORREF ParseColorHex(const std::string& hex) {
-  std::string h = hex;
-  if (!h.empty() && h[0] == '#') h = h.substr(1);
-  if (h.size() != 6 && h.size() != 8) return CLR_INVALID;
-  BYTE r = 0, g = 0, b = 0;
-  if (!ParseHexByte(h, 0, r) || !ParseHexByte(h, 2, g) || !ParseHexByte(h, 4, b)) {
-    return CLR_INVALID;
-  }
-  return RGB(r, g, b);
-}
-
-float ParseFloatStr(const std::string& s, float fallback) {
-  try {
-    return std::stof(s);
-  } catch (...) {
-    return fallback;
-  }
-}
-
-int ParseIntStr(const std::string& s, int fallback) {
-  try {
-    return std::stoi(s);
-  } catch (...) {
-    return fallback;
-  }
-}
-
-bool ParseBoolStr(const std::string& s, bool fallback) {
-  std::wstring ws(s.begin(), s.end());
-  return ParseBool(ws, fallback);
-}
-
-size_t SkipJsonWhitespace(const std::string& json, size_t pos) {
-  while (pos < json.size() &&
-         (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\n' || json[pos] == '\r')) {
-    ++pos;
-  }
-  return pos;
-}
-
-bool ReadJsonHex4(const std::string& json, size_t pos, uint32_t& out) {
-  if (pos + 4 > json.size()) return false;
-  uint32_t value = 0;
-  for (size_t i = 0; i < 4; ++i) {
-    const int digit = HexDigit(json[pos + i]);
-    if (digit < 0) return false;
-    value = (value << 4) | static_cast<uint32_t>(digit);
-  }
-  out = value;
-  return true;
-}
-
-void AppendUtf8(std::string& out, uint32_t codepoint) {
-  if (codepoint <= 0x7F) {
-    out.push_back(static_cast<char>(codepoint));
-  } else if (codepoint <= 0x7FF) {
-    out.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
-    out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-  } else if (codepoint <= 0xFFFF) {
-    out.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
-    out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-  } else if (codepoint <= 0x10FFFF) {
-    out.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
-    out.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-    out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-  }
-}
-
-bool ParseJsonStringAt(const std::string& json, size_t start, std::string& out, size_t& next) {
-  if (start >= json.size() || json[start] != '"') return false;
-  out.clear();
-  size_t pos = start + 1;
-  while (pos < json.size()) {
-    const char ch = json[pos++];
-    if (ch == '"') {
-      next = pos;
-      return true;
-    }
-    if (ch != '\\') {
-      out.push_back(ch);
-      continue;
-    }
-    if (pos >= json.size()) return false;
-    const char esc = json[pos++];
-    switch (esc) {
-      case '"':
-        out.push_back('"');
-        break;
-      case '\\':
-        out.push_back('\\');
-        break;
-      case '/':
-        out.push_back('/');
-        break;
-      case 'b':
-        out.push_back('\b');
-        break;
-      case 'f':
-        out.push_back('\f');
-        break;
-      case 'n':
-        out.push_back('\n');
-        break;
-      case 'r':
-        out.push_back('\r');
-        break;
-      case 't':
-        out.push_back('\t');
-        break;
-      case 'u': {
-        uint32_t cp = 0;
-        if (!ReadJsonHex4(json, pos, cp)) return false;
-        pos += 4;
-        if (cp >= 0xD800 && cp <= 0xDBFF) {
-          if (pos + 6 > json.size() || json[pos] != '\\' || json[pos + 1] != 'u') return false;
-          uint32_t low = 0;
-          if (!ReadJsonHex4(json, pos + 2, low) || low < 0xDC00 || low > 0xDFFF) return false;
-          pos += 6;
-          cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-        }
-        AppendUtf8(out, cp);
-        break;
-      }
-      default:
-        return false;
-    }
-  }
-  return false;
-}
-
-std::string ParseJsonBareValue(const std::string& json, size_t start, size_t& next) {
-  size_t end = start;
-  while (end < json.size() && json[end] != ',' && json[end] != '}' && json[end] != ']') {
-    ++end;
-  }
-  next = end;
-  std::string value = json.substr(start, end - start);
-  while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\n' ||
-                            value.back() == '\r')) {
-    value.pop_back();
-  }
-  return value;
-}
-
-std::string SimpleJsonGetValue(const std::string& json, const std::string& key) {
-  size_t pos = 0;
-  while (pos < json.size()) {
-    if (json[pos] != '"') {
-      ++pos;
-      continue;
-    }
-
-    std::string parsedKey;
-    size_t afterKey = 0;
-    if (!ParseJsonStringAt(json, pos, parsedKey, afterKey)) {
-      ++pos;
-      continue;
-    }
-
-    size_t valueStart = SkipJsonWhitespace(json, afterKey);
-    if (valueStart >= json.size() || json[valueStart] != ':') {
-      pos = afterKey;
-      continue;
-    }
-    valueStart = SkipJsonWhitespace(json, valueStart + 1);
-    if (valueStart >= json.size()) return {};
-
-    if (parsedKey == key) {
-      if (json[valueStart] == '"') {
-        std::string value;
-        size_t afterValue = 0;
-        return ParseJsonStringAt(json, valueStart, value, afterValue) ? value : std::string{};
-      }
-      size_t afterValue = 0;
-      return ParseJsonBareValue(json, valueStart, afterValue);
-    }
-
-    pos = valueStart;
-  }
-  return {};
-}
-
-// YAML simple parser: "key: value" lines
-std::string SimpleYamlGetValue(const std::string& yaml, const std::string& key) {
-  std::string needle = key + ":";
-  size_t pos = 0;
-  while (pos < yaml.size()) {
-    size_t found = yaml.find(needle, pos);
-    if (found == std::string::npos) break;
-    // Make sure it's at start of line or after whitespace
-    if (found > 0 && yaml[found - 1] != '\n') {
-      pos = found + 1;
-      continue;
-    }
-    size_t valStart = found + needle.size();
-    while (valStart < yaml.size() && (yaml[valStart] == ' ' || yaml[valStart] == '\t'))
-      ++valStart;
-    size_t valEnd = valStart;
-    while (valEnd < yaml.size() && yaml[valEnd] != '\n' && yaml[valEnd] != '\r')
-      ++valEnd;
-    std::string val = yaml.substr(valStart, valEnd - valStart);
-    // Strip quotes
-    if (val.size() >= 2 && val.front() == '"' && val.back() == '"')
-      val = val.substr(1, val.size() - 2);
-    return val;
-  }
-  return {};
-}
-
-void ApplySkinColor(const std::string& content, const std::string& key, bool isYaml,
-                    COLORREF& outField) {
-  std::string val = isYaml ? SimpleYamlGetValue(content, key) : SimpleJsonGetValue(content, key);
-  if (!val.empty()) {
-    COLORREF c = ParseColorHex(val);
-    if (c != CLR_INVALID) outField = c;
-  }
-}
-
-void ApplySkinFloat(const std::string& content, const std::string& key, bool isYaml,
-                    float& outField) {
-  std::string val = isYaml ? SimpleYamlGetValue(content, key) : SimpleJsonGetValue(content, key);
-  if (!val.empty()) outField = ParseFloatStr(val, outField);
-}
-
-void ApplySkinInt(const std::string& content, const std::string& key, bool isYaml, int& outField) {
-  std::string val = isYaml ? SimpleYamlGetValue(content, key) : SimpleJsonGetValue(content, key);
-  if (!val.empty()) outField = ParseIntStr(val, outField);
-}
-
-void ApplySkinBool(const std::string& content, const std::string& key, bool isYaml,
-                   bool& outField) {
-  std::string val = isYaml ? SimpleYamlGetValue(content, key) : SimpleJsonGetValue(content, key);
-  if (!val.empty()) outField = ParseBoolStr(val, outField);
-}
-
+// Skin loading lives outside the anonymous namespace so candidate_window_tests.cpp
+// can link LoadSkinFileFromConfigDir directly.
 void LoadSkinFileFromConfigDir(SrfConfig& config, const std::filesystem::path& configDir) {
   // Reset skin fields
   SrfUIStyle& st = config.style;
@@ -1760,232 +1363,176 @@ void LoadSkinFileFromConfigDir(SrfConfig& config, const std::filesystem::path& c
   st.skinMinHorizontalCardWidth = -1;
   st.skinMaxHorizontalCardWidth = -1;
 
-  if (st.candidateSkinFile.empty()) return;
+  const std::wstring trimmedSkin = Trim(st.candidateSkinFile);
+  if (trimmedSkin.empty()) return;
 
-  auto resolveThemeFileInsideDir = [&](const std::filesystem::path& dir) -> std::filesystem::path {
-    // Prefer theme.json, then theme.yaml/yml.
-    for (const auto& name : {L"theme.json", L"theme.yaml", L"theme.yml"}) {
-      std::filesystem::path candidate = dir / name;
-      std::error_code ec;
-      if (std::filesystem::exists(candidate, ec) && !ec) return candidate;
-    }
-    return {};
-  };
-
-  // Resolve skin file path from config/runtime roots.
-  // `candidate_skin_file` can be:
-  // - a skin directory: skins/dark/ (contains theme.json)
-  // - a skin name: dark  (resolved to skins/dark/theme.json)
-  std::filesystem::path skinPath(Trim(st.candidateSkinFile));
-
-  // 先做安全校验：若用户配置成 UNC/不可达网络路径，直接降级为默认皮肤，
-  // 避免 std::filesystem::exists / ifstream 在 IME 线程上阻塞导致系统卡死。
-  // 相对路径先不判定（后续会解析到本地 roots），绝对路径必须是本地盘符。
+  const std::filesystem::path skinPath(trimmedSkin);
   if (skinPath.is_absolute() && !IsAllowedLocalSkinPath(skinPath)) {
     return;
   }
 
-  if (!skinPath.is_absolute()) {
-    std::vector<std::filesystem::path> roots;
-    if (!configDir.empty()) roots.push_back(configDir);
-
-    // Important: use our module directory (TIP DLL), not host process EXE (e.g. ctfmon.exe).
-    const std::filesystem::path moduleDir = ModuleDir();
-    if (!moduleDir.empty()) {
-      std::filesystem::path current = moduleDir;
-      for (int depth = 0; depth < 6 && !current.empty(); ++depth) {
-        roots.push_back(current);
-        const std::filesystem::path parent = current.parent_path();
-        if (parent.empty() || parent == current) break;
-        current = parent;
-      }
-    }
-
-    for (const auto& root : roots) {
-      for (const auto& dir : {root, root / L"skins"}) {
-        auto candidate = dir / skinPath;
-        std::error_code ec;
-        // Accept directory or name (directory without suffix).
-        if (std::filesystem::exists(candidate, ec) && !ec) {
-          skinPath = candidate;
-          break;
-        }
-        // If user configured a bare name like "dark", try skins/dark/theme.*
-        if (candidate.extension().empty()) {
-          const auto theme = resolveThemeFileInsideDir(candidate);
-          if (!theme.empty()) {
-            skinPath = theme;
-            break;
-          }
-        }
-      }
-      if (skinPath.is_absolute()) break;
-    }
-  }
-
-  std::error_code ec;
-  if (skinPath.empty()) return;
-  // 再次校验：相对路径解析出来后，仍必须是本地路径（拒绝任何 UNC/网络形式）。
-  if (skinPath.is_absolute() && !IsAllowedLocalSkinPath(skinPath)) {
+  const std::wstring configDirStr = configDir.wstring();
+  const std::wstring moduleDirStr = ModuleDir().wstring();
+  KxSkinData skin = {};
+  if (!kx_tip_load_skin(reinterpret_cast<const uint16_t*>(trimmedSkin.data()), trimmedSkin.size(),
+                        reinterpret_cast<const uint16_t*>(configDirStr.data()), configDirStr.size(),
+                        reinterpret_cast<const uint16_t*>(moduleDirStr.data()), moduleDirStr.size(),
+                        &skin)) {
     return;
   }
-  if (std::filesystem::exists(skinPath, ec) && !ec) {
-    if (std::filesystem::is_directory(skinPath, ec) && !ec) {
-      skinPath = resolveThemeFileInsideDir(skinPath);
-    }
-  } else {
-    // If nothing exists at the resolved path and it looks like a name, try skins/<name>/theme.*
-    if (skinPath.extension().empty()) {
-      const auto theme = resolveThemeFileInsideDir(skinPath);
-      if (!theme.empty()) skinPath = theme;
-    }
+
+  switch (skin.material) {
+    case 0:
+      st.candidateMaterial = SrfCandidateMaterial::Auto;
+      break;
+    case 1:
+      st.candidateMaterial = SrfCandidateMaterial::Solid;
+      break;
+    case 2:
+      st.candidateMaterial = SrfCandidateMaterial::Gradient;
+      break;
+    case 3:
+      st.candidateMaterial = SrfCandidateMaterial::Mist;
+      break;
+    default:
+      break;
+  }
+  switch (skin.layout) {
+    case 0:
+      st.candidateLayoutVariant = SrfCandidateLayoutVariant::Classic;
+      break;
+    case 1:
+      st.candidateLayoutVariant = SrfCandidateLayoutVariant::Compact;
+      break;
+    case 2:
+      st.candidateLayoutVariant = SrfCandidateLayoutVariant::Card;
+      break;
+    default:
+      break;
+  }
+  if (skin.font_size > 0) {
+    st.candidateFontSize = std::clamp(static_cast<UINT>(skin.font_size), 14u, 28u);
+  }
+  if (skin.font_file_len > 0) {
+    constexpr size_t kMaxFontFileUnits = sizeof(skin.font_file) / sizeof(skin.font_file[0]);
+    const size_t fontLen = (std::min)(static_cast<size_t>(skin.font_file_len), kMaxFontFileUnits);
+    st.candidateFontFile.assign(reinterpret_cast<const wchar_t*>(skin.font_file), fontLen);
   }
 
-  ec.clear();
-  if (skinPath.empty() || !std::filesystem::exists(skinPath, ec) || ec) return;
-
-  // Read file content
-  std::ifstream ifs(skinPath, std::ios::binary);
-  if (!ifs) return;
-  std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-  ifs.close();
-
-  const bool isYaml = skinPath.extension() == L".yaml" || skinPath.extension() == L".yml";
-
-  // Material and layout overrides from skin
-  {
-    std::string mat =
-        isYaml ? SimpleYamlGetValue(content, "material") : SimpleJsonGetValue(content, "material");
-    if (!mat.empty())
-      st.candidateMaterial = ParseCandidateMaterial(std::wstring(mat.begin(), mat.end()));
-  }
-  {
-    std::string lay =
-        isYaml ? SimpleYamlGetValue(content, "layout") : SimpleJsonGetValue(content, "layout");
-    if (!lay.empty())
-      st.candidateLayoutVariant = ParseCandidateLayoutVariant(std::wstring(lay.begin(), lay.end()));
-  }
-  {
-    std::string fontSize = isYaml ? SimpleYamlGetValue(content, "font_size")
-                                  : SimpleJsonGetValue(content, "font_size");
-    if (!fontSize.empty()) {
-      const int parsed = ParseIntStr(fontSize, -1);
-      if (parsed > 0) st.candidateFontSize = std::clamp(static_cast<UINT>(parsed), 14u, 28u);
-    }
-  }
-  {
-    std::string fontFile = isYaml ? SimpleYamlGetValue(content, "font_file")
-                                  : SimpleJsonGetValue(content, "font_file");
-    if (!fontFile.empty()) {
-      st.candidateFontFile = std::wstring(fontFile.begin(), fontFile.end());
-    }
-  }
-
-  // Color overrides
-  ApplySkinColor(content, "window_bg", isYaml, st.skinWindowBg);
-  ApplySkinColor(content, "window_bg_to", isYaml, st.skinWindowBgTo);
-  ApplySkinColor(content, "header_bg", isYaml, st.skinHeaderBg);
-  ApplySkinColor(content, "header_bg_to", isYaml, st.skinHeaderBgTo);
-  ApplySkinColor(content, "border", isYaml, st.skinBorder);
-  ApplySkinColor(content, "divider", isYaml, st.skinDivider);
-  ApplySkinColor(content, "text", isYaml, st.skinText);
-  ApplySkinColor(content, "muted_text", isYaml, st.skinMutedText);
-  ApplySkinColor(content, "badge_bg", isYaml, st.skinBadgeBg);
-  ApplySkinColor(content, "badge_border", isYaml, st.skinBadgeBorder);
-  ApplySkinColor(content, "badge_text", isYaml, st.skinBadgeText);
-  ApplySkinColor(content, "hover_bg", isYaml, st.skinHoverBg);
-  ApplySkinColor(content, "hover_text", isYaml, st.skinHoverText);
-  ApplySkinColor(content, "hover_border", isYaml, st.skinHoverBorder);
-  ApplySkinColor(content, "item_bg", isYaml, st.skinItemBg);
-  ApplySkinColor(content, "item_border", isYaml, st.skinItemBorder);
-  ApplySkinColor(content, "selected_bg", isYaml, st.skinSelectedBg);
-  ApplySkinColor(content, "selected_border", isYaml, st.skinSelectedBorder);
-  ApplySkinColor(content, "pressed_bg", isYaml, st.skinPressedBg);
-  ApplySkinColor(content, "pressed_border", isYaml, st.skinPressedBorder);
-  ApplySkinColor(content, "selected_text", isYaml, st.skinSelectedText);
-  ApplySkinColor(content, "selected_muted_text", isYaml, st.skinSelectedMutedText);
-  ApplySkinColor(content, "chip_bg", isYaml, st.skinChipBg);
-  ApplySkinColor(content, "chip_border", isYaml, st.skinChipBorder);
-  ApplySkinColor(content, "chip_text", isYaml, st.skinChipText);
-  ApplySkinColor(content, "chip_active_bg", isYaml, st.skinChipActiveBg);
-  ApplySkinColor(content, "chip_active_border", isYaml, st.skinChipActiveBorder);
-  ApplySkinColor(content, "chip_active_text", isYaml, st.skinChipActiveText);
-  ApplySkinColor(content, "selected_outline", isYaml, st.skinSelectedOutline);
-  ApplySkinInt(content, "selected_accent_width", isYaml, st.skinSelectedAccentWidth);
-  ApplySkinFloat(content, "selected_ring_opacity", isYaml, st.skinSelectedRingOpacity);
-  {
-    std::string selectedIndicator = isYaml ? SimpleYamlGetValue(content, "selected_indicator")
-                                           : SimpleJsonGetValue(content, "selected_indicator");
-    if (!selectedIndicator.empty()) {
-      std::transform(selectedIndicator.begin(), selectedIndicator.end(), selectedIndicator.begin(),
-                     [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-      if (selectedIndicator == "left_bar" || selectedIndicator == "bottom_bar" ||
-          selectedIndicator == "outline" || selectedIndicator == "none") {
-        st.skinSelectedIndicator = std::wstring(selectedIndicator.begin(), selectedIndicator.end());
-      }
-    }
-  }
-
-  // Opacity / size overrides
-  ApplySkinFloat(content, "border_opacity", isYaml, st.skinBorderOpacity);
-  ApplySkinFloat(content, "divider_opacity", isYaml, st.skinDividerOpacity);
-  ApplySkinFloat(content, "shadow_opacity", isYaml, st.skinShadowOpacity);
-  ApplySkinInt(content, "shadow_size", isYaml, st.skinShadowSize);
-  ApplySkinBool(content, "shadow_enabled", isYaml, st.skinShadowEnabled);
-  ApplySkinBool(content, "animations_enabled", isYaml, st.skinAnimationsEnabled);
-  ApplySkinInt(content, "show_animation_ms", isYaml, st.skinShowAnimationMs);
-  ApplySkinInt(content, "selection_animation_ms", isYaml, st.skinSelectionAnimationMs);
-  ApplySkinInt(content, "hover_animation_ms", isYaml, st.skinHoverAnimationMs);
-  ApplySkinInt(content, "press_animation_ms", isYaml, st.skinPressAnimationMs);
-  ApplySkinInt(content, "page_animation_ms", isYaml, st.skinPageAnimationMs);
-  auto clampAnimationDuration = [](int& value) {
-    if (value >= 0) value = std::clamp(value, 0, 240);
+  auto copyColor = [](uint32_t value, COLORREF& dst) {
+    if (value != CLR_INVALID) dst = static_cast<COLORREF>(value);
   };
-  clampAnimationDuration(st.skinShowAnimationMs);
-  clampAnimationDuration(st.skinSelectionAnimationMs);
-  clampAnimationDuration(st.skinHoverAnimationMs);
-  clampAnimationDuration(st.skinPressAnimationMs);
-  clampAnimationDuration(st.skinPageAnimationMs);
-  ApplySkinInt(content, "font_weight", isYaml, st.skinFontWeight);
-  ApplySkinInt(content, "selected_font_weight", isYaml, st.skinSelectedFontWeight);
-  ApplySkinInt(content, "label_font_weight", isYaml, st.skinLabelFontWeight);
-  ApplySkinInt(content, "chip_font_weight", isYaml, st.skinChipFontWeight);
-  ApplySkinInt(content, "corner_radius", isYaml, st.skinCornerRadius);
-  ApplySkinInt(content, "header_corner_radius", isYaml, st.skinHeaderCornerRadius);
-  ApplySkinInt(content, "row_corner_radius", isYaml, st.skinRowCornerRadius);
-  ApplySkinInt(content, "badge_corner_radius", isYaml, st.skinBadgeCornerRadius);
+  copyColor(skin.window_bg, st.skinWindowBg);
+  copyColor(skin.window_bg_to, st.skinWindowBgTo);
+  copyColor(skin.header_bg, st.skinHeaderBg);
+  copyColor(skin.header_bg_to, st.skinHeaderBgTo);
+  copyColor(skin.border, st.skinBorder);
+  copyColor(skin.divider, st.skinDivider);
+  copyColor(skin.text, st.skinText);
+  copyColor(skin.muted_text, st.skinMutedText);
+  copyColor(skin.badge_bg, st.skinBadgeBg);
+  copyColor(skin.badge_border, st.skinBadgeBorder);
+  copyColor(skin.badge_text, st.skinBadgeText);
+  copyColor(skin.hover_bg, st.skinHoverBg);
+  copyColor(skin.hover_text, st.skinHoverText);
+  copyColor(skin.hover_border, st.skinHoverBorder);
+  copyColor(skin.item_bg, st.skinItemBg);
+  copyColor(skin.item_border, st.skinItemBorder);
+  copyColor(skin.selected_bg, st.skinSelectedBg);
+  copyColor(skin.selected_border, st.skinSelectedBorder);
+  copyColor(skin.pressed_bg, st.skinPressedBg);
+  copyColor(skin.pressed_border, st.skinPressedBorder);
+  copyColor(skin.selected_text, st.skinSelectedText);
+  copyColor(skin.selected_muted_text, st.skinSelectedMutedText);
+  copyColor(skin.chip_bg, st.skinChipBg);
+  copyColor(skin.chip_border, st.skinChipBorder);
+  copyColor(skin.chip_text, st.skinChipText);
+  copyColor(skin.chip_active_bg, st.skinChipActiveBg);
+  copyColor(skin.chip_active_border, st.skinChipActiveBorder);
+  copyColor(skin.chip_active_text, st.skinChipActiveText);
+  copyColor(skin.selected_outline, st.skinSelectedOutline);
 
-  // Layout metric overrides (all ints; negative values disable override).
-  ApplySkinInt(content, "outer_pad_x", isYaml, st.skinOuterPadX);
-  ApplySkinInt(content, "outer_pad_y", isYaml, st.skinOuterPadY);
-  ApplySkinInt(content, "header_pad_x", isYaml, st.skinHeaderPadX);
-  ApplySkinInt(content, "header_pad_y", isYaml, st.skinHeaderPadY);
-  ApplySkinInt(content, "header_gap", isYaml, st.skinHeaderGap);
-  ApplySkinInt(content, "item_gap", isYaml, st.skinItemGap);
-  ApplySkinInt(content, "item_pad_x", isYaml, st.skinItemPadX);
-  ApplySkinInt(content, "item_pad_y", isYaml, st.skinItemPadY);
-  ApplySkinInt(content, "label_width", isYaml, st.skinLabelWidth);
-  ApplySkinInt(content, "label_gap", isYaml, st.skinLabelGap);
-  ApplySkinInt(content, "comment_gap", isYaml, st.skinCommentGap);
-  ApplySkinInt(content, "min_width", isYaml, st.skinMinWidth);
-  ApplySkinInt(content, "preferred_width", isYaml, st.skinPreferredWidth);
-  ApplySkinInt(content, "max_width", isYaml, st.skinMaxWidth);
-  ApplySkinInt(content, "min_horizontal_card_width", isYaml, st.skinMinHorizontalCardWidth);
-  ApplySkinInt(content, "max_horizontal_card_width", isYaml, st.skinMaxHorizontalCardWidth);
+  if (skin.selected_accent_width >= 0) {
+    st.skinSelectedAccentWidth = std::clamp(static_cast<int>(skin.selected_accent_width), 0, 8);
+  }
+  if (skin.has_selected_ring_opacity) {
+    st.skinSelectedRingOpacity = skin.selected_ring_opacity;
+    if (st.skinSelectedRingOpacity >= 0.0f) {
+      st.skinSelectedRingOpacity = std::clamp(st.skinSelectedRingOpacity, 0.0f, 1.0f);
+    }
+  }
+  switch (skin.selected_indicator) {
+    case 0:
+      st.skinSelectedIndicator = L"left_bar";
+      break;
+    case 1:
+      st.skinSelectedIndicator = L"bottom_bar";
+      break;
+    case 2:
+      st.skinSelectedIndicator = L"outline";
+      break;
+    case 3:
+      st.skinSelectedIndicator = L"none";
+      break;
+    default:
+      break;
+  }
 
-  if (st.skinFontWeight >= 0) st.skinFontWeight = std::clamp(st.skinFontWeight, 300, 700);
-  if (st.skinSelectedFontWeight >= 0)
-    st.skinSelectedFontWeight = std::clamp(st.skinSelectedFontWeight, 400, 800);
-  if (st.skinLabelFontWeight >= 0)
-    st.skinLabelFontWeight = std::clamp(st.skinLabelFontWeight, 400, 800);
-  if (st.skinChipFontWeight >= 0)
-    st.skinChipFontWeight = std::clamp(st.skinChipFontWeight, 350, 700);
-  if (st.skinSelectedAccentWidth >= 0)
-    st.skinSelectedAccentWidth = std::clamp(st.skinSelectedAccentWidth, 0, 8);
-  if (st.skinSelectedRingOpacity >= 0.0f)
-    st.skinSelectedRingOpacity = std::clamp(st.skinSelectedRingOpacity, 0.0f, 1.0f);
-  st.skinShadowOpacity = std::clamp(st.skinShadowOpacity, 0.0f, 1.0f);
-  st.skinShadowSize = std::clamp(st.skinShadowSize, 0, 24);
+  if (skin.has_border_opacity) st.skinBorderOpacity = skin.border_opacity;
+  if (skin.has_divider_opacity) st.skinDividerOpacity = skin.divider_opacity;
+  if (skin.has_shadow_opacity) {
+    st.skinShadowOpacity = std::clamp(skin.shadow_opacity, 0.0f, 1.0f);
+  }
+  if (skin.shadow_size >= 0) {
+    st.skinShadowSize = std::clamp(static_cast<int>(skin.shadow_size), 0, 24);
+  }
+  if (skin.shadow_enabled >= 0) st.skinShadowEnabled = (skin.shadow_enabled != 0);
+  if (skin.animations_enabled >= 0) st.skinAnimationsEnabled = (skin.animations_enabled != 0);
+
+  auto copyAnimMs = [](int32_t value, int& dst) {
+    if (value >= 0) dst = std::clamp(static_cast<int>(value), 0, 240);
+  };
+  copyAnimMs(skin.show_animation_ms, st.skinShowAnimationMs);
+  copyAnimMs(skin.selection_animation_ms, st.skinSelectionAnimationMs);
+  copyAnimMs(skin.hover_animation_ms, st.skinHoverAnimationMs);
+  copyAnimMs(skin.press_animation_ms, st.skinPressAnimationMs);
+  copyAnimMs(skin.page_animation_ms, st.skinPageAnimationMs);
+
+  if (skin.font_weight >= 0)
+    st.skinFontWeight = std::clamp(static_cast<int>(skin.font_weight), 300, 700);
+  if (skin.selected_font_weight >= 0) {
+    st.skinSelectedFontWeight = std::clamp(static_cast<int>(skin.selected_font_weight), 400, 800);
+  }
+  if (skin.label_font_weight >= 0) {
+    st.skinLabelFontWeight = std::clamp(static_cast<int>(skin.label_font_weight), 400, 800);
+  }
+  if (skin.chip_font_weight >= 0) {
+    st.skinChipFontWeight = std::clamp(static_cast<int>(skin.chip_font_weight), 350, 700);
+  }
+
+  auto copyInt = [](int32_t value, int& dst) {
+    if (value >= 0) dst = static_cast<int>(value);
+  };
+  copyInt(skin.corner_radius, st.skinCornerRadius);
+  copyInt(skin.header_corner_radius, st.skinHeaderCornerRadius);
+  copyInt(skin.row_corner_radius, st.skinRowCornerRadius);
+  copyInt(skin.badge_corner_radius, st.skinBadgeCornerRadius);
+  copyInt(skin.outer_pad_x, st.skinOuterPadX);
+  copyInt(skin.outer_pad_y, st.skinOuterPadY);
+  copyInt(skin.header_pad_x, st.skinHeaderPadX);
+  copyInt(skin.header_pad_y, st.skinHeaderPadY);
+  copyInt(skin.header_gap, st.skinHeaderGap);
+  copyInt(skin.item_gap, st.skinItemGap);
+  copyInt(skin.item_pad_x, st.skinItemPadX);
+  copyInt(skin.item_pad_y, st.skinItemPadY);
+  copyInt(skin.label_width, st.skinLabelWidth);
+  copyInt(skin.label_gap, st.skinLabelGap);
+  copyInt(skin.comment_gap, st.skinCommentGap);
+  copyInt(skin.min_width, st.skinMinWidth);
+  copyInt(skin.preferred_width, st.skinPreferredWidth);
+  copyInt(skin.max_width, st.skinMaxWidth);
+  copyInt(skin.min_horizontal_card_width, st.skinMinHorizontalCardWidth);
+  copyInt(skin.max_horizontal_card_width, st.skinMaxHorizontalCardWidth);
 
   st.skinLoaded = true;
 }

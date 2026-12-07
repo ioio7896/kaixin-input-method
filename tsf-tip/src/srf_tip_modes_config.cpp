@@ -1,4 +1,5 @@
 #include "srf_tip_detail.h"
+#include "game_field_registry.h"
 
 using namespace srf_tip_detail;
 
@@ -106,8 +107,11 @@ class CEditSessionCommitCandidate final : public ITfEditSession {
   STDMETHODIMP DoEditSession(TfEditCookie ec) override {
     if (!m_tip) return E_FAIL;
     if (!m_tip->FocusSnapshotMatches(m_focus) || !m_tip->EnsureEngineInputReady()) return S_OK;
-    return m_tip->CommitCandidateSnapshot(ec, m_context, m_index, m_reading, m_committed, m_meta,
-                                          m_skippedCandidates, m_explicitSelection);
+    const HRESULT hr =
+        m_tip->CommitCandidateSnapshot(ec, m_context, m_index, m_reading, m_committed, m_meta,
+                                       m_skippedCandidates, m_explicitSelection);
+    if (SUCCEEDED(hr)) m_tip->ResetRuntimeAsciiFallbackFailures();
+    return hr;
   }
 };
 
@@ -351,8 +355,17 @@ bool CSrfTip::ShouldHandleGameChatHotkey() const {
 
 SrfGameEnterBehavior CSrfTip::EffectiveGameEnterBehavior() const {
   const auto* options = FindAppOptions(m_config, CompatibilityAppName());
-  return options && options->hasGameEnterBehavior ? options->gameEnterBehavior
-                                                  : m_config.compatibility.gameEnterBehavior;
+  const auto configured = options && options->hasGameEnterBehavior
+                              ? options->gameEnterBehavior
+                              : m_config.compatibility.gameEnterBehavior;
+  return SrfGameFieldEnter(m_gameChat.activeFieldProfile, configured);
+}
+
+bool CSrfTip::EffectiveGameEnterSelectCandidate() const {
+  const auto* options = FindAppOptions(m_config, CompatibilityAppName());
+  return options && options->hasGameEnterSelectCandidate
+             ? options->gameEnterSelectCandidate
+             : m_config.compatibility.gameEnterSelectCandidate;
 }
 
 bool CSrfTip::EffectiveGameAutoUia() const {
@@ -420,7 +433,7 @@ void CSrfTip::SetGameChatActive(bool active) {
     if (m_gameChat.chatSource == SrfGameTextSource::None)
       m_gameChat.chatSource = SrfGameTextSource::Manual;
     m_imeOpen = true;
-    ShowGameInputStatus(L"中文聊天");
+    ShowGameInputStatus(SrfGameFieldModeLabel(m_gameChat.activeFieldProfile));
   } else {
     m_gameChat.pendingPaste.clear();
     m_gameChat.dismissedIdentity = m_gameChat.editableIdentity;
@@ -634,26 +647,17 @@ static std::wstring GameChatFieldRegistryPath(std::wstring app) {
   return L"Software\\kaixin\\GameChatFields\\" + app;
 }
 
-static std::uint64_t GameFieldRegistryNumber(const std::wstring& path, const wchar_t* name) {
-  std::uint64_t value = 0;
-  DWORD bytes = sizeof(value);
-  if (path.empty() || RegGetValueW(HKEY_CURRENT_USER, path.c_str(), name, RRF_RT_REG_QWORD, nullptr,
-                                   &value, &bytes) != ERROR_SUCCESS)
-    return 0;
-  return value;
-}
-
 static bool GameNativeFieldBounds(HWND focus, HWND root, RECT* bounds) {
+  if (!focus || focus == root) return false;
   RECT frame = {};
   DWORD focusPid = 0, rootPid = 0;
   GetWindowThreadProcessId(focus, &focusPid);
   GetWindowThreadProcessId(root, &rootPid);
-  return focus && focus != root && GetAncestor(focus, GA_ROOT) == root && focusPid &&
-         focusPid == rootPid && IsWindowVisible(focus) && IsWindowEnabled(focus) &&
-         GetWindowRect(focus, bounds) && GetWindowRect(root, &frame) &&
-         bounds->left >= frame.left && bounds->top >= frame.top && bounds->right <= frame.right &&
-         bounds->bottom <= frame.bottom && bounds->right - bounds->left >= 60 &&
-         bounds->bottom > bounds->top &&
+  return GetAncestor(focus, GA_ROOT) == root && focusPid && focusPid == rootPid &&
+         IsWindowVisible(focus) && IsWindowEnabled(focus) && GetWindowRect(focus, bounds) &&
+         GetWindowRect(root, &frame) && bounds->left >= frame.left && bounds->top >= frame.top &&
+         bounds->right <= frame.right && bounds->bottom <= frame.bottom &&
+         bounds->right - bounds->left >= 60 && bounds->bottom > bounds->top &&
          (bounds->bottom - bounds->top) * 2ll < frame.bottom - frame.top;
 }
 
@@ -677,7 +681,11 @@ static std::uint64_t GameNativeFieldSignature(HWND focus, HWND root) {
 
 void CSrfTip::LearnGameChatField() {
   const auto path = GameChatFieldRegistryPath(CompatibilityAppName());
-  const std::uint64_t until = GameFieldRegistryNumber(path, L"LearnUntil");
+  // One registry value holds the complete request, including its expiry.
+  const auto request = SrfGameFieldRegistryNumber(path, L"LearnRequest");
+  const auto profile = request ? request & 255 : 1;  // legacy requests learned chat fields
+  if (!SrfValidGameFieldProfile(profile)) return;
+  const auto until = request ? request >> 8 : SrfGameFieldRegistryNumber(path, L"LearnUntil");
   if (!until) return;
   FILETIME timestamp = {};
   GetSystemTimeAsFileTime(&timestamp);
@@ -692,18 +700,20 @@ void CSrfTip::LearnGameChatField() {
   if (!m_pFocusContext || FAILED(m_pFocusContext->GetStatus(&status)) ||
       (status.dwDynamicFlags & TF_SD_READONLY) ||
       !GameNativeFieldBounds(focus, m_compatibilityHwnd, &bounds)) {
-    ShowGameInputStatus(L"未找到可记录的聊天焦点");
+    ShowGameInputStatus(L"未找到可记录的输入框焦点");
     return;
   }
   const auto signature = GameNativeFieldSignature(focus, m_compatibilityHwnd);
-  if (!signature || RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"FieldSignature", REG_QWORD,
-                                    &signature, sizeof(signature)) != ERROR_SUCCESS) {
-    ShowGameInputStatus(L"未能保存聊天输入栏特征");
+  if (!SrfWriteGameFieldProfile(path, signature, profile)) {
+    ShowGameInputStatus(L"未能保存输入框特征");
     return;
   }
-  RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), L"LearnUntil");
-  m_gameChat.learnedNativeSignature = signature;
-  ShowGameInputStatus(L"已记录此游戏的聊天输入栏");
+  RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), request ? L"LearnRequest" : L"LearnUntil");
+  m_gameChat.cachedFieldSignature = signature;
+  m_gameChat.hasFieldRecords = true;
+  m_gameChat.cachedFieldProfile = profile;
+  m_gameChat.activeFieldProfile = profile;
+  ShowGameInputStatus(L"已保存此输入框的用途和回车设置");
 }
 
 void CSrfTip::RefreshGameChatFocus() {
@@ -717,6 +727,7 @@ void CSrfTip::RefreshGameChatFocus() {
        m_gameChat.chatOwnerProcessId != m_compatibilityProcessId || !allowed))
     SetGameChatActive(false);
   m_gameChat.editableVerified = false;
+  m_gameChat.activeFieldProfile = 0;
   m_gameChat.editableIdentity = 0;
   m_gameChat.nativeEdit = nullptr;
   const RECT previousBounds = m_gameChat.editableBounds;
@@ -736,6 +747,7 @@ void CSrfTip::RefreshGameChatFocus() {
   const bool nativeFocusValid = threadId && GetGUIThreadInfo(threadId, &info) && info.hwndFocus &&
                                 GetAncestor(info.hwndFocus, GA_ROOT) == m_compatibilityHwnd;
   if (info.hwndFocus != m_gameChat.lastNativeFocus) {
+    m_gameChat.cachedFieldSignature = 0;
     m_gameChat.lastNativeFocus = info.hwndFocus;
     m_gameChat.tsfEvidence = {};
     ++m_gameChat.tsfProbeSerial;
@@ -748,8 +760,14 @@ void CSrfTip::RefreshGameChatFocus() {
       m_gameChat.learningProcessId != m_compatibilityProcessId) {
     m_gameChat.learningTarget = m_compatibilityHwnd;
     m_gameChat.learningProcessId = m_compatibilityProcessId;
-    m_gameChat.learnedNativeSignature = GameFieldRegistryNumber(
-        GameChatFieldRegistryPath(CompatibilityAppName()), L"FieldSignature");
+    m_gameChat.fieldRegistryPath = GameChatFieldRegistryPath(CompatibilityAppName());
+    HKEY fieldKey = nullptr;
+    m_gameChat.hasFieldRecords =
+        !m_gameChat.fieldRegistryPath.empty() &&
+        RegOpenKeyExW(HKEY_CURRENT_USER, m_gameChat.fieldRegistryPath.c_str(), 0, KEY_QUERY_VALUE,
+                      &fieldKey) == ERROR_SUCCESS;
+    if (fieldKey) RegCloseKey(fieldKey);
+    m_gameChat.cachedFieldSignature = 0;
   }
   TF_STATUS status = {};
   bool contextFocused = false;
@@ -777,6 +795,22 @@ void CSrfTip::RefreshGameChatFocus() {
                          m_gameChat.chatPhase == SrfGameChatPhase::Awaiting;
   if (detecting && nativeFocusValid && writable) {
     ScheduleGameTextProbe();
+    const bool openedWithNewCaret = (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting ||
+                                     m_gameChat.chatSource == SrfGameTextSource::Geometry) &&
+                                    info.hwndFocus != m_gameChat.openingFocus &&
+                                    info.hwndCaret == info.hwndFocus;
+    RECT fieldBounds = {};
+    const auto signature =
+        (m_gameChat.hasFieldRecords || openedWithNewCaret) &&
+                GameNativeFieldBounds(info.hwndFocus, m_compatibilityHwnd, &fieldBounds)
+            ? GameNativeFieldSignature(info.hwndFocus, m_compatibilityHwnd)
+            : 0;
+    if (signature && signature != m_gameChat.cachedFieldSignature) {
+      m_gameChat.cachedFieldSignature = signature;
+      m_gameChat.cachedFieldProfile =
+          SrfReadGameFieldProfile(m_gameChat.fieldRegistryPath, signature);
+    }
+    if (signature) m_gameChat.activeFieldProfile = m_gameChat.cachedFieldProfile;
     const auto cls = LowerAscii(WindowClassName(info.hwndFocus));
     const LONG_PTR style = GetWindowLongPtrW(info.hwndFocus, GWL_STYLE);
     if ((cls == L"edit" || cls.find(L"richedit") == 0) && IsWindowVisible(info.hwndFocus) &&
@@ -801,29 +835,22 @@ void CSrfTip::RefreshGameChatFocus() {
         m_gameChat.editableBounds = m_gameChat.tsfEvidence.bounds;
         source = SrfGameTextSource::Tsf;
       }
-      const bool openedWithNewCaret = (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting ||
-                                       m_gameChat.chatSource == SrfGameTextSource::Geometry) &&
-                                      info.hwndFocus != m_gameChat.openingFocus &&
-                                      info.hwndCaret == info.hwndFocus;
-      RECT bounds = {};
-      if (!m_gameChat.editableVerified &&
-          (m_gameChat.learnedNativeSignature || openedWithNewCaret) &&
-          GameNativeFieldBounds(info.hwndFocus, m_compatibilityHwnd, &bounds)) {
-        const auto signature = GameNativeFieldSignature(info.hwndFocus, m_compatibilityHwnd);
-        const bool learned = signature && signature == m_gameChat.learnedNativeSignature;
+      if (!m_gameChat.editableVerified && signature &&
+          (m_gameChat.activeFieldProfile || openedWithNewCaret)) {
+        const bool learned = m_gameChat.activeFieldProfile != 0;
         const auto checked = GetTickCount64();
         if (signature && openedWithNewCaret &&
             (m_gameChat.geometryFocus != info.hwndFocus ||
-             !EqualRect(&m_gameChat.geometryBounds, &bounds))) {
+             !EqualRect(&m_gameChat.geometryBounds, &fieldBounds))) {
           m_gameChat.geometryFocus = info.hwndFocus;
-          m_gameChat.geometryBounds = bounds;
+          m_gameChat.geometryBounds = fieldBounds;
           m_gameChat.geometrySince = checked;
         }
         if (learned ||
             (signature && openedWithNewCaret && checked - m_gameChat.geometrySince >= 100)) {
           m_gameChat.editableVerified = true;
           m_gameChat.editableIdentity = reinterpret_cast<std::uintptr_t>(info.hwndFocus);
-          m_gameChat.editableBounds = bounds;
+          m_gameChat.editableBounds = fieldBounds;
           source = learned ? SrfGameTextSource::Learned : SrfGameTextSource::Geometry;
         }
       }
@@ -955,12 +982,15 @@ bool CSrfTip::ObserveGameChatExit(UINT vk, LPARAM lParam) {
   RefreshKeyHotPathState();
   if (EffectiveGameInputMode() == SrfGameInputMode::Chinese) return false;
   const auto* options = FindAppOptions(m_config, CompatibilityAppName());
-  const bool close =
+  const bool modified = HasCtrlOrAltDown() || (GetKeyState(VK_SHIFT) & 0x8000);
+  const bool fieldHandlesEnter =
+      vk == VK_RETURN && !modified && (m_gameChat.activeFieldProfile >> 4) != 0;
+  const bool configuredClose =
       options ? IsConfiguredHotkey(vk, options->gameChatCloseKey)
               : (vk == VK_ESCAPE && !HasCtrlOrAltDown() && !(GetKeyState(VK_SHIFT) & 0x8000));
+  const bool close = configuredClose && !fieldHandlesEnter;
   const bool enter = vk == VK_RETURN &&
                      SrfGameExitOnEnter(EffectiveGameEnterBehavior(), m_gameChat.editableVerified);
-  const bool modified = HasCtrlOrAltDown() || (GetKeyState(VK_SHIFT) & 0x8000);
   if (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting && close && !(lParam & 0x40000000)) {
     SetGameChatActive(false);
     return true;
@@ -1035,13 +1065,21 @@ void CSrfTip::UpdatePreservedKeysForHotkeyScope() {
 }
 
 void CSrfTip::ToggleImeOpen() {
-  m_imeOpen = !m_imeOpen;
+  const bool wasRuntimeFallback = m_runtimeAsciiFallbackActive;
+  if (wasRuntimeFallback) {
+    ClearRuntimeAsciiFallback();
+    m_imeOpen = true;
+  } else {
+    m_imeOpen = !m_imeOpen;
+    if (m_imeOpen) ResetRuntimeAsciiFallbackFailures();
+  }
   if (!m_imeOpen) EndInputSession(L"english-mode");
   ApplyDefaultPunctuationForImeMode();
   // Scheme-A: always persist global ASCII state.
   SaveGlobalAsciiState(!m_imeOpen);
   SyncCompartmentState();
   SyncStatusModel();
+  if (wasRuntimeFallback) UpdatePreservedKeysForHotkeyScope();
   RebuildContextModel();
   RedrawCandidateUi();
   if (m_config.ShouldShowNotification(SrfNotificationKind::Ime)) {
@@ -1195,7 +1233,7 @@ void CSrfTip::ToggleManualGameCompat(TfEditCookie ec) {
       ApplyDefaultPunctuationForImeMode();
       SyncCompartmentState();
       SyncStatusModel();
-      ShowGameInputStatus(L"中文聊天");
+      ShowGameInputStatus(SrfGameFieldModeLabel(m_gameChat.activeFieldProfile));
       LearnGameChatField();
       return;
     }
@@ -1230,6 +1268,7 @@ void CSrfTip::ToggleManualGameCompat(TfEditCookie ec) {
   } else if (forcedByAutomaticPolicy) {
     // The existing game hotkey doubles as an explicit “恢复中文” action when
     // an automatic compatibility rule has taken over the current window.
+    ClearRuntimeAsciiFallback();
     m_manualCompatibilityBypass = true;
     m_manualGameCompatActive = false;
     if (!m_imeOpen) {
@@ -1252,6 +1291,7 @@ void CSrfTip::ToggleManualGameCompat(TfEditCookie ec) {
   if (ShouldForceAsciiForCompatibility()) {
     EndInputSession(L"manual-game-ascii", ec);
   }
+  UpdatePreservedKeysForHotkeyScope();
   SyncStatusModel();
   RebuildContextModel();
   RedrawCandidateUi();
@@ -1277,6 +1317,7 @@ void CSrfTip::ToggleManualAsciiMode(TfEditCookie ec) {
              !m_sensitiveInputActive) {
     // 临时英文快捷键在自动 ASCII 状态下提供同一个明确的“恢复中文”入口。
     // 该分支只会在 bypass 为 false 时到达（前一支已拦截 true），故恒为开启。
+    ClearRuntimeAsciiFallback();
     m_manualCompatibilityBypass = true;
     if (!m_imeOpen) {
       m_imeOpen = true;
@@ -1297,6 +1338,7 @@ void CSrfTip::ToggleManualAsciiMode(TfEditCookie ec) {
   } else {
     ClearManualModeOwner();
   }
+  UpdatePreservedKeysForHotkeyScope();
   SyncStatusModel();
   RebuildContextModel();
   RedrawCandidateUi();
@@ -1387,8 +1429,11 @@ HRESULT CSrfTip::RequestCommitCandidate(size_t idx) {
 HRESULT CSrfTip::CommitReadingTextAndToggle(TfEditCookie ec, ITfContext* pic,
                                             bool toggleImeAfterCommit) {
   const HRESULT hr = CommitReadingText(ec, pic);
-  if (SUCCEEDED(hr) && toggleImeAfterCommit) {
-    ToggleImeOpen();
+  if (SUCCEEDED(hr)) {
+    ResetRuntimeAsciiFallbackFailures();
+    if (toggleImeAfterCommit) {
+      ToggleImeOpen();
+    }
   }
   return hr;
 }
@@ -1810,18 +1855,21 @@ void CSrfTip::RefreshCompatibilityState() {
     SrfTsfDiagnosticLog(L"sensitive-context.enter", L"status=cleared sensitive=1");
   }
 
+  const ULONGLONG now = GetTickCount64();
+  const bool rawFullscreen =
+      m_config.compatibility.fullscreenDetection && IsFullscreenForegroundWindow(hwnd);
   std::wstring className = WindowClassName(hwnd);
+  const bool genericFrameworkClass =
+      _wcsicmp(className.c_str(), L"GLFW30") == 0 || _wcsicmp(className.c_str(), L"SDL_app") == 0;
+  const bool builtinGameClassMatch =
+      IsBuiltinGameWindowClass(className) && (!genericFrameworkClass || rawFullscreen);
   const std::wstring& compatibilityAppName = CompatibilityAppName();
   const bool rawConfiguredGameCompat = IsConfiguredGameProcessName(m_config, compatibilityAppName);
   const bool rawBuiltinGameCompat =
       m_config.compatibility.builtinGameList &&
-      SrfClassifyGame(false, IsBuiltinGameProcessName(compatibilityAppName),
-                      IsBuiltinGameWindowClass(className));
+      SrfClassifyGame(false, IsBuiltinGameProcessName(compatibilityAppName), builtinGameClassMatch);
   const bool rawGameCompat = rawConfiguredGameCompat || rawBuiltinGameCompat;
 
-  const ULONGLONG now = GetTickCount64();
-  const bool rawFullscreen =
-      m_config.compatibility.fullscreenDetection && IsFullscreenForegroundWindow(hwnd);
   const LONG_PTR foregroundStyle = hwnd ? GetWindowLongPtrW(hwnd, GWL_STYLE) : 0;
   // Known game surfaces can be classified immediately.  Unknown fullscreen
   // windows retain the short debounce below so a launcher/desktop transition
@@ -1863,11 +1911,20 @@ void CSrfTip::RefreshCompatibilityState() {
     m_runtimeHideUiFallbackActive = false;
     m_runtimeHideUiFallbackAppName.clear();
   }
-  if (m_runtimeAsciiFallbackActive &&
+  const bool runtimeAsciiAppMismatch =
+      !m_runtimeAsciiFallbackAppName.empty() &&
       (compatibilityAppName.empty() ||
-       !WildcardMatchNoCase(m_runtimeAsciiFallbackAppName, compatibilityAppName))) {
-    m_runtimeAsciiFallbackActive = false;
-    m_runtimeAsciiFallbackAppName.clear();
+       !WildcardMatchNoCase(m_runtimeAsciiFallbackAppName, compatibilityAppName));
+  const bool runtimeAsciiExpired =
+      m_runtimeAsciiFallbackActive &&
+      (m_runtimeAsciiFallbackSinceTick == 0 || now < m_runtimeAsciiFallbackSinceTick ||
+       now - m_runtimeAsciiFallbackSinceTick >= kRuntimeAsciiFallbackExpireMs);
+  if (runtimeAsciiAppMismatch || runtimeAsciiExpired) {
+    if (runtimeAsciiExpired && !runtimeAsciiAppMismatch) {
+      SrfTsfDiagnosticLog(L"compatibility-fallback.expired",
+                          L"runtime=ascii action=cleared reason=ttl_60s");
+    }
+    ClearRuntimeAsciiFallback();
   }
 
   RefreshGameChatFocus();
@@ -1967,7 +2024,7 @@ SrfFullscreenPolicy CSrfTip::EffectiveCompatibilityPolicy() const {
   }
   if (m_manualCompatibilityBypass) return SrfFullscreenPolicy::Off;
   if (m_manualGameCompatActive) return m_config.compatibility.fullscreenPolicy;
-  if (m_runtimeAsciiFallbackActive) return SrfFullscreenPolicy::Ascii;
+  if (IsRuntimeAsciiFallbackActive()) return SrfFullscreenPolicy::Ascii;
   if (m_runtimeHideUiFallbackActive) return SrfFullscreenPolicy::HideUi;
   const std::wstring& appName = CompatibilityAppName();
   if (IsBuiltinAsciiOnlyProcessName(appName)) return SrfFullscreenPolicy::Ascii;
@@ -2077,7 +2134,7 @@ const wchar_t* CSrfTip::EffectiveInputModeSource() const {
   if (IsGameHotkeyPassthroughActive()) return L"game";
   if (m_manualCompatibilityBypass) return L"recovery";
   if (m_manualAsciiModeActive) return L"manual";
-  if (m_runtimeAsciiFallbackActive) return L"fallback";
+  if (IsRuntimeAsciiFallbackActive()) return L"fallback";
 
   const std::wstring& appName = CompatibilityAppName();
   if (const SrfAppOptions* options = FindAppOptions(m_config, appName)) {
@@ -2151,6 +2208,26 @@ void CSrfTip::RecordCompatibilityUiFallback(const wchar_t* reason, HRESULT hr) {
   }
 }
 
+bool CSrfTip::IsRuntimeAsciiFallbackActive() const {
+  if (!m_runtimeAsciiFallbackActive || m_runtimeAsciiFallbackSinceTick == 0) return false;
+  const ULONGLONG now = GetTickCount64();
+  return now >= m_runtimeAsciiFallbackSinceTick &&
+         now - m_runtimeAsciiFallbackSinceTick < kRuntimeAsciiFallbackExpireMs;
+}
+
+void CSrfTip::ResetRuntimeAsciiFallbackFailures() {
+  m_runtimeAsciiFallbackFailCount = 0;
+  m_runtimeAsciiFallbackLastFailTick = 0;
+}
+
+void CSrfTip::ClearRuntimeAsciiFallback() {
+  m_runtimeAsciiFallbackActive = false;
+  m_runtimeAsciiFallbackAppName.clear();
+  m_runtimeAsciiFallbackFailCount = 0;
+  m_runtimeAsciiFallbackLastFailTick = 0;
+  m_runtimeAsciiFallbackSinceTick = 0;
+}
+
 void CSrfTip::RecordCompatibilityFallback(const wchar_t* apiName, HRESULT hr) {
   if (!m_config.compatibility.autoSuggestAppOptions) return;
 
@@ -2158,11 +2235,44 @@ void CSrfTip::RecordCompatibilityFallback(const wchar_t* apiName, HRESULT hr) {
   if (appName.empty()) appName = FocusedProcessName();
   if (appName.empty()) appName = L"(unknown)";
 
-  m_runtimeAsciiFallbackActive = true;
-  m_runtimeAsciiFallbackAppName = appName;
+  const ULONGLONG now = GetTickCount64();
+  const bool sameApp = !m_runtimeAsciiFallbackAppName.empty() &&
+                       WildcardMatchNoCase(m_runtimeAsciiFallbackAppName, appName);
+  const bool withinWindow =
+      sameApp && m_runtimeAsciiFallbackLastFailTick != 0 &&
+      now >= m_runtimeAsciiFallbackLastFailTick &&
+      (now - m_runtimeAsciiFallbackLastFailTick) <= kRuntimeAsciiFallbackFailWindowMs;
+  if (withinWindow) {
+    ++m_runtimeAsciiFallbackFailCount;
+  } else {
+    m_runtimeAsciiFallbackActive = false;
+    m_runtimeAsciiFallbackSinceTick = 0;
+    m_runtimeAsciiFallbackAppName = appName;
+    m_runtimeAsciiFallbackFailCount = 1;
+  }
+  m_runtimeAsciiFallbackLastFailTick = now;
 
   wchar_t hrText[32] = {};
   swprintf_s(hrText, L"0x%08lX", static_cast<unsigned long>(hr));
+
+  if (m_runtimeAsciiFallbackFailCount < kRuntimeAsciiFallbackFailThreshold) {
+    std::wstring diag = L"app=" + appName;
+    diag += L", api=";
+    diag += apiName ? apiName : L"TSF";
+    diag += L", hr=";
+    diag += hrText;
+    diag += L", streak=";
+    diag += std::to_wstring(m_runtimeAsciiFallbackFailCount);
+    diag += L"/";
+    diag += std::to_wstring(kRuntimeAsciiFallbackFailThreshold);
+    SrfTsfDiagnosticLog(L"compatibility-fallback.transient", diag.c_str());
+    return;
+  }
+
+  m_runtimeAsciiFallbackActive = true;
+  m_runtimeAsciiFallbackAppName = appName;
+  m_runtimeAsciiFallbackSinceTick = now;
+
   const std::wstring key = appName + L"|" + (apiName ? apiName : L"TSF") + L"|" + hrText;
   if (key == m_lastCompatibilityLogKey) return;
   m_lastCompatibilityLogKey = key;

@@ -208,10 +208,15 @@ int ResolveHorizontalCardsAreaWidth(const SrfUIStyle& style, const RECT* anchorR
 
   const RECT work = PlacementAreaForAnchor(anchorRect, style.candidateFullscreenPlacement);
   const int screenMargin = ScaleForDpi(10, dpi);
-  int maxWidth = std::max(ScaleForDpi(260, dpi),
-                          static_cast<int>((work.right - work.left) - screenMargin * 2));
-  if (style.candidateFieldWidthDip)
+  const int workWidth = static_cast<int>(work.right - work.left);
+  int maxWidth = std::max(ScaleForDpi(260, dpi), workWidth - screenMargin * 2);
+  if (style.candidateFieldWidthDip) {
     maxWidth = std::min(maxWidth, ScaleForDpi(static_cast<int>(style.candidateFieldWidthDip), dpi));
+  } else if (dpi >= 168u && workWidth > 0) {
+    // On 175%+ high-DPI scales, cap horizontal strip width to ~78% of work area
+    // so wide candidate cards do not span edge-to-edge across the screen.
+    maxWidth = std::min(maxWidth, std::max(ScaleForDpi(260, dpi), (workWidth * 78) / 100));
+  }
   int usableMaxWidth = std::max(minWidth, maxWidth);
   if (reservePageIndicator) {
     // Keep a small, stable slot for the trailing page indicator. Without this

@@ -38,33 +38,17 @@ fn layer(path: &Path) -> &str {
     }
 }
 
-fn include(path: &Path, retired_files: &[String], retired_tags: &[String]) -> bool {
+fn include(path: &Path) -> bool {
     let name = path
         .file_name()
         .expect("text file name")
         .to_string_lossy()
         .to_ascii_lowercase();
-    let relative = path
-        .to_string_lossy()
-        .replace('\\', "/")
-        .to_ascii_lowercase();
-    if path.iter().any(|part| part.eq_ignore_ascii_case("en"))
+    !(path.iter().any(|part| part.eq_ignore_ascii_case("en"))
         || name.starts_with("readme")
         || name.starts_with("professional_")
         || name.starts_with("hangzhou_")
-        || name.ends_with("_纯名单.txt")
-        || retired_files
-            .iter()
-            .any(|retired| relative == retired.to_ascii_lowercase())
-    {
-        return false;
-    }
-    let stem = name.strip_suffix(".txt").expect("text extension");
-    let tag = stem
-        .strip_prefix("thuocl_")
-        .or_else(|| stem.split_once("__thuocl_").map(|(_, tag)| tag))
-        .unwrap_or(stem);
-    layer(path) != "ext" || !retired_tags.iter().any(|retired| retired == tag)
+        || name.ends_with("_纯名单.txt"))
 }
 
 fn read_lexicon(path: &Path) -> Result<String> {
@@ -143,17 +127,12 @@ fn normalized(term: &str, weight: u64, source: &Weights, reference: &Weights) ->
 
 pub fn build(repo: &Path) -> Result<()> {
     let lexicon = repo.join("lexicon");
-    let retired_files: Vec<String> =
-        serde_json::from_str(&read_utf8(&repo.join("shared/retired_lexicon_files.json"))?)?;
-    let retired_tags: Vec<String> = serde_json::from_str(&read_utf8(
-        &repo.join("shared/retired_optional_lexicons.json"),
-    )?)?;
     let mut reference = Weights::new();
     let mut sources = Vec::new();
     let mut use_fixed_reference = false;
     for path in text_files(&lexicon)? {
         let relative = path.strip_prefix(&lexicon)?;
-        if !include(relative, &retired_files, &retired_tags) {
+        if !include(relative) {
             continue;
         }
         let text = read_lexicon(&path)?;
@@ -170,7 +149,9 @@ pub fn build(repo: &Path) -> Result<()> {
         ) || (layer == "core"
             && matches!(
                 name.as_str(),
-                "kaixin_polyphone.txt" | "kaixin_pronunciation_aliases.txt"
+                "kaixin_polyphone.txt"
+                    | "kaixin_pronunciation_aliases.txt"
+                    | "kaixin_reviewed_common.txt"
             ));
         let mut distribution = Weights::new();
         let weights = if layer == "base" {

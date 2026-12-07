@@ -24,3 +24,9 @@ attachment-initials	abbreviation	fjqcs	@TOP10:附件请查收
 attachment-mixed	mixed	fujianqcs	@TOP10:附件请查收
 common-three	full	jisuanji	@TOP5:计算机
 common-three-initials	abbreviation	jsj	@TOP10:计算机
+daily-meal-code	full	qucanma	取餐码
+daily-bike-return	full	huanchedian	还车点
+daily-stock-question	full	haiyouxianhuoma	还有现货吗
+daily-location	full	fagedingwei	发个定位
+daily-social-security-card	abbreviation	dzsbk	@TOP5:电子社保卡
+daily-pay-later	mixed	xianyonghf	@TOP5:先用后付

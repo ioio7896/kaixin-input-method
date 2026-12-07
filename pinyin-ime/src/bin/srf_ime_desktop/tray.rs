@@ -3477,7 +3477,7 @@ mod win {
             COLOR_WINDOWTEXT, DIB_RGB_COLORS, PAINTSTRUCT, SRCCOPY,
         };
         use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-        use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+        use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             EnableWindow, GetKeyState, VK_CONTROL,
         };
@@ -3668,7 +3668,7 @@ mod win {
             let scale = (900.0 / width as f64).min(700.0 / height as f64).min(1.0);
             let client_width = (width as f64 * scale).round() as i32;
             let client_height = (height as f64 * scale).round() as i32;
-            let dpi = unsafe { GetDpiForSystem() }.max(96) as i32;
+            let dpi = pinyin_ime::ui_theme::cursor_monitor_dpi().max(96) as i32;
             let hwnd = unsafe {
                 CreateWindowExW(
                     if is_result {

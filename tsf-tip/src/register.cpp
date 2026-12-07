@@ -171,6 +171,41 @@ HRESULT EnableProfileForCurrentUser(LANGID lang) {
   return FAILED(bestHr) ? bestHr : hr;
 }
 
+bool MachineRegistryKeyExists(const std::wstring& subKey) {
+  if (subKey.empty()) return false;
+  HKEY hKey = nullptr;
+  const LONG lr = RegOpenKeyExW(HKEY_LOCAL_MACHINE, subKey.c_str(), 0, KEY_READ, &hKey);
+  if (lr == ERROR_SUCCESS) {
+    RegCloseKey(hKey);
+    return true;
+  }
+  return false;
+}
+
+bool MachineProfileExistsInRegistry() {
+  const std::wstring clsidStr = ClsidToString(CLSID_SrfTsfTip);
+  const std::wstring profileStr = ClsidToString(GUID_PROFILE_SRF);
+  if (clsidStr.empty() || profileStr.empty()) return false;
+
+  const std::wstring keyPath = L"SOFTWARE\\Microsoft\\CTF\\TIP\\" + clsidStr +
+                               L"\\LanguageProfile\\0x00000804\\" + profileStr;
+  return MachineRegistryKeyExists(keyPath);
+}
+
+bool MachineCategoryExistsInRegistry(REFGUID catid) {
+  const std::wstring clsidStr = ClsidToString(CLSID_SrfTsfTip);
+  const std::wstring catStr = ClsidToString(catid);
+  if (clsidStr.empty() || catStr.empty()) return false;
+
+  const std::wstring categoryKeyPath = L"SOFTWARE\\Microsoft\\CTF\\TIP\\" + clsidStr +
+                                       L"\\Category\\Category\\" + catStr + L"\\" + clsidStr;
+  if (MachineRegistryKeyExists(categoryKeyPath)) return true;
+
+  const std::wstring itemKeyPath = L"SOFTWARE\\Microsoft\\CTF\\TIP\\" + clsidStr +
+                                   L"\\Category\\Item\\" + clsidStr + L"\\" + catStr;
+  return MachineRegistryKeyExists(itemKeyPath);
+}
+
 HRESULT RegisterCategories() {
   ITfCategoryMgr* categoryMgr = nullptr;
   HRESULT hr = CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
@@ -178,12 +213,23 @@ HRESULT RegisterCategories() {
   AppendRegisterLogHr(L"RegisterCategories/CoCreateInstance(CLSID_TF_CategoryMgr)", hr);
   if (FAILED(hr)) return hr;
 
-  // 某些系统环境下（尤其是仅用户范围注册、或系统策略限制写入 TSF 类别存储）RegisterCategory
-  // 可能返回 E_FAIL，但 TIP 的注册与启用仍可通过 ProfileMgr/Profiles 完成。
-  // 因此这里对 RegisterCategory 采取“尽力而为”策略：记录日志但不阻断安装。
+  // GUID_TFCAT_TIP_KEYBOARD 是键盘输入法加载所必需的关键类别；
+  // 仅在 HKLM 中确认已存在机器级注册时才允许容忍 RegisterCategory 失败，绝不能伪造成功。
   HRESULT hrCat =
       categoryMgr->RegisterCategory(CLSID_SrfTsfTip, GUID_TFCAT_TIP_KEYBOARD, CLSID_SrfTsfTip);
   AppendRegisterLogHr(L"RegisterCategories/RegisterCategory TIP_KEYBOARD", hrCat);
+  if (FAILED(hrCat) && hrCat != TF_E_ALREADY_EXISTS) {
+    if (MachineCategoryExistsInRegistry(GUID_TFCAT_TIP_KEYBOARD)) {
+      AppendRegisterLog(
+          L"RegisterCategories: TIP_KEYBOARD RegisterCategory failed, "
+          L"but existing HKLM registration was verified");
+    } else {
+      AppendRegisterLog(
+          L"RegisterCategories: critical category TIP_KEYBOARD failed and is missing in HKLM");
+      categoryMgr->Release();
+      return FAILED(hrCat) ? hrCat : E_ACCESSDENIED;
+    }
+  }
 
   hrCat = categoryMgr->RegisterCategory(CLSID_SrfTsfTip, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
                                         CLSID_SrfTsfTip);
@@ -192,6 +238,16 @@ HRESULT RegisterCategories() {
   hrCat = categoryMgr->RegisterCategory(CLSID_SrfTsfTip, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
                                         CLSID_SrfTsfTip);
   AppendRegisterLogHr(L"RegisterCategories/RegisterCategory TIPCAP_IMMERSIVESUPPORT", hrCat);
+  if (FAILED(hrCat) && hrCat != TF_E_ALREADY_EXISTS) {
+    if (MachineCategoryExistsInRegistry(GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT)) {
+      AppendRegisterLog(
+          L"RegisterCategories: TIPCAP_IMMERSIVESUPPORT RegisterCategory failed, "
+          L"but existing HKLM registration was verified");
+    } else {
+      AppendRegisterLog(
+          L"RegisterCategories: warning: TIPCAP_IMMERSIVESUPPORT failed and is missing in HKLM");
+    }
+  }
 
   hrCat = categoryMgr->RegisterCategory(CLSID_SrfTsfTip, GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
                                         CLSID_SrfTsfTip);
@@ -275,7 +331,9 @@ HRESULT RegisterProfiles(const WCHAR* dllPath, BOOL machineScope) {
   }
 
   const ULONG iconFileLen = static_cast<ULONG>(wcslen(iconFilePath.c_str()));
-  const HKL hklSubstitute = GetKeyboardLayout(0);
+  // Do not capture GetKeyboardLayout(0) at install time, which would permanently
+  // bake a non-US layout (e.g. Russian/Arabic/AZERTY/Dvorak) into the TSF profile.
+  const HKL hklSubstitute = nullptr;
 
   AppendRegisterLog(L"RegisterProfiles begin");
   AppendRegisterLog(L"RegisterProfiles selected iconFilePath");
@@ -310,11 +368,19 @@ HRESULT RegisterProfiles(const WCHAR* dllPath, BOOL machineScope) {
     hr = profiles->Register(CLSID_SrfTsfTip);
     AppendRegisterLogHr(L"ITfInputProcessorProfiles::Register", hr);
     if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
-      if (!machineScope && hr == E_FAIL) {
-        AppendRegisterLog(
-            L"ITfInputProcessorProfiles::Register returned E_FAIL in user scope; "
-            L"continuing because the profile may already exist at machine scope");
-        registered = true;
+      if (!machineScope && (hr == E_FAIL || hr == E_ACCESSDENIED)) {
+        if (MachineProfileExistsInRegistry()) {
+          AppendRegisterLog(
+              L"ITfInputProcessorProfiles::Register failed in user scope, "
+              L"but machine-scope profile registration was verified in HKLM");
+          registered = true;
+        } else {
+          AppendRegisterLog(
+              L"ITfInputProcessorProfiles::Register failed in user scope and "
+              L"machine-scope profile registration is missing in HKLM");
+          profiles->Release();
+          return hr;
+        }
       } else {
         profiles->Release();
         return hr;
@@ -325,11 +391,19 @@ HRESULT RegisterProfiles(const WCHAR* dllPath, BOOL machineScope) {
                                         iconFileLen, 0);
       AppendRegisterLogHr(L"ITfInputProcessorProfiles::AddLanguageProfile", hr);
       if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
-        if (!machineScope && hr == E_FAIL) {
-          AppendRegisterLog(
-              L"ITfInputProcessorProfiles::AddLanguageProfile returned E_FAIL in user scope; "
-              L"continuing because the language profile may already exist at machine scope");
-          registered = true;
+        if (!machineScope && (hr == E_FAIL || hr == E_ACCESSDENIED)) {
+          if (MachineProfileExistsInRegistry()) {
+            AppendRegisterLog(
+                L"ITfInputProcessorProfiles::AddLanguageProfile failed in user scope, "
+                L"but machine-scope language profile was verified in HKLM");
+            registered = true;
+          } else {
+            AppendRegisterLog(
+                L"ITfInputProcessorProfiles::AddLanguageProfile failed in user scope and "
+                L"machine-scope language profile is missing in HKLM");
+            profiles->Release();
+            return hr;
+          }
         } else {
           profiles->Release();
           return hr;

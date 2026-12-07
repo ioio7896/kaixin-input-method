@@ -189,6 +189,7 @@ inline constexpr Entry entries[] = {
 {L"tools",L"wintranslator_path",L""},
 {L"tools",L"translate_target_language",L"auto-opposite"},
 {L"compatibility",L"game_enter_behavior",L"auto"},
+{L"compatibility",L"game_enter_select_candidate",L"1"},
 {L"compatibility",L"game_auto_uia",L"1"},
 {L"compatibility",L"game_status_indicator",L"1"},
 {L"compatibility",L"game_status_duration_ms",L"1600"},

@@ -154,7 +154,8 @@ Game chat controls (configuration version 14):
 
 | Section | Key | Default | Behavior |
 | --- | --- | --- | --- |
-| `compatibility` / `app:<process>` | `game_enter_behavior` | `auto` / inherited | `auto` keeps Chinese while an editable field is verified; unknown manual fields return to pass-through. `close` always returns to pass-through on empty Enter; `stay` retains chat. Enter with preedit selects a candidate first. |
+| `compatibility` / `app:<process>` | `game_enter_behavior` | `auto` / inherited | Applies to Enter with empty preedit. `auto` keeps Chinese while the field is verified editable. `close` returns to pass-through and `stay` retains chat. The game receives this Enter. |
+| `compatibility` / `app:<process>` | `game_enter_select_candidate` | `1` / inherited | In game chat with active preedit, an unmodified Enter confirms the selected candidate. Set to `0` to commit the typed pinyin. When a candidate is still loading in a verified field, Space or candidate-confirming Enter waits for that reading in the same field. Editing the preedit, leaving the field, or a final lookup failure cancels the request. |
 | `compatibility` / `app:<process>` | `game_auto_uia` | `1` / inherited | Background, read-only UI Automation detection. Providers without writable Edit/ValuePattern evidence are not automatically enabled. |
 | `compatibility` / `app:<process>` | `game_status_indicator` | `1` / inherited | Brief non-activating chat feedback plus a candidate mode tag. UI-less hosts suppress the separate notification. |
 | `app:<process>` | `game_chat_open_key` | `off` | A key or combination such as `Enter`, `T`, `Y`. The opening event belongs to the game; wait up to 1.2 seconds for editable-field evidence. |

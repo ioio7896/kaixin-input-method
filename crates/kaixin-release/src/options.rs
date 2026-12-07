@@ -7,6 +7,14 @@ cargo xtask build [--debug] [--no-inno] [--package-variants all|ime|ocr]
                   [--portable-zip] [--perf-smoke] [--verify|--no-verify]
                   [--smoke|--no-smoke] [--skip-runtime-checks] [--dry-run]
 cargo xtask check
+cargo xtask contracts [--check]
+cargo xtask check-sources [--utf8] [--shared-rules] [--architecture]
+                          [--privacy] [--open-source] [--release]
+                          [--toolchain] [--version] [--installer-sources]
+                          [--package-manifest] [--ai-data] [--all]
+cargo xtask verify [source|rust|native|all] [--architecture x64|Win32] [--build-dir <path>]
+cargo xtask stage [--output-root <path>] [--include-ocr 0|1] [--profile Release|Debug] [--zip]
+cargo xtask check-skins | collect-logs | set-version [--check | <version>]
 The default build publishes two timestamped installers and a source ZIP.
 Debug, --no-inno, --quick, component skips, and single variants stage only.
 Quick staging reuses artifacts verified by a previous build at the same version.
@@ -107,9 +115,6 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
             }
             "--collect-runtime-logs" => options.collect_logs = true,
             "--package-variants" => options.variants = variants(flag_value()?)?,
-            // These switches are retained by the Python and cmd entry points.
-            "--force" | "--no-parallel" | "--include-translation" | "--no-translation" => {}
-            "--no-version" => stage_only = true,
             _ => return Err(format!("unknown option: {arg}").into()),
         }
     }
@@ -196,5 +201,18 @@ mod tests {
         }
         let release = options("release", &["-SkipTests"]).unwrap();
         assert!(release.release && !release.verify && !release.smoke);
+    }
+
+    #[test]
+    fn rejects_removed_legacy_flags() {
+        for flag in [
+            "--force",
+            "--no-parallel",
+            "--include-translation",
+            "--no-translation",
+            "--no-version",
+        ] {
+            assert!(options("build", &[flag]).is_err());
+        }
     }
 }

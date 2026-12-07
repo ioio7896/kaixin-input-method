@@ -7,16 +7,6 @@ pub mod game_rules;
 pub mod engine_contract;
 pub mod shared_rules;
 
-pub const PEOPLE_NAMES_DEFAULT_ENABLED_SINCE: usize = 15;
-
-pub fn is_legacy_people_names_default(config_version: usize, saved: &str) -> bool {
-    config_version < PEOPLE_NAMES_DEFAULT_ENABLED_SINCE
-        && matches!(
-            saved.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "no" | "off" | "disabled"
-        )
-}
-
 pub fn config_default(section: &str, key: &str) -> Option<&'static str> {
     config_schema::ENTRIES
         .iter()

@@ -135,6 +135,10 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool m_runtimeHideUiFallbackActive = false;
   std::wstring m_runtimeHideUiFallbackAppName;
   bool m_runtimeAsciiFallbackActive = false;
+  unsigned m_runtimeAsciiFallbackFailCount = 0;
+  ULONGLONG m_runtimeAsciiFallbackLastFailTick = 0;
+  ULONGLONG m_runtimeAsciiFallbackSinceTick = 0;
+  bool m_cancellingComposition = false;
   bool m_shiftTapActive = false;
   bool m_shiftTapUsedWithOtherKey = false;
   ULONGLONG m_shiftTapStartTick = 0;
@@ -144,6 +148,8 @@ class CSrfTip : public ITfTextInputProcessorEx,
   /// 每次请求失焦取消时递增；异步 EditSession 完成时若与当前值不一致则丢弃（避免乱序重复取消）。
   uint64_t m_focusCancelSequence = 0;
   uint64_t m_compositionGeneration = 0;
+  SrfPendingGameSelection m_pendingGameSelection;
+  SrfFocusSnapshot m_pendingGameSelectionFocus;
   uint64_t m_focusGeneration = 0;
 
   SrfContext m_context = {};
@@ -197,7 +203,8 @@ class CSrfTip : public ITfTextInputProcessorEx,
   STDMETHODIMP Show(HWND hwndParent, LANGID langid, REFGUID rguidProfile) override;
 
   HRESULT ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lParam, bool shiftDown,
-                     bool* pHandled);
+                     bool allowGameSelection, bool* pHandled);
+  SrfGameKeyCandidate CaptureGameKeyCandidate(UINT vk) const;
   bool WouldEatKey(UINT vk);
   HRESULT CommitCandidate(TfEditCookie ec, size_t idx, bool explicitSelection = false);
   HRESULT CommitCandidateSnapshot(TfEditCookie ec, ITfContext* requestContext, size_t idx,
@@ -279,7 +286,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool RequestMoreCandidatesForPage(UINT targetPage);
   bool ClipboardQuickPageTarget(bool next, std::wstring& targetReading) const;
   HRESULT ApplyClipboardQuickBatch(TfEditCookie ec, ITfContext* context, bool next,
-                                  const std::wstring& targetReading);
+                                   const std::wstring& targetReading);
   void RequestClipboardQuickBatch(bool next, const std::wstring& targetReading);
   bool RequestMoreCandidatesForIndex(UINT targetIndex);
   bool RequestMoreCandidatesToFillCurrentPage();
@@ -404,6 +411,10 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool ShouldOverrideHostCandidateVisibility() const;
   SrfGameEnterBehavior EffectiveGameEnterBehavior() const;
   bool EffectiveGameAutoUia() const;
+  bool EffectiveGameEnterSelectCandidate() const;
+  HRESULT ConfirmGameCandidate(TfEditCookie ec, ITfContext* context);
+  bool GameCandidateSelectable() const;
+  bool TryCommitPendingGameCandidate(TfEditCookie ec);
   bool EffectiveGameStatusIndicator() const;
   void ObserveGameChatOpen(UINT vk, LPARAM lParam);
   void ScheduleGameTextProbe();
@@ -418,6 +429,8 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool ShouldSuppressLearningForPrivacy() const;
   bool ShouldSuppressClipboardForPrivacy() const;
   bool ShouldSuppressCandidatesForPrivacy() const;
+  bool IsRuntimeAsciiFallbackActive() const;
+  void ClearRuntimeAsciiFallback();
   void RecordCompatibilityUiFallback(const wchar_t* reason, HRESULT hr);
   void RecordCompatibilityFallback(const wchar_t* apiName, HRESULT hr);
   void SyncStatusModel();
@@ -426,6 +439,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
   std::wstring FocusedProcessName();
 
  public:
+  void ResetRuntimeAsciiFallbackFailures();
   bool EnsureEngineInputReady();
   SrfFocusSnapshot CaptureFocusSnapshot(ITfContext* context) const;
   bool FocusSnapshotMatches(const SrfFocusSnapshot& snapshot) const;
@@ -559,6 +573,9 @@ class CSrfTip : public ITfTextInputProcessorEx,
   static constexpr ULONGLONG kCompatibilityRefreshMs = 40;
   static constexpr ULONGLONG kFullscreenCompatStableMs = 250;
   static constexpr ULONGLONG kCompatibilityReleaseDebounceMs = 450;
+  static constexpr unsigned kRuntimeAsciiFallbackFailThreshold = 3;
+  static constexpr ULONGLONG kRuntimeAsciiFallbackFailWindowMs = 5000;
+  static constexpr ULONGLONG kRuntimeAsciiFallbackExpireMs = 60000;
   /// Preserved-key 路径无 lParam 可判重复，用时间窗防按住热键自动重复连翻。
   static constexpr ULONGLONG kManualToggleDedupMs = 250;
   static LRESULT CALLBACK DeferredTimerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);

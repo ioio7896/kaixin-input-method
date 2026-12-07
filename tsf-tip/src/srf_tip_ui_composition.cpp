@@ -155,6 +155,27 @@ bool ShouldReplaceStickyCandidateAnchor(const RECT& stickyRect, UINT stickyQuali
   return CandidateAnchorMovedFar(stickyRect, newRect);
 }
 
+namespace {
+// Both the edit-session path and display-change path must use the same mouse
+// eligibility and editable-field precedence.
+bool TryGameFieldOrMouseAnchor(const RECT& client, const RECT& field, bool allowMouse, RECT& rect,
+                               const wchar_t*& source, UINT& quality) {
+  if (!IsRectEmpty(&field)) {
+    rect = field;
+    rect.right = rect.left + 1;
+    source = L"verified-input-field";
+    quality = kCandidateAnchorQualityCaret;
+    return true;
+  }
+  if (allowMouse && TryGetCandidateGameMouseAnchor(client, &rect)) {
+    source = L"game-cursor";
+    quality = kCandidateAnchorQualityWindow;
+    return true;
+  }
+  return false;
+}
+}  // namespace
+
 HWND CSrfTip::CandidateOverlayTargetWindow() const {
   ITfContext* context = m_compositionState.pCompositionContext
                             ? m_compositionState.pCompositionContext
@@ -224,22 +245,30 @@ void CSrfTip::RefreshCandidateWindowEnvironment() {
   UINT quality = m_anchor.lastCandidateAnchorQuality;
   const bool explicitMonitor = overlayOptions && overlayOptions->hasOverlayMonitor &&
                                overlayOptions->overlayMonitor != L"auto";
-  if (gameOverlay && overlayAnchor == SrfOverlayAnchor::Auto && !explicitMonitor &&
-      !m_gameChat.editableVerified && TryGetMouseRect(target, &rect)) {
-    ApplyCandidateGameOverlayOffset(overlayOptions, &rect);
-    foundRect = true;
-    source = L"game-cursor";
-    quality = kCandidateAnchorQualityWindow;
-  } else if (gameOverlay && overlayAnchor != SrfOverlayAnchor::Caret &&
-             (overlayAnchor != SrfOverlayAnchor::Auto || !m_gameChat.editableVerified ||
-              (overlayOptions && overlayOptions->hasOverlayMonitor &&
-               overlayOptions->overlayMonitor != L"auto"))) {
+  const bool autoGame = gameOverlay && overlayAnchor == SrfOverlayAnchor::Auto && !explicitMonitor;
+  if (autoGame) {
+    const RECT client = CandidateGameClientBounds(target);
+    const RECT field = m_gameChat.editableVerified && target == m_compatibilityHwnd
+                           ? CandidateGameVisibleField(client, m_gameChat.editableBounds)
+                           : RECT{};
+    if (target && m_uiStyle.enhancedPosition && TryGetGuiCaretRect(&rect, target) &&
+        CandidateGameTextAnchorFits(rect, client,
+                                    m_gameChat.chatSource == SrfGameTextSource::Tsf ? RECT{} : field)) {
+      foundRect = true;
+      source = L"gui-caret";
+      quality = kCandidateAnchorQualityCaret;
+    } else {
+      foundRect = TryGameFieldOrMouseAnchor(client, field, true, rect, source, quality);
+    }
+    if (foundRect) ApplyCandidateGameOverlayOffset(overlayOptions, &rect);
+  }
+  if (!foundRect && gameOverlay && overlayAnchor != SrfOverlayAnchor::Caret) {
     foundRect = ResolveCandidateGameOverlayAnchor(target, fullscreenOverlay, overlayOptions, &rect);
     if (foundRect) {
       source = fullscreenOverlay ? L"fullscreen-overlay-environment" : L"game-overlay-environment";
       quality = kCandidateAnchorQualityWindow;
     }
-  } else if (m_anchor.hasLastCandidateRect && IsUsableRect(m_anchor.lastCandidateRect)) {
+  } else if (!foundRect && m_anchor.hasLastCandidateRect && IsUsableRect(m_anchor.lastCandidateRect)) {
     rect = m_anchor.lastCandidateRect;
     foundRect = true;
   }
@@ -320,11 +349,19 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
                                 (overlayAnchor != SrfOverlayAnchor::Auto ||
                                  (overlayOptions && overlayOptions->hasOverlayMonitor &&
                                   overlayOptions->overlayMonitor != L"auto"));
+  const bool followGameText = gameOverlay && !fixedGameOverlay;
+  const HWND gameTarget = followGameText ? CandidateOverlayTargetWindow() : nullptr;
+  const RECT gameClient = followGameText ? CandidateGameClientBounds(gameTarget) : RECT{};
+  const RECT gameField = m_gameChat.editableVerified && gameTarget && gameTarget == m_compatibilityHwnd
+                             ? CandidateGameVisibleField(gameClient, m_gameChat.editableBounds)
+                             : RECT{};
+  // TSF probe bounds enclose the previous selection, not the entire editable control.
+  const RECT fieldConstraint = m_gameChat.chatSource == SrfGameTextSource::Tsf ? RECT{} : gameField;
   const bool windowFocusPolicy = focusPolicy == SrfFocusPolicy::Window;
   const bool allowTextExt = !fixedGameOverlay && !windowFocusPolicy;
   const bool allowGuiCaret = !fixedGameOverlay && m_uiStyle.enhancedPosition && !windowFocusPolicy;
   const bool allowMouseFallback =
-      !fixedGameOverlay && m_uiStyle.enhancedPosition && focusPolicy == SrfFocusPolicy::Normal;
+      !gameOverlay && m_uiStyle.enhancedPosition && focusPolicy == SrfFocusPolicy::Normal;
   const bool allowForegroundFallback = !fixedGameOverlay && focusPolicy == SrfFocusPolicy::Normal;
   const bool allowScreenSafeFallback =
       focusPolicy == SrfFocusPolicy::Normal || contextHwnd != nullptr;
@@ -348,7 +385,9 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
   if (context && m_compositionState.pComposition && allowTextExt) {
     ITfRange* range = nullptr;
     if (SUCCEEDED(m_compositionState.pComposition->GetRange(&range)) && range) {
-      foundRect = TryGetTextExtRect(ec, context, range, &rect);
+      foundRect = TryGetTextExtRect(ec, context, range, &rect) &&
+                  (!followGameText || (RootWindowForPlacement(contextHwnd) == gameTarget &&
+                                       CandidateGameTextAnchorFits(rect, gameClient, fieldConstraint)));
       if (foundRect) {
         anchorSource = L"tsf-text-ext";
         anchorQuality = kCandidateAnchorQualityTextExt;
@@ -358,42 +397,17 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
   }
 
   if (!foundRect && allowGuiCaret) {
-    foundRect = TryGetGuiCaretRect(&rect);
+    foundRect = TryGetGuiCaretRect(&rect, gameTarget) &&
+                (!followGameText || CandidateGameTextAnchorFits(rect, gameClient, fieldConstraint));
     if (foundRect) {
       anchorSource = L"gui-caret";
       anchorQuality = kCandidateAnchorQualityCaret;
     }
   }
-  if (!foundRect && gameOverlay && !fixedGameOverlay && m_gameChat.editableVerified &&
-      IsUsableRect(m_gameChat.editableBounds)) {
-    RECT visible = {}, target = {};
-    HWND hwnd = CandidateOverlayTargetWindow();
-    if (fullscreenOverlay && hwnd &&
-        SUCCEEDED(
-            DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &target, sizeof(target)))) {
-      POINT points[2] = {{target.left, target.top}, {target.right, target.bottom}};
-      if (PhysicalToLogicalPointForPerMonitorDPI(hwnd, &points[0]) &&
-          PhysicalToLogicalPointForPerMonitorDPI(hwnd, &points[1])) {
-        target = {points[0].x, points[0].y, points[1].x, points[1].y};
-      } else {
-        GetWindowRect(hwnd, &target);
-      }
-    } else if (hwnd) {
-      GetWindowRect(hwnd, &target);
-    }
-    if (IntersectRect(&visible, &target, &m_gameChat.editableBounds)) {
-      rect = visible;
-      rect.right = rect.left + 1;
-      foundRect = true;
-      anchorSource = L"verified-input-field";
-      anchorQuality = kCandidateAnchorQualityCaret;
-    }
-  }
-  if (!foundRect && gameOverlay && !fixedGameOverlay && overlayAnchor == SrfOverlayAnchor::Auto &&
-      TryGetMouseRect(CandidateOverlayTargetWindow(), &rect)) {
-    foundRect = true;
-    anchorSource = L"game-cursor";
-    anchorQuality = kCandidateAnchorQualityWindow;
+  if (!foundRect && followGameText) {
+    foundRect = TryGameFieldOrMouseAnchor(gameClient, gameField,
+                                          overlayAnchor == SrfOverlayAnchor::Auto,
+                                          rect, anchorSource, anchorQuality);
   }
   if (!foundRect && gameOverlay && !fixedGameOverlay && overlayAnchor == SrfOverlayAnchor::Auto) {
     foundRect = ResolveCandidateGameOverlayAnchor(CandidateOverlayTargetWindow(), fullscreenOverlay,
@@ -461,7 +475,7 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
     overlayOffsetApplied = true;
   }
 
-  if (!fixedGameOverlay && m_anchor.hasStickyCandidateRect &&
+  if (!gameOverlay && m_anchor.hasStickyCandidateRect &&
       IsUsableRect(m_anchor.stickyCandidateRect)) {
     if (!foundRect || !CandidateAnchorCanStick(anchorQuality)) {
       rect = m_anchor.stickyCandidateRect;
@@ -478,7 +492,7 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
       anchorSource = L"sticky";
       anchorQuality = m_anchor.stickyCandidateAnchorQuality;
     }
-  } else if (foundRect && CandidateAnchorCanStick(anchorQuality)) {
+  } else if (!gameOverlay && foundRect && CandidateAnchorCanStick(anchorQuality)) {
     m_anchor.stickyCandidateRect = rect;
     m_anchor.hasStickyCandidateRect = true;
     m_anchor.stickyCandidateAnchorQuality = anchorQuality;
@@ -492,7 +506,7 @@ void CSrfTip::UpdateCandidateWindow(TfEditCookie ec) {
     const bool rapidSourceSwitch = m_anchor.lastCandidateAnchorSourceSwitchTick != 0 &&
                                    now >= m_anchor.lastCandidateAnchorSourceSwitchTick &&
                                    now - m_anchor.lastCandidateAnchorSourceSwitchTick <= 48;
-    if (sourceChanged && hadPreviousRect && rapidSourceSwitch &&
+    if (!gameOverlay && sourceChanged && hadPreviousRect && rapidSourceSwitch &&
         anchorQuality <= m_anchor.lastCandidateAnchorQuality &&
         !CandidateAnchorCrossedMonitor(previousRect, rect) &&
         !CandidateAnchorMovedBeyondHysteresis(previousRect, rect)) {
@@ -704,6 +718,7 @@ void CSrfTip::RedrawCandidateUiNow() {
 }
 
 HRESULT CSrfTip::SyncCompositionText(TfEditCookie ec, ITfContext* pic, bool refreshCandidates) {
+  m_pendingGameSelection.Cancel();
   if (!pic) return E_INVALIDARG;
   ClampReadingCursor();
 

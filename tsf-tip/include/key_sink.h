@@ -17,6 +17,7 @@ struct CKeyEventSink : public ITfKeyEventSink, public ITfKeyTraceEventSink {
   bool m_asciiToggleRepeated = false;
   bool m_touchPagePacketOwned = false;
   SrfPendingKeyEdits m_pendingKeyEdits;
+  std::uint64_t m_gameSelectionRevision = 0;
   void RefreshToggleLatches();
 
   explicit CKeyEventSink(CSrfTip* tip);

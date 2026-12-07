@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/privacy_sensitive_context.cpp"
 #include "candidate_layout_policy.h"
 #include "candidate_result_stability.h"
 #include "clipboard_quick_policy.h"
@@ -185,6 +186,43 @@ void TestGameInputPolicy() {
   Check(ownership.KeepDown('W', true, true), "unknown held key after Alt-Tab stays with game");
   Check(!ownership.KeepDown(256, true, true), "out-of-range events cannot access key arrays");
   using E = SrfGameEnterBehavior;
+  const SrfGameKeyCandidate visible{L"nihao", L"你好", 10, 1};
+  Check(visible.StillSelected(visible), "fast typing preserves a ready selection on key-down");
+  Check(!SrfGameKeyCandidate{}.StillSelected(visible) &&
+            !visible.StillSelected({L"nihao", L"拟好", 10, 1}),
+        "a subsequent key takes priority over an unseen or changed candidate");
+  SrfPendingGameSelection selection;
+  selection.Arm(L"nihao", 10, 0);
+  Check(!selection.Pending(), "a delayed selection requires a verified field");
+  selection.Arm(L"nihao", 10, 1);
+  Check(!selection.TakeIfReady(L"nihao", 10, 1, false) && selection.Pending(),
+        "an incomplete result preserves one pending selection");
+  Check(
+      selection.TakeIfReady(L"nihao", 10, 1, true) && !selection.TakeIfReady(L"nihao", 10, 1, true),
+      "one confirmed selection commits only once");
+  selection.Arm(L"nihao", 10, 1);
+  Check(!selection.TakeIfReady(L"niha", 10, 1, true) && !selection.Pending(),
+        "editing the reading cancels the old selection");
+  selection.Arm(L"nihao", 10, 1);
+  Check(!selection.TakeIfReady(L"nihao", 10, 2, true) && !selection.Pending(),
+        "changing fields cancels a delayed selection");
+  selection.Arm(L"nihao", 10, 1);
+  Check(!selection.TakeIfReady(L"nihao", 11, 1, true) && !selection.Pending(),
+        "restarting the composition invalidates the same reading");
+  selection.Arm(L"nihao", 10, 1);
+  selection.Cancel();
+  Check(!selection.TakeIfReady(L"nihao", 10, 1, true),
+        "a cancelled confirmation never commits or replays");
+  Check(SrfResolveGameFieldProfile(0, 10, 10) == 1 && SrfGameFieldEnter(1, E::Close) == E::Close,
+        "legacy signature retains inherited chat behavior after restart");
+  Check(SrfResolveGameFieldProfile(0x22, 10, 10) == 0x22 &&
+            SrfGameFieldEnter(0x22, E::Close) == E::Stay &&
+            SrfGameFieldEnter(0x13, E::Stay) == E::Close,
+        "relearning the legacy signature overrides its role; search and rename keep separate Enter "
+        "behavior");
+  Check(SrfResolveGameFieldProfile(0xff, 11, 10) == 0 && SrfResolveGameFieldProfile(0, 0, 0) == 0 &&
+            SrfGameFieldEnter(0, E::Auto) == E::Auto,
+        "invalid, absent and unrelated fields keep the per-game Enter behavior");
   Check(!SrfGameExitOnEnter(E::Auto, true), "persistent verified field keeps chat after sending");
   Check(SrfGameExitOnEnter(E::Auto, false),
         "unverified manual field returns to game on empty Enter");
@@ -421,6 +459,94 @@ void TestCandidateResultStability() {
         "interactive prefix remains stable across full completion");
 }
 
+void TestPrivacySensitiveContext() {
+  Check(IsEditLikeWindowClass(L"Edit") && IsEditLikeWindowClass(L"EDIT") &&
+            IsEditLikeWindowClass(L"edit"),
+        "standard Win32 Edit class is recognized");
+  Check(IsEditLikeWindowClass(L"RichEdit") && IsEditLikeWindowClass(L"RichEdit20A") &&
+            IsEditLikeWindowClass(L"RichEdit20W") && IsEditLikeWindowClass(L"RichEdit50W") &&
+            IsEditLikeWindowClass(L"RICHEDIT60W") && IsEditLikeWindowClass(L"RichEditD2DPT"),
+        "RichEdit classes are recognized");
+  Check(!IsEditLikeWindowClass(L"") && !IsEditLikeWindowClass(L"Button") &&
+            !IsEditLikeWindowClass(L"SysListView32") && !IsEditLikeWindowClass(L"SysTreeView32") &&
+            !IsEditLikeWindowClass(L"#32770") && !IsEditLikeWindowClass(L"ListBox") &&
+            !IsEditLikeWindowClass(L"ComboBox") && !IsEditLikeWindowClass(L"Chrome_WidgetWin_1") &&
+            !IsEditLikeWindowClass(L"Editor"),
+        "non-Edit window classes are never treated as Edit controls");
+
+  Check(IsBuiltinSensitiveProcessName(L"C:\\Program Files\\KeePass\\KeePass.exe") &&
+            IsBuiltinSensitiveProcessName(L"CredentialUIBroker.exe"),
+        "builtin password manager and credential UI processes remain sensitive");
+  Check(
+      !IsBuiltinSensitiveProcessName(L"notepad.exe") && !IsBuiltinSensitiveProcessName(L"code.exe"),
+      "ordinary applications are not sensitive processes");
+
+  const HINSTANCE hInst = GetModuleHandleW(nullptr);
+  const std::wstring pidSuffix = std::to_wstring(GetCurrentProcessId());
+  const std::wstring hostClass = L"KaixinPolicyHost_" + pidSuffix;
+  const std::wstring passwordClass = L"KaixinPolicyPassword_" + pidSuffix;
+  const std::wstring credentialClass = L"KaixinPolicyCredential_" + pidSuffix;
+
+  auto registerClass = [&](const std::wstring& name) {
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = hInst;
+    wc.lpszClassName = name.c_str();
+    return RegisterClassW(&wc) != 0;
+  };
+  Check(registerClass(hostClass) && registerClass(passwordClass) && registerClass(credentialClass),
+        "test window classes registered");
+
+  HWND host = CreateWindowExW(0, hostClass.c_str(), L"", WS_OVERLAPPED | ES_PASSWORD, 0, 0, 120,
+                              120, nullptr, nullptr, hInst, nullptr);
+  Check(host != nullptr && (GetWindowLongPtrW(host, GWL_STYLE) & ES_PASSWORD) != 0,
+        "non-Edit host window carries style bit 0x0020");
+  Check(!WindowOrParentHasPasswordStyle(host),
+        "non-Edit window with style bit 0x0020 is not misclassified as a password field");
+
+  HWND plainEdit =
+      CreateWindowExW(0, L"Edit", L"", WS_CHILD, 0, 0, 100, 24, host, nullptr, hInst, nullptr);
+  Check(plainEdit != nullptr && !WindowOrParentHasPasswordStyle(plainEdit),
+        "ancestor style bit 0x0020 does not misclassify a plain child Edit as password");
+
+  HWND passwordEdit = CreateWindowExW(0, L"Edit", L"", WS_CHILD | ES_PASSWORD, 0, 30, 100, 24, host,
+                                      nullptr, hInst, nullptr);
+  Check(passwordEdit != nullptr && WindowOrParentHasPasswordStyle(passwordEdit),
+        "focused Edit with ES_PASSWORD is detected as sensitive");
+
+  HWND leftTextButton = CreateWindowExW(0, L"Button", L"", WS_CHILD | BS_LEFTTEXT, 0, 60, 100, 24,
+                                        host, nullptr, hInst, nullptr);
+  Check(leftTextButton != nullptr &&
+            (GetWindowLongPtrW(leftTextButton, GWL_STYLE) & ES_PASSWORD) != 0,
+        "Button with BS_LEFTTEXT shares bit 0x0020");
+  Check(!WindowOrParentHasPasswordStyle(leftTextButton),
+        "Button with BS_LEFTTEXT is not misclassified as a password field");
+
+  HWND passwordClassWnd = CreateWindowExW(0, passwordClass.c_str(), L"", WS_OVERLAPPED, 0, 0, 100,
+                                          100, nullptr, nullptr, hInst, nullptr);
+  Check(passwordClassWnd != nullptr && WindowOrParentHasPasswordStyle(passwordClassWnd),
+        "window class matching *password* remains sensitive");
+
+  HWND credentialHost = CreateWindowExW(0, credentialClass.c_str(), L"", WS_OVERLAPPED, 0, 0, 120,
+                                        120, nullptr, nullptr, hInst, nullptr);
+  HWND editInCredentialHost = CreateWindowExW(0, L"Edit", L"", WS_CHILD, 0, 0, 100, 24,
+                                              credentialHost, nullptr, hInst, nullptr);
+  Check(credentialHost != nullptr && editInCredentialHost != nullptr &&
+            WindowOrParentHasPasswordStyle(editInCredentialHost),
+        "ancestor class matching *credential* remains sensitive");
+
+  DestroyWindow(editInCredentialHost);
+  DestroyWindow(credentialHost);
+  DestroyWindow(passwordClassWnd);
+  DestroyWindow(leftTextButton);
+  DestroyWindow(passwordEdit);
+  DestroyWindow(plainEdit);
+  DestroyWindow(host);
+  UnregisterClassW(credentialClass.c_str(), hInst);
+  UnregisterClassW(passwordClass.c_str(), hInst);
+  UnregisterClassW(hostClass.c_str(), hInst);
+}
+
 }  // namespace
 
 int main() {
@@ -457,6 +583,7 @@ int main() {
   TestInputModePolicy();
   TestCandidateLayoutPolicy();
   TestCandidateResultStability();
+  TestPrivacySensitiveContext();
   std::cout << "TSF policy tests passed\n";
   return 0;
 }

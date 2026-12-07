@@ -18,22 +18,43 @@ if(MSVC)
   endif()
 endif()
 
-find_program(SRF_RUSTC rustc REQUIRED)
+find_program(SRF_CARGO cargo REQUIRED)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(SRF_RUST_TARGET x86_64-pc-windows-msvc)
+  set(SRF_RUST_TARGET_ENV CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS)
 else()
   set(SRF_RUST_TARGET i686-pc-windows-msvc)
+  set(SRF_RUST_TARGET_ENV CARGO_TARGET_I686_PC_WINDOWS_MSVC_RUSTFLAGS)
 endif()
-set(SRF_STYLE_LIB "${CMAKE_CURRENT_BINARY_DIR}/srf_candidate_style.lib")
-set(SRF_STYLE_BRIDGE "${CMAKE_CURRENT_SOURCE_DIR}/src/candidate_style_ffi.rs")
-add_custom_command(OUTPUT "${SRF_STYLE_LIB}"
-  COMMAND "${SRF_RUSTC}" --edition=2021 --crate-type=staticlib
-          --target "${SRF_RUST_TARGET}" -C panic=abort -C opt-level=s
-          "${SRF_STYLE_BRIDGE}" -o "${SRF_STYLE_LIB}"
-  DEPENDS "${SRF_STYLE_BRIDGE}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-common/src/candidate_style.rs"
+set(SRF_TIP_FFI_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/rust-tip-ffi-target")
+set(SRF_TIP_FFI_LIB "${SRF_TIP_FFI_TARGET_DIR}/${SRF_RUST_TARGET}/tip-ffi/kaixin_tip_ffi.lib")
+file(GLOB_RECURSE SRF_TIP_FFI_RUST_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-tip-ffi/src/*.rs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-common/src/*.rs"
+)
+set(SRF_TIP_FFI_DEPENDS
+  ${SRF_TIP_FFI_RUST_SOURCES}
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-tip-ffi/Cargo.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-common/Cargo.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.lock"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../shared/engine_protocol_version.txt"
+)
+add_custom_command(OUTPUT "${SRF_TIP_FFI_LIB}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DCARGO=${SRF_CARGO}"
+          "-DTARGET=${SRF_RUST_TARGET}"
+          "-DTARGET_ENV=${SRF_RUST_TARGET_ENV}"
+          "-DTARGET_DIR=${SRF_TIP_FFI_TARGET_DIR}"
+          "-DWORK_DIR=${CMAKE_CURRENT_SOURCE_DIR}/.."
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/build_tip_ffi.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+  DEPENDS ${SRF_TIP_FFI_DEPENDS}
+          "${CMAKE_CURRENT_SOURCE_DIR}/build_tip_ffi.cmake"
   VERBATIM)
-add_custom_target(srf_candidate_style DEPENDS "${SRF_STYLE_LIB}")
+add_custom_target(kaixin_tip_ffi_build DEPENDS "${SRF_TIP_FFI_LIB}")
+set(SRF_TIP_FFI_LIBS "${SRF_TIP_FFI_LIB}" bcrypt ntdll userenv advapi32 crypt32 ws2_32)
 
 add_library(srf_tip_shared STATIC
   src/candidate_accessibility.cpp
@@ -46,8 +67,8 @@ add_library(srf_tip_shared STATIC
 )
 target_include_directories(srf_tip_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_definitions(srf_tip_shared PUBLIC UNICODE _UNICODE)
-add_dependencies(srf_tip_shared srf_candidate_style)
-target_link_libraries(srf_tip_shared PRIVATE "${SRF_STYLE_LIB}"
+add_dependencies(srf_tip_shared kaixin_tip_ffi_build)
+target_link_libraries(srf_tip_shared PRIVATE ${SRF_TIP_FFI_LIBS}
   ole32 oleaut32 uuid advapi32 d2d1 dwmapi dwrite user32 shell32 gdi32
   uiautomationcore msimg32
 )
@@ -55,6 +76,7 @@ if(MSVC)
   set_property(TARGET srf_tip_shared PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_options(srf_tip_shared PRIVATE /W4 /EHsc /utf-8)
+  target_link_options(srf_tip_shared INTERFACE $<$<CONFIG:Debug>:/NODEFAULTLIB:libcmt>)
 endif()
 
 if(BUILD_TESTING)
@@ -88,9 +110,12 @@ if(BUILD_TESTING)
   add_executable(srf_security_io_tests tests/security_io_tests.cpp)
   target_include_directories(srf_security_io_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
   target_compile_definitions(srf_security_io_tests PRIVATE UNICODE _UNICODE)
+  add_dependencies(srf_security_io_tests kaixin_tip_ffi_build)
+  target_link_libraries(srf_security_io_tests PRIVATE ${SRF_TIP_FFI_LIBS})
   if(MSVC)
     set_property(TARGET srf_security_io_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_compile_options(srf_security_io_tests PRIVATE /W4 /EHsc /utf-8)
+    target_link_options(srf_security_io_tests PRIVATE $<$<CONFIG:Debug>:/NODEFAULTLIB:libcmt>)
   endif()
   add_test(NAME srf_security_io_tests COMMAND srf_security_io_tests)
 endif()
@@ -203,11 +228,13 @@ if(BUILD_TESTING)
   add_executable(srf_idle_recovery_probe tests/idle_recovery_probe.cpp src/pinyin_stub.cpp)
   target_include_directories(srf_idle_recovery_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
   target_compile_definitions(srf_idle_recovery_probe PRIVATE UNICODE _UNICODE SRF_IDLE_RECOVERY_TEST)
-  target_link_libraries(srf_idle_recovery_probe PRIVATE ole32 advapi32 crypt32 user32 shell32)
+  add_dependencies(srf_idle_recovery_probe kaixin_tip_ffi_build)
+  target_link_libraries(srf_idle_recovery_probe PRIVATE ${SRF_TIP_FFI_LIBS} ole32 advapi32 crypt32 user32 shell32)
   if(MSVC)
     set_property(TARGET srf_idle_recovery_probe PROPERTY
       MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_compile_options(srf_idle_recovery_probe PRIVATE /W3 /EHsc /utf-8)
+    target_link_options(srf_idle_recovery_probe PRIVATE $<$<CONFIG:Debug>:/NODEFAULTLIB:libcmt>)
   endif()
 endif()
 

@@ -126,6 +126,60 @@ SrfOverlayAnchor EffectiveOverlayAnchor(const SrfAppOptions* options) {
   return options && options->hasOverlayAnchor ? options->overlayAnchor : SrfOverlayAnchor::Auto;
 }
 
+RECT CandidateGameClientBounds(HWND target) {
+  RECT client = {};
+  if (!target || !GetClientRect(target, &client) || IsRectEmpty(&client)) return {};
+  SetLastError(ERROR_SUCCESS);
+  if (!MapWindowPoints(target, HWND_DESKTOP, reinterpret_cast<POINT*>(&client), 2) &&
+      GetLastError() != ERROR_SUCCESS)
+    return {};
+  return client;
+}
+
+RECT CandidateGameVisibleField(const RECT& client, RECT field) {
+  // A collapsed TSF selection can have zero width and still identify a caret.
+  if (field.left == field.right && field.left < client.right) ++field.right;
+  RECT visible = {};
+  IntersectRect(&visible, &client, &field);
+  return visible;
+}
+
+bool CandidateGameTextAnchorFits(const RECT& anchor, const RECT& client, const RECT& field) {
+  if (IsRectEmpty(&client) || anchor.left > anchor.right || anchor.top >= anchor.bottom ||
+      anchor.left < client.left || anchor.left >= client.right || anchor.right > client.right ||
+      anchor.top < client.top || anchor.bottom > client.bottom)
+    return false;
+  // Use the left end (candidate window alignment) so a bogus full-window range
+  // intersecting a corner field cannot place the candidate at the window origin.
+  return IsRectEmpty(&field) ||
+         (anchor.left >= field.left && anchor.left <= field.right &&
+          anchor.bottom - anchor.top <= 2LL * (field.bottom - field.top) &&
+          anchor.top < field.bottom && anchor.bottom > field.top);
+}
+
+bool CandidateGameMouseIsUsable(DWORD cursorFlags, POINT cursor, const RECT& clip,
+                                const RECT& client) {
+  if ((cursorFlags & CURSOR_SHOWING) == 0 || (cursorFlags & CURSOR_SUPPRESSED) != 0 ||
+      !PtInRect(&client, cursor) || clip.right - clip.left <= 2 || clip.bottom - clip.top <= 2)
+    return false;
+  // Some games warp a visible cursor to their center instead of using ClipCursor.
+  const LONG centerX = client.left + (client.right - client.left) / 2;
+  const LONG centerY = client.top + (client.bottom - client.top) / 2;
+  return std::abs(cursor.x - centerX) > 2 || std::abs(cursor.y - centerY) > 2;
+}
+
+bool TryGetCandidateGameMouseAnchor(const RECT& client, RECT* anchor) {
+  CURSORINFO info = {};
+  info.cbSize = sizeof(info);
+  POINT cursor = {};
+  RECT clip = {};
+  if (!anchor || !GetCursorInfo(&info) || !GetCursorPos(&cursor) || !GetClipCursor(&clip) ||
+      !CandidateGameMouseIsUsable(info.flags, cursor, clip, client))
+    return false;
+  *anchor = {cursor.x, cursor.y, cursor.x + 1, std::min(client.bottom, cursor.y + 20)};
+  return true;
+}
+
 bool ResolveCandidateGameOverlayAnchor(HWND targetHwnd, bool fullscreenPlacement,
                                        const SrfAppOptions* options, RECT* output) {
   if (!output) return false;
@@ -148,7 +202,7 @@ bool ResolveCandidateGameOverlayAnchor(HWND targetHwnd, bool fullscreenPlacement
     const bool explicitMonitor =
         options && options->hasOverlayMonitor && options->overlayMonitor != L"auto";
     if (!fullscreenPlacement && !explicitMonitor) {
-      const RECT target = TargetWindowRect(targetHwnd);
+      const RECT target = CandidateGameClientBounds(targetHwnd);
       if (target.right > target.left && target.bottom > target.top) {
         x = std::clamp<LONG>(target.left + margin, area.left + margin,
                              std::max<LONG>(area.left + margin, area.right - margin));

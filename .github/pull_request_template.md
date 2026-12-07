@@ -4,8 +4,9 @@
 
 ## 验证
 
-- [ ] `python scripts/check_open_source_readiness.py`
-- [ ] `scripts/verify-fast.ps1`
+- [ ] `cargo xtask check-sources --open-source`
+- [ ] `cargo xtask verify source`
+- [ ] `cargo xtask verify rust`
 - [ ] 已补充或更新测试，或说明无法自动测试的原因
 
 ## 发布与合规

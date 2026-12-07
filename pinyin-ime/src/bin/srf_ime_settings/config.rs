@@ -1291,6 +1291,11 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
     );
     config.set(
         "compatibility",
+        "game_enter_select_candidate",
+        normalize_game_option_bool(&model.game_chat.enter_select_candidate, false),
+    );
+    config.set(
+        "compatibility",
         "game_auto_uia",
         normalize_game_option_bool(&model.game_chat.auto_uia, false),
     );
@@ -1469,19 +1474,7 @@ fn read_config_version(config: &IniDoc) -> usize {
 }
 
 fn apply_pre_model_config_migrations(config: &mut IniDoc) -> bool {
-    let mut changed = canonicalize_legacy_app_rule_keys(config);
-    if config
-        .get("lexicon", "lexicon_people_names")
-        .is_some_and(|value| {
-            kaixin_common::is_legacy_people_names_default(read_config_version(config), value)
-        })
-    {
-        config.remove_key("lexicon", "lexicon_people_names");
-        changed = true;
-    }
-    changed |= repair_legacy_mojibake_directory(config, "screenshot", "save_dir");
-    changed |= repair_legacy_mojibake_directory(config, "screenshot", "silent_copy_dir");
-    changed |= repair_legacy_mojibake_directory(config, "ocr", "screenshot_save_dir");
+    let mut changed = false;
     if config.sections.contains_key("sharex") {
         config.remove_section("sharex");
         changed = true;
@@ -1495,118 +1488,6 @@ fn apply_pre_model_config_migrations(config: &mut IniDoc) -> bool {
     changed
 }
 
-/// Older builds could save a path after its UTF-8 bytes had already been
-/// decoded as the Chinese ANSI code page. Once that damaged text was written
-/// back as valid UTF-8, encoding detection could no longer distinguish it
-/// from an intentional value. Recover only an invalid/nonexistent directory
-/// and only when one unambiguous sibling has the same ASCII parts. This keeps
-/// normal user-authored Unicode paths untouched.
-fn repair_legacy_mojibake_directory(config: &mut IniDoc, section: &str, key: &str) -> bool {
-    let Some(value) = config.get(section, key).map(str::trim) else {
-        return false;
-    };
-    let damaged = PathBuf::from(value);
-    if value.is_empty() || damaged.is_dir() {
-        return false;
-    }
-    let Some(damaged_name) = damaged.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
-    if !looks_like_legacy_path_mojibake(damaged_name) {
-        return false;
-    }
-    let Some(parent) = damaged.parent().filter(|parent| parent.is_dir()) else {
-        return false;
-    };
-    let Ok(entries) = fs::read_dir(parent) else {
-        return false;
-    };
-    let candidates = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            entry
-                .file_type()
-                .ok()
-                .filter(|kind| kind.is_dir())
-                .and_then(|_| entry.file_name().into_string().ok())
-        })
-        .collect::<Vec<_>>();
-    let Some(recovered_name) = best_mojibake_directory_match(damaged_name, &candidates) else {
-        return false;
-    };
-    let recovered = parent.join(recovered_name).display().to_string();
-    config.set(section, key, recovered);
-    true
-}
-
-fn looks_like_legacy_path_mojibake(name: &str) -> bool {
-    name.contains('?')
-        || name.contains('\u{fffd}')
-        || name.contains('\u{20ac}')
-        || name.contains('\u{95c1}')
-}
-
-pub(crate) fn best_mojibake_directory_match<'a>(
-    damaged: &str,
-    candidates: &'a [String],
-) -> Option<&'a str> {
-    let damaged_ascii = ascii_path_fingerprint(damaged);
-    if damaged_ascii.len() < 6 {
-        return None;
-    }
-
-    let mut best: Option<(&str, usize)> = None;
-    let mut tied = false;
-    for candidate in candidates {
-        if candidate.is_ascii() {
-            continue;
-        }
-        let candidate_ascii = ascii_path_fingerprint(candidate);
-        let distance = ascii_edit_distance(&damaged_ascii, &candidate_ascii);
-        let allowed_distance = 2.max(damaged_ascii.len().max(candidate_ascii.len()) / 12);
-        if distance > allowed_distance {
-            continue;
-        }
-        match best {
-            None => {
-                best = Some((candidate, distance));
-                tied = false;
-            }
-            Some((_, best_distance)) if distance < best_distance => {
-                best = Some((candidate, distance));
-                tied = false;
-            }
-            Some((_, best_distance)) if distance == best_distance => tied = true,
-            _ => {}
-        }
-    }
-    best.filter(|_| !tied).map(|(name, _)| name)
-}
-
-fn ascii_path_fingerprint(value: &str) -> Vec<u8> {
-    value
-        .bytes()
-        .filter(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b' '))
-        .map(|byte| byte.to_ascii_lowercase())
-        .collect()
-}
-
-fn ascii_edit_distance(left: &[u8], right: &[u8]) -> usize {
-    let mut previous = (0..=right.len()).collect::<Vec<_>>();
-    let mut current = vec![0; right.len() + 1];
-    for (left_index, left_byte) in left.iter().enumerate() {
-        current[0] = left_index + 1;
-        for (right_index, right_byte) in right.iter().enumerate() {
-            let replace = previous[right_index] + usize::from(left_byte != right_byte);
-            current[right_index + 1] = (previous[right_index + 1] + 1)
-                .min(current[right_index] + 1)
-                .min(replace);
-        }
-        std::mem::swap(&mut previous, &mut current);
-    }
-    previous[right.len()]
-}
-
 fn config_needs_canonical_rewrite(config: &IniDoc) -> bool {
     read_config_version(config) < CURRENT_CONFIG_VERSION
         || config
@@ -1615,101 +1496,6 @@ fn config_needs_canonical_rewrite(config: &IniDoc) -> bool {
         || config.sections.iter().any(|(section, values)| {
             section.starts_with("app:") && app_section_has_noncanonical_keys(values)
         })
-}
-
-fn canonicalize_legacy_app_rule_keys(config: &mut IniDoc) -> bool {
-    let app_sections = config
-        .sections
-        .keys()
-        .filter(|section| section.starts_with("app:"))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut changed = false;
-    for section in app_sections {
-        changed |= canonicalize_legacy_app_rule_key(config, &section, "ascii_mode", &["ascii"]);
-        changed |= canonicalize_legacy_app_rule_key(config, &section, "hide_ui", &["hide"]);
-        changed |=
-            canonicalize_legacy_app_rule_key(config, &section, "inline_preedit", &["inline"]);
-        changed |=
-            canonicalize_legacy_app_rule_key(config, &section, "enhanced_position", &["position"]);
-        changed |=
-            canonicalize_legacy_app_rule_key(config, &section, "candidate_topmost", &["topmost"]);
-        changed |= canonicalize_legacy_app_rule_key(config, &section, "focus_policy", &["focus"]);
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::COMMIT_TRANSPORT,
-            &["commit", "transport"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::GAME_PROFILE,
-            &["game", "profile", "candidate_profile"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_ANCHOR,
-            &["anchor"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_OFFSET_X,
-            &["offset_x"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_OFFSET_Y,
-            &["offset_y"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_SCALE,
-            &["scale"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_MONITOR,
-            &["monitor"],
-        );
-        changed |= canonicalize_legacy_app_rule_key(
-            config,
-            &section,
-            schema_key::OVERLAY_BACKEND,
-            &["backend"],
-        );
-    }
-    changed
-}
-
-fn canonicalize_legacy_app_rule_key(
-    config: &mut IniDoc,
-    section: &str,
-    canonical_key: &str,
-    aliases: &[&str],
-) -> bool {
-    let mut changed = false;
-    if config.get(section, canonical_key).is_none() {
-        if let Some(value) = aliases
-            .iter()
-            .find_map(|alias| config.get(section, alias).map(str::to_string))
-        {
-            config.set(section, canonical_key, value);
-            changed = true;
-        }
-    }
-    for alias in aliases {
-        if config.get(section, alias).is_some() {
-            config.remove_key(section, alias);
-            changed = true;
-        }
-    }
-    changed
 }
 
 fn app_section_has_noncanonical_keys(values: &BTreeMap<String, String>) -> bool {
@@ -1868,6 +1654,8 @@ pub(crate) fn normalize_combo_values(model: &mut SettingsModel) {
         rule.game_chat.enter_behavior =
             normalize_game_enter_behavior(&rule.game_chat.enter_behavior, true);
         rule.game_chat.auto_uia = normalize_game_option_bool(&rule.game_chat.auto_uia, true);
+        rule.game_chat.enter_select_candidate =
+            normalize_game_option_bool(&rule.game_chat.enter_select_candidate, true);
         rule.game_chat.status_indicator =
             normalize_game_option_bool(&rule.game_chat.status_indicator, true);
         rule.commit_transport = normalize_commit_transport_value(&rule.commit_transport, "global");
@@ -2182,6 +1970,7 @@ pub(crate) fn app_rules_from_config(config: &IniDoc) -> String {
                 || matches!(
                     key.as_str(),
                     "game_enter_behavior"
+                        | "game_enter_select_candidate"
                         | "game_auto_uia"
                         | "game_status_indicator"
                         | "game_shift_toggle"
@@ -2264,6 +2053,9 @@ fn game_chat_options_from_values(
     if let Some(v) = values.get("game_auto_uia") {
         result.auto_uia = normalize_game_option_bool(v, per_app);
     }
+    if let Some(v) = values.get("game_enter_select_candidate") {
+        result.enter_select_candidate = normalize_game_option_bool(v, per_app);
+    }
     if let Some(v) = values.get("game_status_indicator") {
         result.status_indicator = normalize_game_option_bool(v, per_app);
     }
@@ -2310,6 +2102,12 @@ fn game_chat_options_from_values(
     result
 }
 fn append_game_chat_parts(chat: &GameChatOptions, parts: &mut Vec<String>) {
+    if chat.enter_select_candidate != "inherit" {
+        parts.push(format!(
+            "game_enter_select_candidate={}",
+            normalize_game_option_bool(&chat.enter_select_candidate, true)
+        ));
+    }
     if chat.enter_behavior != "inherit" {
         parts.push(format!(
             "game_enter_behavior={}",
@@ -2777,6 +2575,7 @@ pub(crate) fn apply_app_rules(config: &mut IniDoc, rules: &str) {
                     config.set(&section, schema_key::OVERLAY_BACKEND, value.trim())
                 }
                 "game_enter_behavior"
+                | "game_enter_select_candidate"
                 | "game_auto_uia"
                 | "game_status_indicator"
                 | "game_shift_toggle"
@@ -2848,6 +2647,23 @@ mod game_policy_tests {
                 && !changed.tested_commit
                 && !changed.tested_exit
         );
+    }
+
+    #[test]
+    fn game_enter_selection_defaults_and_override_round_trip() {
+        let doc = parse_ini("[compatibility]\n[app:game.exe]\ngame_profile=compact\n");
+        let mut model = model_from_config(&doc);
+        assert_eq!(model.game_chat.enter_select_candidate, "1");
+        assert_eq!(
+            model.compat_rules[0].game_chat.enter_select_candidate,
+            "inherit"
+        );
+        model.game_chat.enter_select_candidate = "0".into();
+        model.compat_rules[0].game_chat.enter_select_candidate = "1".into();
+        sync_compat_rules_to_legacy_fields(&mut model);
+        let saved = model_from_config(&parse_ini(&stabilized_rendered_config(&doc, &model)));
+        assert_eq!(saved.game_chat.enter_select_candidate, "0");
+        assert_eq!(saved.compat_rules[0].game_chat.enter_select_candidate, "1");
     }
 
     #[test]

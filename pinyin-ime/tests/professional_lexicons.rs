@@ -1,6 +1,6 @@
 use pinyin_ime::lexicon_prefs::{
     default_optional_lexicon_tag_enabled, discover_optional_lexicon_tags_in_lexicon_dir,
-    is_retired_optional_lexicon_tag, optional_lexicon_group, optional_lexicon_path_tag,
+    optional_lexicon_group, optional_lexicon_path_tag,
 };
 use std::path::Path;
 
@@ -44,7 +44,10 @@ fn professional_vocabularies_are_consolidated_into_optional_domain_sources() {
         "professional_computing",
         "professional_music",
     ] {
-        assert!(is_retired_optional_lexicon_tag(legacy), "{legacy}");
+        assert!(
+            !discovered.iter().any(|(found, _)| found == legacy),
+            "{legacy}"
+        );
         assert!(!default_optional_lexicon_tag_enabled(legacy), "{legacy}");
     }
 }

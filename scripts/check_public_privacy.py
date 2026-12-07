@@ -96,24 +96,7 @@ def violations(relative: str, data: bytes) -> list[str]:
 
 
 def main() -> int:
-    result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-    )
-    errors = []
-    paths = [p.decode("utf-8") for p in result.stdout.split(b"\0") if p]
-    for name in paths:
-        path = ROOT / name
-        if path.is_file():
-            reasons = violations(name, path.read_bytes())
-            if reasons:
-                errors.append((name, reasons))
-    for name, reasons in errors:
-        print(name + ": " + ", ".join(reasons))
-    print(f"Public privacy check: {len(paths)} files, {len(errors)} violation(s)")
-    return 1 if errors else 0
+    return subprocess.call(["cargo", "xtask", "check-sources", "--privacy"], cwd=ROOT)
 
 
 if __name__ == "__main__":

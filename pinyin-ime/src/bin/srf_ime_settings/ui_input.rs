@@ -65,7 +65,6 @@ pub(super) fn input_habits_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
         );
     });
 
-    ui.add_space(10.0);
     section_panel(ui, "拼音能力", |ui| {
         setting_toggle(
             ui,
@@ -74,56 +73,63 @@ pub(super) fn input_habits_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
             &mut model.default_fuzzy_pinyin,
         );
         ui.add_enabled_ui(model.default_fuzzy_pinyin, |ui| {
-            ui.collapsing("模糊音细项", |ui| {
-                setting_toggle(
-                    ui,
-                    "z / zh",
-                    "允许 z 和 zh 双向模糊匹配。",
-                    &mut model.fuzzy_zh_z,
-                );
-                setting_toggle(
-                    ui,
-                    "c / ch",
-                    "允许 c 和 ch 双向模糊匹配。",
-                    &mut model.fuzzy_ch_c,
-                );
-                setting_toggle(
-                    ui,
-                    "s / sh",
-                    "允许 s 和 sh 双向模糊匹配。",
-                    &mut model.fuzzy_sh_s,
-                );
-                setting_toggle(
-                    ui,
-                    "n / l",
-                    "允许 n 和 l 双向模糊匹配。",
-                    &mut model.fuzzy_n_l,
-                );
-                setting_toggle(
-                    ui,
-                    "f / h",
-                    "允许 f 和 h 双向模糊匹配。",
-                    &mut model.fuzzy_f_h,
-                );
-                setting_toggle(
-                    ui,
-                    "an / ang",
-                    "允许 an 和 ang 双向模糊匹配。",
-                    &mut model.fuzzy_an_ang,
-                );
-                setting_toggle(
-                    ui,
-                    "en / eng",
-                    "允许 en 和 eng 双向模糊匹配。",
-                    &mut model.fuzzy_en_eng,
-                );
-                setting_toggle(
-                    ui,
-                    "in / ing",
-                    "允许 in 和 ing 双向模糊匹配。",
-                    &mut model.fuzzy_in_ing,
-                );
-            });
+            controls::collapsing(
+                ui,
+                "input_fuzzy_details",
+                "模糊音细项",
+                false,
+                None,
+                |ui| {
+                    setting_toggle(
+                        ui,
+                        "z / zh",
+                        "允许 z 和 zh 双向模糊匹配。",
+                        &mut model.fuzzy_zh_z,
+                    );
+                    setting_toggle(
+                        ui,
+                        "c / ch",
+                        "允许 c 和 ch 双向模糊匹配。",
+                        &mut model.fuzzy_ch_c,
+                    );
+                    setting_toggle(
+                        ui,
+                        "s / sh",
+                        "允许 s 和 sh 双向模糊匹配。",
+                        &mut model.fuzzy_sh_s,
+                    );
+                    setting_toggle(
+                        ui,
+                        "n / l",
+                        "允许 n 和 l 双向模糊匹配。",
+                        &mut model.fuzzy_n_l,
+                    );
+                    setting_toggle(
+                        ui,
+                        "f / h",
+                        "允许 f 和 h 双向模糊匹配。",
+                        &mut model.fuzzy_f_h,
+                    );
+                    setting_toggle(
+                        ui,
+                        "an / ang",
+                        "允许 an 和 ang 双向模糊匹配。",
+                        &mut model.fuzzy_an_ang,
+                    );
+                    setting_toggle(
+                        ui,
+                        "en / eng",
+                        "允许 en 和 eng 双向模糊匹配。",
+                        &mut model.fuzzy_en_eng,
+                    );
+                    setting_toggle(
+                        ui,
+                        "in / ing",
+                        "允许 in 和 ing 双向模糊匹配。",
+                        &mut model.fuzzy_in_ing,
+                    );
+                },
+            );
         });
         setting_toggle(
             ui,
@@ -159,7 +165,6 @@ pub(super) fn input_habits_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
         );
     });
 
-    ui.add_space(10.0);
     section_panel(ui, "输入辅助", |ui| {
         setting_toggle(
             ui,

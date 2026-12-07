@@ -57,10 +57,10 @@ pub const MICROSOFT_PINYIN_TIP: &str =
 pub const APP_DISPLAY_NAME: &str = "开心输入法";
 pub const APP_PATH_NAME: &str = "kaixin";
 pub const TRAY_RUN_ENTRY_NAME: &str = "开心输入法";
-pub const LEGACY_TRAY_RUN_ENTRY_NAME: &str = "开心输入法托盘";
 pub const ENGINE_RUN_ENTRY_NAME: &str = "开心输入法引擎";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 const ILOT_UNINSTALL: u32 = 0x0000_0001;
 const SECURITY_BUILTIN_DOMAIN_RID: u32 = 0x0000_0020;
 const DOMAIN_ALIAS_RID_ADMINS: u32 = 0x0000_0220;
@@ -68,18 +68,8 @@ const DOMAIN_ALIAS_RID_ADMINS: u32 = 0x0000_0220;
 pub const HELPER_PROCESS_NAMES: &[&str] = &[
     "srf_ime_engine.exe",
     "srf_ime_desktop.exe",
-    "srf_ime_tray.exe",
     "srf_ime_clipboard_svc.exe",
     "srf_ime_overlay.exe",
-    "srf_ime_settings.exe",
-    "srf_ime_clipboard.exe",
-    "srf_ime_handwrite.exe",
-    "srf_ime_symbols.exe",
-    "srf_ime_keyboard.exe",
-    "srf_ime_ocr.exe",
-    "srf_ime_translate.exe",
-    "srf_ime_translate_result.exe",
-    "KaixinShareX.exe",
 ];
 
 #[repr(C)]
@@ -121,6 +111,31 @@ pub fn machine_install_root() -> PathBuf {
     normalize_lexical(&PathBuf::from(pf86).join(APP_PATH_NAME))
 }
 
+fn machine_install_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for key in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(base) = std::env::var_os(key) {
+            let candidate = normalize_lexical(&PathBuf::from(base).join(APP_PATH_NAME));
+            let key_str = candidate
+                .to_string_lossy()
+                .trim_end_matches('\\')
+                .to_string();
+            if !roots.iter().any(|existing: &PathBuf| {
+                existing
+                    .to_string_lossy()
+                    .trim_end_matches('\\')
+                    .eq_ignore_ascii_case(&key_str)
+            }) {
+                roots.push(candidate);
+            }
+        }
+    }
+    if roots.is_empty() {
+        roots.push(machine_install_root());
+    }
+    roots
+}
+
 pub fn default_user_install_root() -> Result<PathBuf, String> {
     let local = std::env::var_os("LOCALAPPDATA")
         .ok_or_else(|| "LOCALAPPDATA environment variable is not set".to_string())?;
@@ -131,11 +146,11 @@ pub fn default_user_install_root() -> Result<PathBuf, String> {
 
 pub fn is_machine_install_root(path: &Path) -> bool {
     let target = normalize_lexical(path);
-    let machine = machine_install_root();
-    target
-        .to_string_lossy()
-        .trim_end_matches('\\')
-        .eq_ignore_ascii_case(machine.to_string_lossy().trim_end_matches('\\'))
+    let target_str = target.to_string_lossy();
+    let target_trim = target_str.trim_end_matches('\\');
+    machine_install_roots().iter().any(|root| {
+        target_trim.eq_ignore_ascii_case(root.to_string_lossy().trim_end_matches('\\'))
+    })
 }
 
 pub fn assert_trusted_install_root(path: &Path) -> Result<(), String> {
@@ -144,8 +159,7 @@ pub fn assert_trusted_install_root(path: &Path) -> Result<(), String> {
         .to_string_lossy()
         .trim_end_matches('\\')
         .to_string();
-    let machine = machine_install_root();
-    if norm_str.eq_ignore_ascii_case(machine.to_string_lossy().trim_end_matches('\\')) {
+    if is_machine_install_root(&normalized) {
         return Ok(());
     }
     if let Ok(user_root) = default_user_install_root() {
@@ -316,18 +330,53 @@ pub fn stop_running_helpers() -> usize {
     stop_session_processes(HELPER_PROCESS_NAMES, 600)
 }
 
+fn system_root_dir() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+}
+
+fn run_command_bounded(cmd: &mut Command, timeout: Duration) -> Option<std::process::ExitStatus> {
+    let mut child = cmd
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 pub fn ensure_ctfmon_running(log: &mut dyn FnMut(&str)) {
     if !find_session_pids(&["ctfmon.exe"]).is_empty() {
         return;
     }
-    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    let ctfmon = PathBuf::from(windir).join("System32").join("ctfmon.exe");
+    let ctfmon = system_root_dir().join("System32").join("ctfmon.exe");
     if !ctfmon.is_file() {
         log(&format!("WARN: ctfmon.exe missing at {}", ctfmon.display()));
         return;
     }
     match Command::new(&ctfmon)
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -357,6 +406,25 @@ pub fn update_text_input_services(restart_text_input_host: bool, log: &mut dyn F
     notify_language_change();
     if restart_text_input_host {
         let _ = stop_session_processes(&["TextInputHost.exe"], 0);
+    }
+    let sys32 = system_root_dir().join("System32");
+    if is_current_process_elevated() {
+        let sc_exe = sys32.join("sc.exe");
+        if sc_exe.is_file() {
+            let mut sc = Command::new(&sc_exe);
+            sc.args(["start", "TextInputManagementService"]);
+            let _ = run_command_bounded(&mut sc, Duration::from_secs(3));
+        }
+    }
+    let schtasks = sys32.join("schtasks.exe");
+    if schtasks.is_file() {
+        let mut monitor = Command::new(&schtasks);
+        monitor.args([
+            "/Run",
+            "/TN",
+            r"\Microsoft\Windows\TextServicesFramework\MsCtfMonitor",
+        ]);
+        let _ = run_command_bounded(&mut monitor, Duration::from_secs(3));
     }
     ensure_ctfmon_running(log);
     log("OK: refreshed desktop input settings");
@@ -492,12 +560,85 @@ fn xml_escape(input: &str) -> String {
     out
 }
 
+pub enum DesktopTaskOutcome {
+    Completed(i32),
+    FallbackInProcess(String),
+}
+
+struct FileCleanupGuard(PathBuf);
+
+impl Drop for FileCleanupGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn prepare_shared_status_file(task_name: &str, user_sid: &str) -> Result<PathBuf, String> {
+    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
+    if let Some(pd) = std::env::var_os("ProgramData").or_else(|| std::env::var_os("ALLUSERSPROFILE"))
+    {
+        candidates.push((
+            PathBuf::from(pd).join(APP_PATH_NAME).join("setup-status"),
+            true,
+        ));
+    }
+    if let Some(public_dir) = std::env::var_os("PUBLIC") {
+        candidates.push((
+            PathBuf::from(public_dir)
+                .join("Documents")
+                .join("kaixin-setup-status"),
+            true,
+        ));
+    }
+    candidates.push((std::env::temp_dir(), false));
+
+    let mut last_err = String::new();
+    for (dir, apply_dir_acl) in candidates {
+        if let Err(e) = fs::create_dir_all(&dir) {
+            last_err = format!("create status dir {}: {e}", dir.display());
+            continue;
+        }
+        if apply_dir_acl {
+            if let Err(e) = crate::win_acl::grant_status_dir_access(&dir, user_sid) {
+                last_err = format!("set status dir ACL {}: {e}", dir.display());
+                continue;
+            }
+        }
+        let status_path = dir.join(format!("{task_name}.status"));
+        let create_res = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&status_path);
+        if let Err(e) = create_res {
+            last_err = format!("create status file {}: {e}", status_path.display());
+            continue;
+        }
+        if let Err(e) = crate::win_acl::grant_status_file_access(&status_path, user_sid) {
+            let _ = fs::remove_file(&status_path);
+            last_err = format!("set status file ACL {}: {e}", status_path.display());
+            continue;
+        }
+        return Ok(status_path);
+    }
+    Err(format!("Failed to prepare shared setup status file: {last_err}"))
+}
+
+fn desktop_task_or_same_user_fallback(
+    err: String,
+    user_sid: &str,
+) -> Result<DesktopTaskOutcome, String> {
+    if current_user_sid_string().is_some_and(|cur| cur.eq_ignore_ascii_case(user_sid)) {
+        return Ok(DesktopTaskOutcome::FallbackInProcess(err));
+    }
+    Err(err)
+}
+
 pub fn invoke_desktop_user_task(
     task_prefix: &str,
     user_sid: &str,
     exe_path: &Path,
     extra_args: &[String],
-) -> Result<i32, String> {
+) -> Result<DesktopTaskOutcome, String> {
     let unique = format!(
         "{}-{}",
         std::process::id(),
@@ -509,7 +650,8 @@ pub fn invoke_desktop_user_task(
     let task_name = format!("{task_prefix}-{unique}");
     let temp_dir = std::env::temp_dir();
     let xml_path = temp_dir.join(format!("{task_name}.xml"));
-    let status_path = temp_dir.join(format!("{task_name}.status"));
+    let status_path = prepare_shared_status_file(&task_name, user_sid)?;
+    let _status_guard = FileCleanupGuard(status_path.clone());
 
     let mut arg_parts: Vec<String> = extra_args.to_vec();
     arg_parts.push("--status-file".to_string());
@@ -551,45 +693,62 @@ pub fn invoke_desktop_user_task(
     }
     fs::write(&xml_path, utf16_bytes)
         .map_err(|e| format!("write task xml {}: {e}", xml_path.display()))?;
+    let _xml_guard = FileCleanupGuard(xml_path.clone());
 
-    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    let schtasks = PathBuf::from(windir).join("System32").join("schtasks.exe");
+    let schtasks = system_root_dir().join("System32").join("schtasks.exe");
 
-    let create_out = Command::new(&schtasks)
+    let create_out = match Command::new(&schtasks)
         .args(["/Create", "/TN", &task_name, "/XML"])
         .arg(&xml_path)
         .arg("/F")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("launch schtasks /Create: {e}"))?;
-    let _ = fs::remove_file(&xml_path);
+    {
+        Ok(out) => out,
+        Err(e) => {
+            return desktop_task_or_same_user_fallback(
+                format!("launch schtasks /Create: {e}"),
+                user_sid,
+            );
+        }
+    };
     if !create_out.status.success() {
-        return Err(format!(
+        let err = format!(
             "schtasks /Create failed ({}): {}",
             create_out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&create_out.stderr).trim()
-        ));
+        );
+        return desktop_task_or_same_user_fallback(err, user_sid);
     }
 
-    let run_result = (|| -> Result<i32, String> {
-        let start_out = Command::new(&schtasks)
+    let run_result = (|| -> Result<DesktopTaskOutcome, String> {
+        let start_out = match Command::new(&schtasks)
             .args(["/Run", "/TN", &task_name])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
-            .map_err(|e| format!("launch schtasks /Run: {e}"))?;
+        {
+            Ok(out) => out,
+            Err(e) => {
+                return desktop_task_or_same_user_fallback(
+                    format!("launch schtasks /Run: {e}"),
+                    user_sid,
+                );
+            }
+        };
         if !start_out.status.success() {
-            return Err(format!(
+            let err = format!(
                 "schtasks /Run failed ({}): {}",
                 start_out.status.code().unwrap_or(-1),
                 String::from_utf8_lossy(&start_out.stderr).trim()
-            ));
+            );
+            return desktop_task_or_same_user_fallback(err, user_sid);
         }
 
         let deadline = Instant::now() + Duration::from_secs(120);
         while Instant::now() < deadline {
             if let Ok(text) = fs::read_to_string(&status_path) {
                 if let Ok(code) = text.trim().parse::<i32>() {
-                    return Ok(code);
+                    return Ok(DesktopTaskOutcome::Completed(code));
                 }
             }
             thread::sleep(Duration::from_millis(150));
@@ -601,7 +760,6 @@ pub fn invoke_desktop_user_task(
         .args(["/Delete", "/TN", &task_name, "/F"])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
-    let _ = fs::remove_file(&status_path);
     run_result
 }
 
@@ -981,12 +1139,10 @@ pub fn write_tray_run_entry(install_root: &Path, log: &mut dyn FnMut(&str)) -> R
         reg_write_sz(HKEY_CURRENT_USER, run_key, TRAY_RUN_ENTRY_NAME, &cmd)?;
     }
     reg_delete_value(HKEY_CURRENT_USER, run_key, ENGINE_RUN_ENTRY_NAME);
-    reg_delete_value(HKEY_CURRENT_USER, run_key, LEGACY_TRAY_RUN_ENTRY_NAME);
 
     let approved = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     reg_delete_value(HKEY_CURRENT_USER, approved, ENGINE_RUN_ENTRY_NAME);
-    reg_delete_value(HKEY_CURRENT_USER, approved, LEGACY_TRAY_RUN_ENTRY_NAME);
-    log("OK: wrote single tray autorun entry; removed legacy engine autorun entry");
+    log("OK: wrote single tray autorun entry; cleared engine autorun entry");
     Ok(())
 }
 
@@ -995,7 +1151,6 @@ pub fn remove_tray_run_entries(log: &mut dyn FnMut(&str)) {
     let approved = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     for key in [run_key, approved] {
         reg_delete_value(HKEY_CURRENT_USER, key, TRAY_RUN_ENTRY_NAME);
-        reg_delete_value(HKEY_CURRENT_USER, key, LEGACY_TRAY_RUN_ENTRY_NAME);
         reg_delete_value(HKEY_CURRENT_USER, key, ENGINE_RUN_ENTRY_NAME);
     }
     log("OK: removed current user Run entries");
@@ -1203,11 +1358,20 @@ fn find_chinese_user_profile_tag() -> String {
     "zh-Hans-CN".to_string()
 }
 
-pub fn is_tip_in_user_language_list(tip: &str) -> bool {
-    let enabled = enum_enabled_layout_or_tip_ids();
-    if enabled.iter().any(|id| id.eq_ignore_ascii_case(tip)) {
-        return true;
-    }
+fn is_tip_registered_in_hklm() -> bool {
+    let subkey = format!(
+        "SOFTWARE\\Microsoft\\CTF\\TIP\\{TEXT_SERVICE_CLSID}\\LanguageProfile\\0x00000804\\{PROFILE_GUID}"
+    );
+    reg_key_exists(HKEY_LOCAL_MACHINE, &subkey, KEY_WOW64_64KEY)
+}
+
+fn is_tip_in_enum_enabled(tip: &str) -> bool {
+    enum_enabled_layout_or_tip_ids()
+        .iter()
+        .any(|id| id.eq_ignore_ascii_case(tip))
+}
+
+fn is_tip_in_user_profile_registry(tip: &str) -> bool {
     let base = r"Control Panel\International\User Profile";
     for sub in reg_enum_subkeys(HKEY_CURRENT_USER, base) {
         let full = format!("{base}\\{sub}");
@@ -1218,6 +1382,59 @@ pub fn is_tip_in_user_language_list(tip: &str) -> bool {
         }
     }
     false
+}
+
+pub fn is_tip_in_user_language_list(tip: &str) -> bool {
+    if is_tip_in_enum_enabled(tip) {
+        return true;
+    }
+    if tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) && !is_tip_registered_in_hklm() {
+        return false;
+    }
+    is_tip_in_user_profile_registry(tip)
+}
+
+fn try_provision_zh_hans_cn_via_powershell(log: &mut dyn FnMut(&str)) {
+    let ps_path = system_root_dir()
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    let program = if ps_path.is_file() {
+        ps_path
+    } else {
+        PathBuf::from("powershell.exe")
+    };
+    let mut cmd = Command::new(&program);
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "$l = Get-WinUserLanguageList; if (-not ($l | Where-Object { $_.LanguageTag -eq 'zh-Hans-CN' })) { $l.Add('zh-Hans-CN'); Set-WinUserLanguageList $l -Force }",
+    ]);
+    match run_command_bounded(&mut cmd, Duration::from_secs(15)) {
+        Some(status) if status.success() => {
+            let msg = "OK: provisioned zh-Hans-CN via WinUserLanguageList";
+            append_language_log(msg);
+            log(msg);
+        }
+        Some(status) => {
+            let msg = format!(
+                "WARN: WinUserLanguageList provisioning exited with {:?}; falling back to registry",
+                status.code()
+            );
+            append_language_log(&msg);
+            log(&msg);
+        }
+        None => {
+            let msg =
+                "WARN: WinUserLanguageList provisioning timed out or unavailable; falling back to registry";
+            append_language_log(msg);
+            log(msg);
+        }
+    }
 }
 
 fn append_language_log(message: &str) {
@@ -1231,12 +1448,29 @@ fn append_language_log(message: &str) {
     }
 }
 
+pub fn clear_stale_input_method_override(log: &mut dyn FnMut(&str)) {
+    let base = r"Control Panel\International\User Profile";
+    if let Some(val) = reg_read_sz(HKEY_CURRENT_USER, base, Some("InputMethodOverride"), 0) {
+        if !val.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) {
+            reg_delete_value(HKEY_CURRENT_USER, base, "InputMethodOverride");
+            log(&format!("OK: cleared stale InputMethodOverride ({val})"));
+        }
+    }
+}
+
 pub fn add_tip_to_current_user_language_list(
     tip: &str,
     log: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let base = r"Control Panel\International\User Profile";
     let mut langs = reg_read_multi_sz(HKEY_CURRENT_USER, base, "Languages").unwrap_or_default();
+    let has_zh = langs
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("zh-Hans-CN") || l.eq_ignore_ascii_case("zh-CN"));
+    if !has_zh {
+        try_provision_zh_hans_cn_via_powershell(log);
+        langs = reg_read_multi_sz(HKEY_CURRENT_USER, base, "Languages").unwrap_or_default();
+    }
     let target_tag = find_chinese_user_profile_tag();
     if !langs.iter().any(|l| l.eq_ignore_ascii_case(&target_tag)) {
         langs.push(target_tag.clone());
@@ -1254,17 +1488,38 @@ pub fn add_tip_to_current_user_language_list(
     }
 
     let install_res = call_input_dll_install(tip, 0);
+    let hklm_registered =
+        !tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) || is_tip_registered_in_hklm();
+
     if let Err(ref err) = install_res {
-        let msg = format!("WARN: InstallLayoutOrTip returned error ({err}); updating User Profile");
+        if is_tip_in_enum_enabled(tip) {
+            let msg = "OK: TIP verified via EnumEnabledLayoutOrTip after InstallLayoutOrTip";
+            append_language_log(msg);
+            log(msg);
+            return Ok(());
+        }
+        if !hklm_registered {
+            let msg = format!(
+                "FAIL: InstallLayoutOrTip failed ({err}) and HKLM TSF LanguageProfile is not registered; refusing to write unverified User Profile entry for {tip}"
+            );
+            append_language_log(&msg);
+            log(&msg);
+            return Err(msg);
+        }
+        let msg = format!(
+            "WARN: InstallLayoutOrTip returned error ({err}) while HKLM TSF profile is present; updating User Profile fallback"
+        );
         append_language_log(&msg);
         log(&msg);
     }
 
-    let lang_subkey = format!("{base}\\{target_tag}");
-    let existing_vals = reg_enum_value_names(HKEY_CURRENT_USER, &lang_subkey);
-    if !existing_vals.iter().any(|v| v.eq_ignore_ascii_case(tip)) {
-        let next_order = (existing_vals.iter().filter(|v| v.contains(':')).count() as u32) + 1;
-        let _ = reg_write_dword(HKEY_CURRENT_USER, &lang_subkey, tip, next_order);
+    if hklm_registered && !is_tip_in_user_profile_registry(tip) {
+        let lang_subkey = format!("{base}\\{target_tag}");
+        let existing_vals = reg_enum_value_names(HKEY_CURRENT_USER, &lang_subkey);
+        if !existing_vals.iter().any(|v| v.eq_ignore_ascii_case(tip)) {
+            let next_order = (existing_vals.iter().filter(|v| v.contains(':')).count() as u32) + 1;
+            let _ = reg_write_dword(HKEY_CURRENT_USER, &lang_subkey, tip, next_order);
+        }
     }
 
     if !is_tip_in_user_language_list(tip) {
@@ -1601,8 +1856,12 @@ fn set_writable(path: &Path) {
 }
 
 pub fn clear_transient_user_state(log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let state_key = format!("Software\\{APP_PATH_NAME}\\State");
+    reg_delete_value(HKEY_CURRENT_USER, &state_key, "PureGameMode");
+
     let state_root = user_state_root()?;
     if !state_root.is_dir() {
+        log("OK: reset PureGameMode state; user state directory not yet created");
         return Ok(());
     }
     let transient = ["cache", "logs", "install_user.log", "install_language_list.log"];
@@ -1615,7 +1874,35 @@ pub fn clear_transient_user_state(log: &mut dyn FnMut(&str)) -> Result<(), Strin
             }
         }
     }
-    log("OK: cleaned known transient user state while preserving all other settings and user data");
+    let cap_path = state_root.join("engine_capability.dat");
+    if cap_path.exists() || is_reparse_point(&cap_path) {
+        if is_reparse_point(&cap_path) {
+            let _ = remove_tree_no_follow(&cap_path);
+            log("WARN: removed unexpected reparse point at engine_capability.dat");
+        } else {
+            if let Err(err) = crate::win_acl::repair_file_dacl_to_current_user(&cap_path) {
+                log(&format!(
+                    "WARN: could not repair DACL on engine_capability.dat: {err}"
+                ));
+            }
+            if fs::File::open(&cap_path).is_err() {
+                set_writable(&cap_path);
+                match fs::remove_file(&cap_path) {
+                    Ok(()) => {
+                        log("WARN: removed unreadable engine_capability.dat so engine can recreate it");
+                    }
+                    Err(err) => {
+                        log(&format!(
+                            "WARN: engine_capability.dat remains unreadable and could not be removed: {err}"
+                        ));
+                    }
+                }
+            } else {
+                log("OK: verified/repaired DACL on engine_capability.dat");
+            }
+        }
+    }
+    log("OK: cleaned known transient user state and reset PureGameMode while preserving all other settings and user data");
     Ok(())
 }
 

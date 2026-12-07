@@ -11,6 +11,7 @@ pub(super) fn responsive_settings_row(
     add_text: impl FnOnce(&mut egui::Ui),
     add_control: impl FnOnce(&mut egui::Ui),
 ) {
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
     let total_width = ui.available_width().max(1.0);
     let gap = ui.spacing().item_spacing.x.max(SETTINGS_COLUMN_GAP);
     let control_width = preferred_control_width.min(total_width);
@@ -21,22 +22,22 @@ pub(super) fn responsive_settings_row(
     let text = |ui: &mut egui::Ui, width: f32| {
         ui.set_width(width);
         ui.set_max_width(width);
-        ui.spacing_mut().item_spacing.y = ui.spacing().item_spacing.y.max(3.0);
+        ui.spacing_mut().item_spacing.y = metrics.row_title_desc_gap;
         add_text(ui);
     };
     let controls = |ui: &mut egui::Ui, width: f32| {
         ui.set_width(width);
         ui.set_max_width(width);
         ui.spacing_mut().item_spacing.x = ui.spacing().item_spacing.x.max(6.0);
-        ui.spacing_mut().item_spacing.y = ui.spacing().item_spacing.y.max(6.0);
+        ui.spacing_mut().item_spacing.y = ui.spacing().item_spacing.y.max(4.0);
         add_control(ui);
     };
     if text_width < SETTINGS_TEXT_MIN_WIDTH {
         ui.vertical(|ui| {
             text(ui, total_width);
-            ui.add_space(2.0);
+            ui.add_space(metrics.row_title_desc_gap);
             ui.allocate_ui_with_layout(
-                egui::vec2(total_width, SETTINGS_ROW_HEIGHT),
+                egui::vec2(total_width, metrics.row_height),
                 egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                 |ui| controls(ui, total_width),
             );
@@ -46,14 +47,14 @@ pub(super) fn responsive_settings_row(
             ui.spacing_mut().item_spacing.x = gap;
             let add_text_column = |ui: &mut egui::Ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(text_width, SETTINGS_ROW_HEIGHT),
+                    egui::vec2(text_width, metrics.row_height),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| text(ui, text_width),
                 );
             };
             let add_control_column = |ui: &mut egui::Ui| {
                 ui.allocate_ui_with_layout(
-                    egui::vec2(control_width, SETTINGS_ROW_HEIGHT),
+                    egui::vec2(control_width, metrics.row_height),
                     egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                     |ui| controls(ui, control_width),
                 );
@@ -77,7 +78,8 @@ pub(super) fn responsive_settings_columns<T>(
     first: impl FnOnce(&mut egui::Ui, &mut T),
     second: impl FnOnce(&mut egui::Ui, &mut T),
 ) {
-    if ui.available_width() >= 900.0 {
+    let threshold = pinyin_ime::ui_theme::active_layout_metrics().two_column_threshold;
+    if ui.available_width() >= threshold {
         ui.columns(2, |columns| {
             columns[0].push_id((id, 0), |ui| first(ui, state));
             columns[1].push_id((id, 1), |ui| second(ui, state));

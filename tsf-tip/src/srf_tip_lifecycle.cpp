@@ -111,6 +111,7 @@ STDMETHODIMP CSrfTip::Activate(ITfThreadMgr* ptim, TfClientId tid) {
 }
 
 STDMETHODIMP CSrfTip::Deactivate() {
+  ClearRuntimeAsciiFallback();
   return _UnadviseSinks();
 }
 
@@ -163,6 +164,7 @@ STDMETHODIMP CSrfTip::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWORD dwFla
   m_uiLessMode = (dwFlags & 0x4) != 0;  // TF_TMAE_UIELEMENTENABLEDONLY
   LogActivationEnvironment(dwFlags);
 
+  ClearRuntimeAsciiFallback();
   HRESULT hr = _UnadviseSinks();
   if (FAILED(hr)) return hr;
   DebugLogPerfMs(L"ActivateEx/unadvise", stageStart);
@@ -574,8 +576,11 @@ void CSrfTip::HandleFocusLossCancelEditSession(TfEditCookie ec, uint64_t generat
 }
 
 void CSrfTip::CancelCompositionEdit(TfEditCookie ec) {
+  const bool previousCancelling = m_cancellingComposition;
+  m_cancellingComposition = true;
   if (!m_compositionState.pComposition) {
     ReleaseCompositionState();
+    m_cancellingComposition = previousCancelling;
     return;
   }
 
@@ -606,6 +611,7 @@ void CSrfTip::CancelCompositionEdit(TfEditCookie ec) {
       SrfTsfDebugLog(buf);
     }
   }
+  m_cancellingComposition = previousCancelling;
 }
 
 HRESULT CSrfTip::RegisterPreservedKeys() {
@@ -653,12 +659,22 @@ HRESULT CSrfTip::RegisterPreservedKeys() {
                        L"\u5f00\u5fc3\u8f93\u5165\u6cd5 Toggle Double Pinyin"});
   }
 
+  auto logPreserveKeyFailure = [](const wchar_t* name, const TF_PRESERVEDKEY& key, HRESULT hr) {
+    wchar_t buf[256] = {};
+    swprintf_s(buf, L"key=%s vk=0x%X mod=0x%X hr=0x%08lX", name ? name : L"(unnamed)",
+               static_cast<unsigned int>(key.uVKey), static_cast<unsigned int>(key.uModifiers),
+               static_cast<unsigned long>(hr));
+    SrfTsfDiagnosticLog(L"preserved-key.register-failed", buf);
+  };
+
   if (suppressOrdinary) entries.clear();
   for (const auto& entry : entries) {
     const HRESULT hr =
         m_pKeystrokeMgr->PreserveKey(m_tid, *entry.guid, &entry.key, entry.description,
                                      static_cast<ULONG>(wcslen(entry.description)));
-    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) return hr;
+    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
+      logPreserveKeyFailure(entry.description, entry.key, hr);
+    }
   }
 
   m_hasRegisteredScreenshotKey = false;
@@ -670,8 +686,9 @@ HRESULT CSrfTip::RegisterPreservedKeys() {
     const HRESULT hr =
         m_pKeystrokeMgr->PreserveKey(m_tid, GUID_PRESERVEDKEY_SRF_SCREENSHOT, &key, description,
                                      static_cast<ULONG>(wcslen(description)));
-    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) return hr;
-    if (SUCCEEDED(hr)) {
+    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
+      logPreserveKeyFailure(L"screenshot", key, hr);
+    } else if (SUCCEEDED(hr)) {
       // TF_E_ALREADY_EXISTS \u8868\u793a\u8be5\u7ec4\u5408\u5df2\u88ab\u5176\u4ed6 TIP
       // \u6ce8\u518c\uff1b\u4e0d\u7f6e\u4f4d\uff0c
       // \u907f\u514d\u6ce8\u9500\u65f6\u8bef\u5220\u4ed6\u4eba\u7ec4\u5408\u3002\u6b63\u5e38\u6309\u952e\u6d41\u7a0b\u4ecd\u53ef\u515c\u5e95\u5904\u7406\u3002
@@ -695,8 +712,9 @@ HRESULT CSrfTip::RegisterPreservedKeys() {
     const HRESULT hr =
         m_pKeystrokeMgr->PreserveKey(m_tid, GUID_PRESERVEDKEY_SRF_GAME_MODE, &key, description,
                                      static_cast<ULONG>(wcslen(description)));
-    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) return hr;
-    if (SUCCEEDED(hr)) {
+    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
+      logPreserveKeyFailure(L"game_mode", key, hr);
+    } else if (SUCCEEDED(hr)) {
       m_registeredGameModeKey = key;
       m_hasRegisteredGameModeKey = true;
     }
@@ -710,8 +728,9 @@ HRESULT CSrfTip::RegisterPreservedKeys() {
     const HRESULT hr =
         m_pKeystrokeMgr->PreserveKey(m_tid, GUID_PRESERVEDKEY_SRF_TEMP_ASCII, &key, description,
                                      static_cast<ULONG>(wcslen(description)));
-    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) return hr;
-    if (SUCCEEDED(hr)) {
+    if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) {
+      logPreserveKeyFailure(L"temp_ascii", key, hr);
+    } else if (SUCCEEDED(hr)) {
       m_registeredTemporaryAsciiKey = key;
       m_hasRegisteredTemporaryAsciiKey = true;
     }
@@ -758,6 +777,7 @@ void CSrfTip::UnregisterPreservedKeys() {
 }
 
 void CSrfTip::ClearCompositionBufferState() {
+  m_pendingGameSelection.Cancel();
   ++m_compositionGeneration;
   m_candidateLookupSerial.fetch_add(1, std::memory_order_acq_rel);
   CancelCandidateWindowAnchorRefreshRetry();
@@ -820,6 +840,10 @@ void CSrfTip::ReleaseCompositionObjects() {
 }
 
 void CSrfTip::ReleaseCompositionState() {
+  if (!m_endingInputSession && !m_cancellingComposition && !ShouldForceAsciiForCompatibility() &&
+      !m_compositionState.reading.empty()) {
+    ResetRuntimeAsciiFallbackFailures();
+  }
   ClearCompositionBufferState();
   ReleaseCompositionObjects();
 }

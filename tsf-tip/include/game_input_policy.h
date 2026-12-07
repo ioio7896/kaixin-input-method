@@ -1,8 +1,43 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 enum class SrfGameInputMode { Manual, Passthrough, Chinese, AutoText };
 enum class SrfGameEnterBehavior { Auto, Close, Stay };
+
+// Stored per native field signature. The low nibble is the purpose and the
+// high nibble is the empty-Enter override (inherit, close, stay).
+inline bool SrfValidGameFieldProfile(std::uint64_t profile) {
+  const auto purpose = profile & 15;
+  return purpose >= 1 && purpose <= 5 && (profile >> 4) <= 2;
+}
+
+inline SrfGameEnterBehavior SrfGameFieldEnter(std::uint64_t profile,
+                                              SrfGameEnterBehavior inherited) {
+  if (!SrfValidGameFieldProfile(profile)) return inherited;
+  switch (profile >> 4) {
+    case 1: return SrfGameEnterBehavior::Close;
+    case 2: return SrfGameEnterBehavior::Stay;
+    default: return inherited;
+  }
+}
+
+inline std::uint64_t SrfResolveGameFieldProfile(std::uint64_t stored, std::uint64_t signature,
+                                                std::uint64_t legacySignature) {
+  if (!signature) return 0;
+  if (SrfValidGameFieldProfile(stored)) return stored;
+  return signature == legacySignature ? 1 : 0;
+}
+
+inline const wchar_t* SrfGameFieldModeLabel(std::uint64_t profile) {
+  switch (profile & 15) {
+    case 2: return L"中文搜索";
+    case 3: return L"中文改名";
+    case 4: return L"中文多行输入";
+    case 5: return L"中文输入";
+    default: return L"中文聊天";
+  }
+}
 enum class SrfGameChatPhase { Passive, Awaiting, Editing, Committing };
 enum class SrfGameTextSource {
   None,
@@ -37,6 +72,43 @@ inline bool SrfGameExitOnEnter(SrfGameEnterBehavior behavior, bool verifiedEdita
   return behavior == SrfGameEnterBehavior::Close ||
          (behavior == SrfGameEnterBehavior::Auto && !verifiedEditable);
 }
+
+// An unconfirmed self-drawn field has no identity to bind a delayed write to.
+struct SrfGameKeyCandidate {
+  std::wstring reading;
+  std::wstring text;
+  std::uint64_t composition = 0;
+  std::uint64_t field = 0;
+
+  bool StillSelected(const SrfGameKeyCandidate& other) const {
+    return !reading.empty() && reading == other.reading && text == other.text &&
+           composition == other.composition && field == other.field;
+  }
+};
+
+class SrfPendingGameSelection {
+ public:
+  void Arm(const std::wstring& reading, std::uint64_t generation, std::uint64_t field) {
+    if (!field || reading.empty()) return;
+    reading_ = reading;
+    generation_ = generation;
+    field_ = field;
+  }
+  void Cancel() { reading_.clear(); }
+  bool Pending() const { return !reading_.empty(); }
+  bool TakeIfReady(const std::wstring& reading, std::uint64_t generation, std::uint64_t field,
+                   bool ready) {
+    if (!Pending()) return false;
+    const bool matches = generation == generation_ && field == field_ && reading == reading_;
+    if (!matches || ready) Cancel();
+    return matches && ready;
+  }
+
+ private:
+  std::wstring reading_;
+  std::uint64_t generation_ = 0;
+  std::uint64_t field_ = 0;
+};
 
 inline bool SrfCandidateHostMayShow(bool hostShow, bool explicitOverride) {
   return hostShow || explicitOverride;

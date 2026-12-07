@@ -1,4 +1,5 @@
 #include "candidate_window.h"
+#include "candidate_overlay_placement.h"
 #include "candidate_layout_policy.h"
 #include "ime_config.h"
 #include <UIAutomation.h>
@@ -48,6 +49,32 @@ void Check(bool condition, const char* message) {
     std::cerr << "FAILED: " << message << '\n';
     std::exit(1);
   }
+}
+
+void TestGameAnchorGeometry() {
+  const RECT game{-1920, 100, -320, 1000};
+  const RECT field = CandidateGameVisibleField(game, {-2000, 910, -1480, 950});
+  Check(field.left == game.left && field.top == 910 && field.right == -1480 && field.bottom == 950,
+        "partially visible chat uses the game client on a negative-coordinate monitor");
+  Check(CandidateGameTextAnchorFits({-1600, 917, -1600, 937}, game, field),
+        "collapsed chat caret remains a valid text anchor");
+  Check(!CandidateGameTextAnchorFits({120, 917, 121, 937}, game, {}),
+        "a valid caret on the other monitor cannot position the game overlay");
+  Check(!CandidateGameTextAnchorFits({-1200, 400, -1199, 430}, game, field) &&
+            !CandidateGameTextAnchorFits(game, game, field),
+        "stale field coordinates and a full-window range cannot override the chat field");
+  const RECT collapsed = CandidateGameVisibleField(game, {-1580, 917, -1580, 937});
+  Check(collapsed.right == -1579 && collapsed.bottom == 937,
+        "zero-width TSF field still supplies a fallback position");
+  const POINT freeCursor{-1010, 780};
+  Check(CandidateGameMouseIsUsable(CURSOR_SHOWING, freeCursor, game, game),
+        "visible cursor can move freely inside a game that confines it to the window");
+  Check(!CandidateGameMouseIsUsable(0, freeCursor, game, game) &&
+            !CandidateGameMouseIsUsable(CURSOR_SHOWING | CURSOR_SUPPRESSED, freeCursor, game, game),
+        "hidden and suppressed pointers cannot anchor candidates");
+  Check(!CandidateGameMouseIsUsable(CURSOR_SHOWING, freeCursor, {-1010, 780, -1009, 781}, game) &&
+            !CandidateGameMouseIsUsable(CURSOR_SHOWING, {-1120, 550}, game, game),
+        "a point-locked or recentered pointer cannot place candidates on the crosshair");
 }
 
 void TestClipboardTextColors() {
@@ -673,6 +700,8 @@ void TestShadowHitTestAndPageNav() {
 int main(int argc, char** argv) {
   std::cout << std::unitbuf;
   const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  std::cout << "test: game anchor coordinates and cursor eligibility\n";
+  TestGameAnchorGeometry();
   std::cout << "test: clipboard text colors\n";
   TestClipboardTextColors();
   std::cout << "test: parallel clipboard rendering\n";

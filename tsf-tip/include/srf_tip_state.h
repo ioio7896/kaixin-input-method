@@ -128,7 +128,11 @@ struct GameChatPolicyState {
   HWND lastNativeFocus = nullptr;
   HWND learningTarget = nullptr;
   DWORD learningProcessId = 0;
-  std::uint64_t learnedNativeSignature = 0;
+  std::wstring fieldRegistryPath;
+  bool hasFieldRecords = false;
+  std::uint64_t cachedFieldSignature = 0;
+  std::uint64_t cachedFieldProfile = 0;
+  std::uint64_t activeFieldProfile = 0;
   HWND openingFocus = nullptr;
   HWND geometryFocus = nullptr;
   RECT geometryBounds = {};

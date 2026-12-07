@@ -25,7 +25,7 @@ mod win_system {
 mod cli {
     use crate::config_migrate::migrate_user_config;
     use crate::manifest::{
-        normalize_lexical, relative_to_root, resolve_runtime_payload_arch_root,
+        normalize_lexical, path_within_root, relative_to_root, resolve_runtime_payload_arch_root,
         resolve_runtime_payload_root, resolve_successful_runtime_payload_root, sha256_file_hex,
         verify_package_hash_manifest, write_runtime_payload_markers, RUNTIME_PAYLOAD_MANIFEST_NAME,
         RUNTIME_PAYLOAD_ROOT_NAME,
@@ -33,17 +33,19 @@ mod cli {
     use crate::win_acl::set_install_directory_access;
     use crate::win_system::{
         add_tip_to_current_user_language_list, assert_trusted_install_root, check_com_registration,
-        check_profile_registry, cleanup_old_runtime_payloads, clear_transient_user_state,
-        current_user_sid_string, default_user_install_root, ensure_ctfmon_running,
-        find_desktop_user_sid, format_health_value, invoke_desktop_user_task,
-        is_current_process_elevated, is_machine_install_root, is_tip_in_user_language_list,
+        check_profile_registry, cleanup_old_runtime_payloads, clear_stale_input_method_override,
+        clear_transient_user_state, current_session_id, current_user_sid_string,
+        default_user_install_root, ensure_ctfmon_running, find_desktop_user_sid,
+        format_health_value, invoke_desktop_user_task, is_current_process_elevated,
+        is_machine_install_root, is_reparse_point, is_tip_in_user_language_list,
         machine_install_root, probe_engine_health, register_hkcu_runonce_cleanup,
         remove_kaixin_user_data, remove_machine_state_root, remove_tip_from_loaded_user_registry,
         remove_tray_run_entries, remove_tree_no_follow, remove_uninstall_registry_entry,
         remove_user_com_overrides, restore_microsoft_pinyin, run_regsvr32,
         schedule_pending_delete_tree, schedule_self_deferred_dir_delete, start_tray_helper,
         stop_running_helpers, update_text_input_services, user_state_root,
-        write_install_maintenance_flag, write_tray_run_entry, RegsvrMode, SIMPLIFIED_CHINESE_TIP,
+        write_install_maintenance_flag, write_tray_run_entry, DesktopTaskOutcome, RegsvrMode,
+        SIMPLIFIED_CHINESE_TIP,
     };
     use chrono::Local;
     use std::fs::{self, OpenOptions};
@@ -97,9 +99,154 @@ mod cli {
             "srf_ime_setup.exe".to_string(),
             "srf_ime_desktop.exe".to_string(),
             "srf_ime_engine.exe".to_string(),
+            r"model-data\manifest.sha256".to_string(),
             relative_to_root(root, dll_x64),
             relative_to_root(root, dll_x86),
         ]
+    }
+
+    fn has_non_empty_lexicon_file(dir: &Path) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if is_reparse_point(&path) {
+                continue;
+            }
+            if path.is_dir() {
+                if has_non_empty_lexicon_file(&path) {
+                    return true;
+                }
+            } else if path.is_file() {
+                let is_lexicon_ext = path.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("kxl") || ext.eq_ignore_ascii_case("txt")
+                });
+                if is_lexicon_ext && fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn verify_core_runtime_assets(root: &Path, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+        let model_dir = root.join("model-data");
+        let manifest_path = model_dir.join("manifest.sha256");
+        if !manifest_path.is_file() {
+            return Err(format!(
+                "Missing required model manifest: {}",
+                manifest_path.display()
+            ));
+        }
+        let raw = fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
+        let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+
+        let mut verified_model_files = 0usize;
+        let mut saw_compiled_model = false;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let (hash_part, name_part, prefer_hashed_prefix) =
+                if let Some((h, n)) = trimmed.split_once('\t') {
+                    (h.trim(), n.trim(), true)
+                } else if let Some((h, n)) = trimmed.split_once(" *") {
+                    (h.trim(), n.trim(), false)
+                } else {
+                    return Err(format!(
+                        "Invalid model-data manifest line in {}: {trimmed}",
+                        manifest_path.display()
+                    ));
+                };
+            if hash_part.len() != 64 || !hash_part.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(format!(
+                    "Invalid SHA-256 hash in {}: {trimmed}",
+                    manifest_path.display()
+                ));
+            }
+            if name_part.is_empty()
+                || name_part.contains(':')
+                || name_part.contains('/')
+                || name_part.contains('\\')
+                || name_part == "."
+                || name_part == ".."
+            {
+                return Err(format!(
+                    "Unsafe model-data manifest filename in {}: {name_part}",
+                    manifest_path.display()
+                ));
+            }
+            let candidate = if prefer_hashed_prefix {
+                let hashed =
+                    model_dir.join(format!("{}-{name_part}", hash_part.to_ascii_lowercase()));
+                if hashed.is_file() {
+                    hashed
+                } else {
+                    model_dir.join(name_part)
+                }
+            } else {
+                model_dir.join(name_part)
+            };
+            if !path_within_root(&model_dir, &candidate) {
+                return Err(format!(
+                    "Model-data manifest path escapes model-data directory: {name_part}"
+                ));
+            }
+            let meta = fs::metadata(&candidate).map_err(|_| {
+                format!(
+                    "Missing required model-data file referenced by manifest: {}",
+                    candidate.display()
+                )
+            })?;
+            if !meta.is_file() || meta.len() == 0 {
+                return Err(format!(
+                    "Required model-data file is missing or empty: {}",
+                    candidate.display()
+                ));
+            }
+            if name_part.eq_ignore_ascii_case("compiled_model.bin")
+                || name_part
+                    .to_ascii_lowercase()
+                    .ends_with("-compiled_model.bin")
+            {
+                saw_compiled_model = true;
+            }
+            verified_model_files += 1;
+        }
+        if verified_model_files == 0 {
+            return Err(format!(
+                "Model-data manifest is empty: {}",
+                manifest_path.display()
+            ));
+        }
+        if !saw_compiled_model {
+            return Err(format!(
+                "Model-data manifest missing compiled_model.bin: {}",
+                manifest_path.display()
+            ));
+        }
+
+        let lexicon_dir = root.join("lexicon");
+        if !lexicon_dir.is_dir() {
+            return Err(format!(
+                "Missing required lexicon directory: {}",
+                lexicon_dir.display()
+            ));
+        }
+        if !has_non_empty_lexicon_file(&lexicon_dir) {
+            return Err(format!(
+                "Lexicon directory contains no non-empty .kxl/.txt lexicon file: {}",
+                lexicon_dir.display()
+            ));
+        }
+
+        log(&format!(
+            "OK: verified core runtime assets (model_files={verified_model_files}, lexicon=ok)"
+        ));
+        Ok(())
     }
 
     fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
@@ -379,6 +526,7 @@ mod cli {
                     &mut stop_fn,
                     &mut |m| logger.log(m),
                 )?;
+                verify_core_runtime_assets(&install_root, &mut |m| logger.log(m))?;
             }
 
             if !skip_acl {
@@ -505,14 +653,41 @@ mod cli {
 
         let install_root = match root {
             Some(p) => normalize_lexical(&p),
+            None if use_machine => {
+                let dir = normalize_lexical(&exe_dir());
+                if is_machine_install_root(&dir) {
+                    dir
+                } else {
+                    machine_install_root()
+                }
+            }
             None => default_user_install_root()?,
         };
         let use_machine = use_machine || is_machine_install_root(&install_root);
 
+        let mut scheduler_fallback_note: Option<String> = None;
         if use_machine && !desktop_task && is_current_process_elevated() {
-            let sid = find_desktop_user_sid().ok_or_else(|| {
-                "No signed-in desktop user is available to enable the input method.".to_string()
-            })?;
+            let Some(sid) = find_desktop_user_sid() else {
+                let mut machine_logger =
+                    Logger::new(Some(install_root.join("install_machine.log")), true);
+                machine_logger.log(&format!(
+                    "OK: no signed-in interactive desktop user found (session={}); deferring per-user input method setup to Windows Active Setup on next user logon",
+                    current_session_id()
+                ));
+                if let Some(ref sf) = status_file {
+                    if let Err(err) = fs::write(sf, "0") {
+                        machine_logger.log(&format!(
+                            "FAIL: could not write setup status file {}: {err}",
+                            sf.display()
+                        ));
+                        eprintln!(
+                            "ERROR: could not write setup status file {}: {err}",
+                            sf.display()
+                        );
+                    }
+                }
+                return Ok(0);
+            };
             let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
             let mut forwarded = vec![
                 "install-user".to_string(),
@@ -551,14 +726,22 @@ mod cli {
             if report_setup_status {
                 forwarded.push("--report-setup-status".to_string());
             }
-            let code = invoke_desktop_user_task("KaixinInputSetup", &sid, &exe, &forwarded)?;
-            if report_setup_status && code == 10 {
-                return Ok(10);
+            match invoke_desktop_user_task("KaixinInputSetup", &sid, &exe, &forwarded)? {
+                DesktopTaskOutcome::Completed(code) => {
+                    if report_setup_status && code == 10 {
+                        return Ok(10);
+                    }
+                    if code != 0 {
+                        return Err(format!("Desktop user setup failed ({code})."));
+                    }
+                    return Ok(0);
+                }
+                DesktopTaskOutcome::FallbackInProcess(reason) => {
+                    scheduler_fallback_note = Some(format!(
+                        "WARN: Task Scheduler unavailable ({reason}); elevated TokenUser matches desktop user ({sid}), falling back to in-process user setup"
+                    ));
+                }
             }
-            if code != 0 {
-                return Err(format!("Desktop user setup failed ({code})."));
-            }
-            return Ok(0);
         }
 
         let state_root = user_state_root()?;
@@ -572,6 +755,10 @@ mod cli {
             verify_core_only,
             skip_verify
         ));
+        if let Some(ref note) = scheduler_fallback_note {
+            logger.log(note);
+            eprintln!("{note}");
+        }
 
         let outcome = (|| -> Result<i32, String> {
             if let Some(ref src) = source {
@@ -611,6 +798,7 @@ mod cli {
                     &mut stop_fn,
                     &mut |m| logger.log(m),
                 )?;
+                verify_core_runtime_assets(&install_root, &mut |m| logger.log(m))?;
             }
 
             if !(skip_acl || use_machine) {
@@ -620,6 +808,9 @@ mod cli {
 
             clear_transient_user_state(&mut |m| logger.log(m))?;
             logger.log("event=install_session_start");
+            if let Some(ref note) = scheduler_fallback_note {
+                logger.log(note);
+            }
 
             let config_path = state_root.join("kaixin.ini");
             migrate_user_config(&config_path, &install_root, &mut |m| logger.log(m))?;
@@ -699,17 +890,21 @@ mod cli {
             }
 
             if !skip_language_list {
-                if let Err(err) =
-                    add_tip_to_current_user_language_list(SIMPLIFIED_CHINESE_TIP, &mut |m| {
-                        logger.log(m)
-                    })
-                {
-                    logger.log(&format!(
-                        "WARN: current-user language list setup failed; continuing install: {err}"
-                    ));
+                match add_tip_to_current_user_language_list(SIMPLIFIED_CHINESE_TIP, &mut |m| {
+                    logger.log(m)
+                }) {
+                    Ok(()) => {
+                        clear_stale_input_method_override(&mut |m| logger.log(m));
+                    }
+                    Err(err) => {
+                        logger.log(&format!(
+                            "WARN: current-user language list setup failed; continuing install: {err}"
+                        ));
+                    }
                 }
             }
 
+            write_install_maintenance_flag(false);
             update_text_input_services(!skip_text_service_restart, &mut |m| logger.log(m));
 
             if !skip_tray {
@@ -743,6 +938,8 @@ mod cli {
             }
         })();
 
+        write_install_maintenance_flag(false);
+
         let final_code = match &outcome {
             Ok(code) => *code,
             Err(err) => {
@@ -751,7 +948,16 @@ mod cli {
             }
         };
         if let Some(ref sf) = status_file {
-            let _ = fs::write(sf, final_code.to_string());
+            if let Err(err) = fs::write(sf, final_code.to_string()) {
+                logger.log(&format!(
+                    "FAIL: could not write setup status file {}: {err}",
+                    sf.display()
+                ));
+                eprintln!(
+                    "ERROR: could not write setup status file {}: {err}",
+                    sf.display()
+                );
+            }
         }
         outcome
     }
@@ -807,16 +1013,26 @@ mod cli {
                     if skip_registration {
                         forwarded.push("--skip-registration".to_string());
                     }
-                    let code = invoke_desktop_user_task(
+                    match invoke_desktop_user_task(
                         "KaixinInputUninstall",
                         &desktop_sid,
                         &exe,
                         &forwarded,
-                    )?;
-                    if code != 0 {
-                        return Err(format!("Desktop user uninstall cleanup failed ({code})."));
+                    )? {
+                        DesktopTaskOutcome::Completed(code) => {
+                            if code != 0 {
+                                return Err(format!(
+                                    "Desktop user uninstall cleanup failed ({code})."
+                                ));
+                            }
+                            return Ok(0);
+                        }
+                        DesktopTaskOutcome::FallbackInProcess(reason) => {
+                            eprintln!(
+                                "WARN: Task Scheduler unavailable ({reason}); falling back to in-process user uninstall"
+                            );
+                        }
                     }
-                    return Ok(0);
                 }
             }
         }
@@ -882,7 +1098,16 @@ mod cli {
 
         let final_code = if failures.is_empty() { 0 } else { 1 };
         if let Some(ref sf) = status_file {
-            let _ = fs::write(sf, final_code.to_string());
+            if let Err(err) = fs::write(sf, final_code.to_string()) {
+                logger.log(&format!(
+                    "FAIL: could not write uninstall status file {}: {err}",
+                    sf.display()
+                ));
+                eprintln!(
+                    "ERROR: could not write uninstall status file {}: {err}",
+                    sf.display()
+                );
+            }
         }
         if !failures.is_empty() {
             return Err(failures.join("\n"));
@@ -1008,7 +1233,10 @@ mod cli {
         if machine && is_current_process_elevated() {
             println!("正在全量校验安装包文件并修复系统级 TSF 注册…");
             let m_args = vec!["--root".to_string(), install_root.display().to_string()];
-            cmd_install_machine(&m_args)?;
+            if let Err(err) = cmd_install_machine(&m_args) {
+                write_install_maintenance_flag(false);
+                return Err(err);
+            }
             user_args.push("--skip-verify".to_string());
             user_args.push("--skip-runtime-cleanup".to_string());
         } else {
@@ -1016,6 +1244,7 @@ mod cli {
         }
 
         let code = cmd_install_user(&user_args)?;
+        write_install_maintenance_flag(false);
         if code != 0 {
             return Err(format!("Repair failed with exit code {code}"));
         }
@@ -1111,6 +1340,64 @@ mod cli {
                 eprintln!("ERROR: {err}");
                 1
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        fn unique_temp_dir(tag: &str) -> PathBuf {
+            let unique = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            std::env::temp_dir().join(format!("kaixin-setup-{tag}-{unique}"))
+        }
+
+        #[test]
+        fn verify_core_runtime_assets_checks_model_manifest_and_lexicon() {
+            let root = unique_temp_dir("assets");
+            let model_dir = root.join("model-data");
+            let lex_zh = root.join("lexicon").join("zh");
+            fs::create_dir_all(&model_dir).unwrap();
+            fs::create_dir_all(&lex_zh).unwrap();
+
+            let hash = "a".repeat(64);
+            let compiled_file = model_dir.join(format!("{hash}-compiled_model.bin"));
+            fs::write(&compiled_file, b"model-bytes").unwrap();
+            fs::write(
+                model_dir.join("manifest.sha256"),
+                format!("{hash}\tcompiled_model.bin\n"),
+            )
+            .unwrap();
+            fs::write(lex_zh.join("core.txt"), "ni\t你\t100\n").unwrap();
+
+            let mut logs = Vec::new();
+            verify_core_runtime_assets(&root, &mut |m| logs.push(m.to_string())).unwrap();
+
+            // Empty compiled_model.bin must fail.
+            fs::write(&compiled_file, b"").unwrap();
+            let err = verify_core_runtime_assets(&root, &mut |_| {}).unwrap_err();
+            assert!(err.contains("missing or empty"));
+
+            // Restore compiled_model.bin, remove lexicon .txt -> must fail.
+            fs::write(&compiled_file, b"model-bytes").unwrap();
+            fs::remove_file(lex_zh.join("core.txt")).unwrap();
+            let err = verify_core_runtime_assets(&root, &mut |_| {}).unwrap_err();
+            assert!(err.contains("no non-empty .kxl/.txt"));
+
+            // Adding a .kxl file must pass.
+            fs::write(root.join("lexicon").join("base.kxl"), b"kxl-data").unwrap();
+            verify_core_runtime_assets(&root, &mut |_| {}).unwrap();
+
+            // Missing model manifest must fail.
+            fs::remove_file(model_dir.join("manifest.sha256")).unwrap();
+            let err = verify_core_runtime_assets(&root, &mut |_| {}).unwrap_err();
+            assert!(err.contains("Missing required model manifest"));
+
+            let _ = fs::remove_dir_all(&root);
         }
     }
 }

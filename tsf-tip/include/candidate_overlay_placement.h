@@ -21,6 +21,14 @@ inline bool CandidateOverlayRectCoversMonitor(const RECT& windowRect, const RECT
 
 SrfOverlayAnchor EffectiveOverlayAnchor(const SrfAppOptions* options);
 
+// All rectangles here are in the calling TIP thread's logical screen coordinates.
+RECT CandidateGameClientBounds(HWND target);
+RECT CandidateGameVisibleField(const RECT& client, RECT field);
+bool CandidateGameTextAnchorFits(const RECT& anchor, const RECT& client, const RECT& field);
+bool CandidateGameMouseIsUsable(DWORD cursorFlags, POINT cursor, const RECT& clip,
+                                const RECT& client);
+bool TryGetCandidateGameMouseAnchor(const RECT& client, RECT* anchor);
+
 // Resolves auto and fixed screen/window anchors. Caret is intentionally
 // returned as false because the caller owns the TSF text/caret rectangle.
 bool ResolveCandidateGameOverlayAnchor(HWND targetHwnd, bool fullscreenPlacement,

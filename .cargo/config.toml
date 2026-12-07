@@ -1,5 +1,8 @@
 [build]
 target-dir = "pinyin-ime/target"
 
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 [alias]
 xtask = ["run", "--locked", "--release", "-p", "kaixin-release", "--target-dir", "dist/release-tool-target", "--"]

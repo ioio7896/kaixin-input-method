@@ -369,7 +369,7 @@ fn trailing_controls_share_a_column_and_align_with_title_lines() {
                     |ui| {
                         title_rect = ui
                             .add_sized(
-                                [ui.available_width(), SETTINGS_ROW_HEIGHT],
+                                [ui.available_width(), settings_row_height()],
                                 egui::Label::new("设置名称"),
                             )
                             .rect;
@@ -380,7 +380,7 @@ fn trailing_controls_share_a_column_and_align_with_title_lines() {
                             0 => capsule_switch(ui, &mut false).rect,
                             1 => {
                                 ui.add_sized(
-                                    [SETTINGS_CONTROL_WIDTH, SETTINGS_ROW_HEIGHT],
+                                    [SETTINGS_CONTROL_WIDTH, settings_row_height()],
                                     egui::Button::new("选项"),
                                 )
                                 .rect
@@ -454,6 +454,9 @@ fn lexicon_bulk_selection_changes_only_the_entire_requested_group() {
 
 #[test]
 fn short_descriptions_keep_wide_settings_rows_compact() {
+    let _style = DESIGN_STYLE_LOCK.read().unwrap();
+    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+    let expected = metrics.row_height + metrics.row_pad_y * 2.0;
     with_layout(880.0, 4.0, 1.5, |ui| {
         let row = ui
             .scope(|ui| {
@@ -462,8 +465,8 @@ fn short_descriptions_keep_wide_settings_rows_compact() {
             .response
             .rect;
         assert!(
-            (28.0..=36.0).contains(&row.height()),
-            "ordinary row grew: {row:?}"
+            ((expected - 4.0)..=(expected + 2.0)).contains(&row.height()),
+            "ordinary row grew: {row:?}, expected ~{expected}"
         );
     });
 }
@@ -533,9 +536,11 @@ fn setting_explanations_are_hidden_until_hovering_label_space_or_control() {
                     assert!(!visible, "description was rendered inline");
                 }
                 if frame == 1 {
+                    let metrics = pinyin_ime::ui_theme::active_layout_metrics();
+                    let max_row_height = metrics.row_height + metrics.row_pad_y * 2.0 + 2.0;
                     assert!(
-                        row.height() <= 36.0,
-                        "help expanded the setting row: {row:?}"
+                        row.height() <= max_row_height,
+                        "help expanded the setting row: {row:?}, max {max_row_height}"
                     );
                     pointer = Some(match target {
                         0 => egui::pos2(row.left() + 24.0, row.center().y),
@@ -637,6 +642,8 @@ pub(super) fn footer_test_app() -> SettingsApp {
         applied_style_key: None,
         pending_design_style: None,
         pending_theme_preference: None,
+        pending_layout_density: None,
+        pending_zoom_scale: None,
         appearance_config_writer: None,
         pending_style_settle_frames: 0,
         focus_search_requested: false,
@@ -1142,16 +1149,18 @@ fn appearance_writer_keeps_latest_choices_and_other_settings() {
     ));
     fs::write(&path, "[ocr]\nlanguage=zh-Hant\n").unwrap();
     let writer = AppearanceConfigWriter::start(path.clone());
-    for (design_style, theme_preference) in [
-        (Some("linear"), Some("dark")),
-        (None, Some("system")),
-        (Some("tactile"), None),
+    for (design_style, theme_preference, layout_density, zoom_scale) in [
+        (Some("linear"), Some("dark"), Some("compact"), Some("110")),
+        (None, Some("system"), Some("relaxed"), Some("125")),
+        (Some("tactile"), None, None, None),
     ] {
         writer
             .changes
             .send(AppearanceConfigChange {
                 design_style,
                 theme_preference,
+                layout_density,
+                zoom_scale,
             })
             .unwrap();
     }
@@ -1160,7 +1169,125 @@ fn appearance_writer_keeps_latest_choices_and_other_settings() {
     fs::remove_file(path).unwrap();
     assert_eq!(config.get("style", "ui_design_style"), Some("tactile"));
     assert_eq!(config.get("style", "ui_theme_preference"), Some("system"));
+    assert_eq!(config.get("style", "ui_layout_density"), Some("relaxed"));
+    assert_eq!(config.get("style", "ui_zoom_scale"), Some("125"));
     assert_eq!(config.get("ocr", "language"), Some("zh-Hant"));
+}
+
+#[test]
+fn tactile_nav_omits_numeric_badges_and_respects_density_heights() {
+    let _style = DESIGN_STYLE_LOCK.write().unwrap();
+    let previous_style = pinyin_ime::ui_theme::active_design_style();
+    let previous_density = pinyin_ime::ui_theme::active_layout_density();
+    pinyin_ime::ui_theme::set_active_design_style(UiDesignStyle::TactileIndustrial);
+
+    let ctx = egui::Context::default();
+    fonts::install_cjk_fonts(&ctx);
+    let mut heights = Vec::new();
+    for density in [
+        UiLayoutDensity::Compact,
+        UiLayoutDensity::Standard,
+        UiLayoutDensity::Relaxed,
+    ] {
+        pinyin_ime::ui_theme::set_active_layout_density(density);
+        enforce_settings_min_font_size(&ctx);
+        let mut active = SettingsSection::Input;
+        let model = SettingsModel::default();
+        let mut nav_height = 0.0_f32;
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(SETTINGS_NAV_WIDTH + 200.0, 720.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::SidePanel::left("test_density_nav")
+                    .exact_width(SETTINGS_NAV_WIDTH)
+                    .show(ctx, |ui| {
+                        let response =
+                            controls::navigation(ui, SettingsSection::Input, true, "hint".into());
+                        nav_height = response.rect.height();
+                        nav_item(ui, &mut active, SettingsSection::Appearance, &model);
+                    });
+            },
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            painted_text(&shape.shape, &mut texts);
+        }
+        assert!(
+            texts.iter().all(|(text, _)| text != "01" && text != "02"),
+            "tactile nav should not paint numeric badges: {texts:?}"
+        );
+        heights.push(nav_height);
+    }
+    pinyin_ime::ui_theme::set_active_design_style(previous_style);
+    pinyin_ime::ui_theme::set_active_layout_density(previous_density);
+    assert!(
+        heights[0] < heights[1] && heights[1] < heights[2],
+        "nav height should grow from compact to standard to relaxed: {heights:?}"
+    );
+}
+
+#[test]
+fn style_packs_sync_candidate_skin_and_omit_legacy_style_numbers() {
+    let _style = DESIGN_STYLE_LOCK.write().unwrap();
+    let previous_style = pinyin_ime::ui_theme::active_design_style();
+    let ctx = egui::Context::default();
+    fonts::install_cjk_fonts(&ctx);
+    let mut app = footer_test_app();
+
+    for style in UiDesignStyle::ALL {
+        apply_style_pack_with_candidate_skin(&mut app, style, false, None);
+        app.apply_pending_appearance_changes_inner(&ctx, false);
+        enforce_settings_min_font_size(&ctx);
+        let expected_dark = style == UiDesignStyle::LinearDark;
+        assert_eq!(
+            app.model.candidate_skin_file,
+            style.matched_candidate_skin(expected_dark)
+        );
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 760.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                let palette = FluentPalette::from_visuals(&ctx.style().visuals);
+                show_settings_footer(ctx, &mut app, palette, true, None);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut preview = false;
+                    app.appearance_page = AppearanceSettingsPage::Theme;
+                    let _ = candidate_appearance_ui(
+                        ui,
+                        &mut app.model,
+                        &mut app.status,
+                        &app.available_skins,
+                        &app.available_chinese_fonts,
+                        &mut preview,
+                        app.appearance_page,
+                    );
+                });
+            },
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            painted_text(&shape.shape, &mut texts);
+        }
+        assert!(
+            texts.iter().all(|(text, _)| !text.contains("01 ·")
+                && !text.contains("05 工业")
+                && text != "DIRTY"
+                && text != "READY"),
+            "legacy style numbers or industrial LCD labels leaked in {style:?}: {texts:?}"
+        );
+    }
+
+    pinyin_ime::ui_theme::set_active_design_style(previous_style);
 }
 
 #[test]

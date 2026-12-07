@@ -40,6 +40,7 @@ class CEditSessionDeferredRefresh final : public ITfEditSession {
     if (!m_tip->FocusSnapshotMatches(m_focus)) return S_OK;
     if (m_tip->m_compositionState.reading.empty()) return S_OK;
     m_tip->RefreshCandidatesAsync();
+    if (m_tip->TryCommitPendingGameCandidate(ec)) return S_OK;
     m_tip->UpdateCandidateWindow(ec);
     return S_OK;
   }

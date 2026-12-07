@@ -2138,7 +2138,7 @@ version = "2.0.0"
 
 [[package]]
 name = "kaixin-core"
-version = "2026.1201.1314"
+version = "2026.1207.1820"
 dependencies = [
  "arc-swap",
  "base64",
@@ -2206,8 +2206,23 @@ dependencies = [
  "chrono",
  "encoding_rs",
  "flate2",
+ "regex",
+ "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "kaixin-tip-ffi"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "kaixin-common",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.52.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -3188,23 +3203,19 @@ checksum = "16f2611cd06a1ac239a0cea4521de9eb068a6ca110324ee00631aa68daa74fc0"
 
 [[package]]
 name = "pinyin-ime"
-version = "2026.1201.1314"
+version = "2026.1207.1820"
 dependencies = [
  "base64",
- "bincode",
  "chrono",
  "clipboard-win",
  "eframe",
  "egui",
  "embed-resource",
- "encoding_rs",
  "fontdb",
- "fs2",
  "image",
  "kaixin-common",
  "kaixin-core",
  "lru",
- "memmap2",
  "pinyin",
  "raw-window-handle",
  "regex",

@@ -239,67 +239,70 @@ pub(super) fn extension_lexicon_controls(ui: &mut egui::Ui, app: &mut SettingsAp
                 .filter(|tag| app.model.lexicon_tags[*tag])
                 .count();
             // The identity excludes live counts so changing a switch preserves expansion.
-            egui::CollapsingHeader::new(format!(
-                "{group} · 已开启 {enabled_count} / {}",
-                all_tags.len()
-            ))
-            .id_salt(("lexicon_group", group))
-            .default_open(false)
-            .open(if filter.is_empty() { None } else { Some(true) })
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    if outline_button(ui, "全选本组")
-                        .on_hover_text("包含被搜索条件隐藏的本组词库；保存设置后生效。")
-                        .clicked()
-                    {
-                        set_lexicon_group_enabled(&mut app.model.lexicon_tags, &all_tags, true);
+            controls::collapsing(
+                ui,
+                ("lexicon_group", group),
+                format!("{group} · 已开启 {enabled_count} / {}", all_tags.len()),
+                false,
+                (!filter.is_empty()).then_some(true),
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if outline_button(ui, "全选本组")
+                            .on_hover_text("包含被搜索条件隐藏的本组词库；保存设置后生效。")
+                            .clicked()
+                        {
+                            set_lexicon_group_enabled(&mut app.model.lexicon_tags, &all_tags, true);
+                        }
+                        if outline_button(ui, "取消本组")
+                            .on_hover_text("包含被搜索条件隐藏的本组词库；保存设置后生效。")
+                            .clicked()
+                        {
+                            set_lexicon_group_enabled(
+                                &mut app.model.lexicon_tags,
+                                &all_tags,
+                                false,
+                            );
+                        }
+                        if tags.len() != all_tags.len() {
+                            ui.label(
+                                RichText::new(format!(
+                                    "筛选显示 {} 项；操作作用于本组全部",
+                                    tags.len()
+                                ))
+                                .small()
+                                .color(palette.muted),
+                            );
+                        }
+                    });
+                    ui.add_space(4.0);
+                    for tag in tags {
+                        let info = app
+                            .lexicon_catalog
+                            .as_ref()
+                            .and_then(|items| items.iter().find(|item| item.tag == tag));
+                        let count = match info {
+                            Some(info) if !info.incomplete => format!("{} 条", info.entries),
+                            Some(_) => "统计不完整".to_string(),
+                            None if app.lexicon_catalog_rx.is_some() => "统计中…".to_string(),
+                            None => "统计不可用".to_string(),
+                        };
+                        let source = info
+                            .map(|info| info.files.join("\n"))
+                            .unwrap_or_else(|| "正在读取词库来源。".to_string());
+                        if let Some(enabled) = app.model.lexicon_tags.get_mut(&tag) {
+                            lexicon_list_row(
+                                ui,
+                                lexicon_tag_label(&tag),
+                                &count,
+                                enabled,
+                                lexicon_coverage(&tag),
+                                &source,
+                            );
+                        }
                     }
-                    if outline_button(ui, "取消本组")
-                        .on_hover_text("包含被搜索条件隐藏的本组词库；保存设置后生效。")
-                        .clicked()
-                    {
-                        set_lexicon_group_enabled(&mut app.model.lexicon_tags, &all_tags, false);
-                    }
-                    if tags.len() != all_tags.len() {
-                        ui.label(
-                            RichText::new(format!(
-                                "筛选显示 {} 项；操作作用于本组全部",
-                                tags.len()
-                            ))
-                            .small()
-                            .color(palette.muted),
-                        );
-                    }
-                });
-                ui.add_space(4.0);
-                for tag in tags {
-                    let info = app
-                        .lexicon_catalog
-                        .as_ref()
-                        .and_then(|items| items.iter().find(|item| item.tag == tag));
-                    let count = match info {
-                        Some(info) if !info.incomplete => format!("{} 条", info.entries),
-                        Some(_) => "统计不完整".to_string(),
-                        None if app.lexicon_catalog_rx.is_some() => "统计中…".to_string(),
-                        None => "统计不可用".to_string(),
-                    };
-                    let source = info
-                        .map(|info| info.files.join("\n"))
-                        .unwrap_or_else(|| "正在读取词库来源。".to_string());
-                    if let Some(enabled) = app.model.lexicon_tags.get_mut(&tag) {
-                        lexicon_list_row(
-                            ui,
-                            lexicon_tag_label(&tag),
-                            &count,
-                            enabled,
-                            lexicon_coverage(&tag),
-                            &source,
-                        );
-                    }
-                }
-                ui.add_space(12.0);
-            })
-            .header_response
+                    ui.add_space(12.0);
+                },
+            )
             .on_hover_text(lexicon_group_hint(group));
         }
         if visible == 0 {

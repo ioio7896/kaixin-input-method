@@ -912,18 +912,7 @@ fn skin_preview_card(
         },
     );
     if selected {
-        ui.painter().circle_filled(
-            egui::pos2(rect.right() - 14.0, rect.bottom() - 17.0),
-            9.0,
-            palette.accent,
-        );
-        ui.painter().text(
-            egui::pos2(rect.right() - 14.0, rect.bottom() - 17.0),
-            egui::Align2::CENTER_CENTER,
-            "✓",
-            FontId::proportional(12.0),
-            palette.accent_text,
-        );
+        controls::selection_badge(ui.painter(), rect, palette);
     }
     response.on_hover_text(if key.is_empty() {
         "根据系统明暗模式选择推荐外观".to_string()
@@ -949,6 +938,9 @@ fn localized_skin_name<'a>(key: &str, fallback: &'a str) -> &'a str {
         "neon-night" => "霓虹夜色",
         "rose-gold" => "玫瑰金",
         "cherry-pop" => "樱桃汽水",
+        "copper-night" => "铜夜",
+        "silver-cloud" => "银云",
+        "midnight-tide" => "午夜潮汐",
         _ => fallback,
     }
 }
@@ -1035,9 +1027,14 @@ fn skin_card_grid(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPre
     let current = selected_skin(model, skins);
     let show_current =
         current.is_some_and(|skin| !featured.iter().any(|item| item.key == skin.key));
-    egui::CollapsingHeader::new("更多皮肤")
-        .default_open(show_current)
-        .show(ui, |ui| all_skin_cards(ui, model, skins));
+    controls::collapsing(
+        ui,
+        "more_candidate_skins",
+        "更多候选皮肤",
+        show_current,
+        None,
+        |ui| all_skin_cards(ui, model, skins),
+    );
 }
 
 fn all_skin_cards(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPreview]) {
@@ -1115,7 +1112,7 @@ fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::U
                     );
                     painter.rect_filled(pill, preview.control_radius, preview.nav_selected);
 
-                    // Mini keycap / switch swatch on right side of band
+                    // Mini style accent mark on right side of band matching the card's own geometry
                     let chip = egui::Rect::from_min_size(
                         egui::pos2(band.max.x - 44.0, band.min.y + 5.0),
                         egui::vec2(38.0, 14.0),
@@ -1126,11 +1123,22 @@ fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::U
                         preview.control_bg,
                         Stroke::new(preview.border_width, preview.border),
                     );
-                    painter.circle_filled(
-                        egui::pos2(chip.right() - 7.0, chip.center().y),
-                        3.5,
-                        preview.accent,
-                    );
+                    let mark_center = egui::pos2(chip.right() - 7.0, chip.center().y);
+                    match style {
+                        UiDesignStyle::MacosBento => {
+                            painter.circle_filled(mark_center, 3.5, preview.accent);
+                        }
+                        UiDesignStyle::Win11Mica => {
+                            let bar =
+                                egui::Rect::from_center_size(mark_center, egui::vec2(3.0, 8.0));
+                            painter.rect_filled(bar, 1.5, preview.accent);
+                        }
+                        _ => {
+                            let sq =
+                                egui::Rect::from_center_size(mark_center, egui::vec2(6.0, 6.0));
+                            painter.rect_filled(sq, 1.2, preview.accent);
+                        }
+                    }
 
                     painter.text(
                         egui::pos2(rect.left() + 8.0, rect.min.y + 45.0),
@@ -1139,16 +1147,12 @@ fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::U
                         FontId::proportional(13.5),
                         preview.text,
                     );
-                    let tag = if style == UiDesignStyle::TactileIndustrial {
-                        "默认 · 05 工业键帽"
-                    } else {
-                        match style {
-                            UiDesignStyle::Win11Mica => "01 · Win11 云母",
-                            UiDesignStyle::MacosBento => "02 · 12px 圆角网格",
-                            UiDesignStyle::LinearDark => "03 · 曜石黑极客",
-                            UiDesignStyle::OrientalInk => "04 · 宣纸朱砂玉青",
-                            UiDesignStyle::TactileIndustrial => "默认 · 05 工业键帽",
-                        }
+                    let tag = match style {
+                        UiDesignStyle::TactileIndustrial => "默认 · 阳极铝与工业橙",
+                        UiDesignStyle::Win11Mica => "云母层叠 · 原生圆角",
+                        UiDesignStyle::MacosBento => "便当盒网格 · 柔和圆润",
+                        UiDesignStyle::LinearDark => "深曜石黑 · 极客锐利",
+                        UiDesignStyle::OrientalInk => "温润宣纸 · 朱砂方印",
                     };
                     painter.text(
                         egui::pos2(rect.left() + 8.0, rect.bottom() - 14.0),
@@ -1158,15 +1162,7 @@ fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::U
                         preview.muted,
                     );
                     if selected {
-                        let badge_center = egui::pos2(rect.right() - 14.0, rect.bottom() - 15.0);
-                        painter.circle_filled(badge_center, 8.5, preview.accent);
-                        painter.text(
-                            badge_center,
-                            egui::Align2::CENTER_CENTER,
-                            "✓",
-                            FontId::proportional(11.5),
-                            preview.accent_text,
-                        );
+                        controls::selection_badge(painter, rect, preview);
                     }
                 }
                 if response.on_hover_text(style.subtitle()).clicked() && style != current {
@@ -1207,10 +1203,51 @@ pub(super) fn candidate_appearance_ui(
     match page {
         AppearanceSettingsPage::Layout => candidate_layout_controls(ui, model),
         AppearanceSettingsPage::Theme => {
-            section_panel(ui, "设置与工具风格", |ui| {
+            let active_style = pinyin_ime::ui_theme::active_design_style();
+            let effective_dark = active_style == pinyin_ime::ui_theme::UiDesignStyle::LinearDark
+                || ui.visuals().dark_mode;
+            let matched_skin = active_style.matched_candidate_skin(effective_dark);
+            let current_skin_key = skin_key_from_config(&model.candidate_skin_file);
+            let is_custom_skin = current_skin_key
+                .as_deref()
+                .is_some_and(|key| !key.eq_ignore_ascii_case(matched_skin));
+
+            section_panel(ui, "整套主题风格", |ui| {
                 picked_style = ui_design_style_selector(ui);
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let matched_name = localized_skin_name(matched_skin, matched_skin);
+                    if is_custom_skin {
+                        let custom_key = current_skin_key.as_deref().unwrap_or("");
+                        let custom_name = localized_skin_name(custom_key, custom_key);
+                        status_badge(
+                            ui,
+                            StatusTone::Info,
+                            &format!("候选窗已单独指定：{custom_name}"),
+                        );
+                        if outline_button(ui, "恢复跟随当前主题").clicked() {
+                            model.candidate_skin_file = matched_skin.to_string();
+                            *status =
+                                format!("候选窗已恢复匹配当前主题（{matched_name}）；保存后生效。");
+                        }
+                    } else {
+                        status_badge(
+                            ui,
+                            StatusTone::Success,
+                            &format!("设置页、工具窗与候选栏已统一（配套皮肤：{matched_name}）"),
+                        );
+                    }
+                });
+                ui.add_space(4.0);
+                controls::collapsing(
+                    ui,
+                    "advanced_candidate_skin_override",
+                    "单独指定候选窗皮肤（高级）",
+                    false,
+                    None,
+                    |ui| skin_card_grid(ui, model, skins),
+                );
             });
-            section_panel(ui, "候选窗皮肤", |ui| skin_card_grid(ui, model, skins));
             candidate_theme_controls(ui, model, chinese_fonts);
         }
         AppearanceSettingsPage::Advanced => candidate_information_controls(ui, model),
@@ -1283,8 +1320,8 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
                 });
                 setting_combo_row(
                     ui,
-                    "外观密度",
-                    "统一调整字号周围的留白、行距和候选间距。",
+                    "候选栏密度",
+                    "统一调整候选栏字号周围的留白、行距和候选间距。",
                     density_label(&model.candidate_density).to_owned(),
                     "candidate_density",
                     |ui| {

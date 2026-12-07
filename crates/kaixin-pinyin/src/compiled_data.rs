@@ -15,6 +15,12 @@ pub struct EngineModel {
     pub char_count: usize,
 }
 
+impl EngineModel {
+    pub fn is_empty(&self) -> bool {
+        self.char_count == 0 || self.dict.is_empty()
+    }
+}
+
 static MODEL_LOAD_ERROR: OnceLock<String> = OnceLock::new();
 
 pub fn shared_engine_model() -> &'static EngineModel {
@@ -25,6 +31,30 @@ pub fn shared_engine_model() -> &'static EngineModel {
 pub fn compiled_model_error() -> Option<&'static str> {
     let _ = shared_engine_model();
     MODEL_LOAD_ERROR.get().map(String::as_str)
+}
+
+pub fn compiled_model_healthy() -> bool {
+    let model = shared_engine_model();
+    MODEL_LOAD_ERROR.get().is_none() && !model.is_empty()
+}
+
+pub fn compiled_model_diagnostic() -> Option<String> {
+    let model = shared_engine_model();
+    if let Some(err) = MODEL_LOAD_ERROR.get() {
+        return Some(format!(
+            "char_count={} dict_entries={} error={err}",
+            model.char_count,
+            model.dict.len()
+        ));
+    }
+    if model.is_empty() {
+        return Some(format!(
+            "char_count={} dict_entries={} error=compiled_model_empty",
+            model.char_count,
+            model.dict.len()
+        ));
+    }
+    None
 }
 
 fn read_u32<R: Read>(reader: &mut R) -> Result<u32, String> {
@@ -148,6 +178,9 @@ fn try_load_compiled_model() -> Result<EngineModel, String> {
         return Err("unexpected bytes after the compiled model".into());
     }
     let vocab: HashSet<char> = dict.values().flatten().copied().collect();
+    if char_count == 0 || dict.is_empty() {
+        return Err("compiled model contains no dictionary entries".into());
+    }
     let lm = Lm::from_mapped_bigrams(vocab, unigram, mapped, start..end);
 
     Ok(EngineModel {
@@ -156,4 +189,22 @@ fn try_load_compiled_model() -> Result<EngineModel, String> {
         lm: Arc::new(lm),
         char_count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_model_reports_unhealthy_state() {
+        let empty = empty_compiled_model();
+        assert!(empty.is_empty());
+        assert_eq!(empty.char_count, 0);
+        assert!(empty.dict.is_empty());
+
+        let healthy = compiled_model_healthy();
+        let expected = compiled_model_error().is_none() && !shared_engine_model().is_empty();
+        assert_eq!(healthy, expected);
+        assert_eq!(compiled_model_diagnostic().is_none(), healthy);
+    }
 }

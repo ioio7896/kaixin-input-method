@@ -1,4 +1,5 @@
 #include "background_worker.h"
+#include "kaixin_tip_ffi.h"
 #include "pinyin_stub.h"
 
 #include <windows.h>
@@ -7,16 +8,12 @@
 #include "engine_recovery_policy.h"
 #include "overlapped_io.h"
 
-#include <sddl.h>
-#include <wincrypt.h>
-
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
-#include <deque>
 #include <cwctype>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -25,7 +22,6 @@
 #include <string>
 #include <thread>
 #include <utility>
-#include <unordered_map>
 #include <vector>
 
 extern "C" void SrfTip_BackgroundWorkerAddRef();
@@ -45,9 +41,151 @@ extern "C" void SrfTip_BackgroundWorkerRelease();
 
 namespace {
 
+static_assert(sizeof(wchar_t) == sizeof(uint16_t), "Windows UTF-16 wchar_t expected");
+
+const uint16_t* AsUtf16Ptr(const wchar_t* s) {
+  return reinterpret_cast<const uint16_t*>(s);
+}
+
+const uint8_t* SafeBytesPtr(const std::vector<BYTE>& bytes) {
+  static constexpr uint8_t kEmpty = 0;
+  return bytes.empty() ? &kEmpty : bytes.data();
+}
+
+std::wstring WideFromSlice(const KxUtf16Slice& slice) {
+  if (!slice.data || slice.len == 0) return {};
+  return std::wstring(reinterpret_cast<const wchar_t*>(slice.data), slice.len);
+}
+
+void AssignUtf16Sink(void* ctx, const uint16_t* data, size_t len) {
+  if (!ctx) return;
+  auto* out = static_cast<std::wstring*>(ctx);
+  if (data && len > 0) {
+    out->assign(reinterpret_cast<const wchar_t*>(data), len);
+  } else {
+    out->clear();
+  }
+}
+
+void AppendUtf16ListSink(void* ctx, const uint16_t* data, size_t len) {
+  if (!ctx || !data || len == 0) return;
+  auto* out = static_cast<std::vector<std::wstring>*>(ctx);
+  out->emplace_back(reinterpret_cast<const wchar_t*>(data), len);
+}
+
+void AssignBytesSink(void* ctx, const uint8_t* data, size_t len) {
+  if (!ctx) return;
+  auto* out = static_cast<std::vector<BYTE>*>(ctx);
+  if (data && len > 0) {
+    out->assign(data, data + len);
+  } else {
+    out->clear();
+  }
+}
+
+void SecureZeroVector(std::vector<BYTE>& bytes) {
+  if (!bytes.empty()) SecureZeroMemory(bytes.data(), bytes.size());
+}
+
+struct ScopedSecureZero {
+  std::vector<BYTE>& bytes;
+  ~ScopedSecureZero() { SecureZeroVector(bytes); }
+};
+
+struct CandidateRowCollectContext {
+  std::vector<std::wstring>* candidates = nullptr;
+  std::vector<CandidateMetaParts>* metaScores = nullptr;
+};
+
+void CollectCandidateRowSink(void* ctx, const KxCandidateRowView* row) {
+  if (!ctx || !row) return;
+  auto* out = static_cast<CandidateRowCollectContext*>(ctx);
+  if (out->candidates) {
+    out->candidates->push_back(WideFromSlice(row->text));
+  }
+  if (out->metaScores) {
+    CandidateMetaParts meta;
+    meta.display = WideFromSlice(row->display);
+    meta.annotation = WideFromSlice(row->annotation);
+    meta.score = WideFromSlice(row->score);
+    meta.correctedReading = WideFromSlice(row->corrected_reading);
+    meta.userSourceLabel = WideFromSlice(row->user_source_label);
+    meta.clipboardId = WideFromSlice(row->clipboard_id);
+    meta.clipboardSource = WideFromSlice(row->clipboard_source);
+    meta.clipboardTime = WideFromSlice(row->clipboard_time);
+    meta.clipboardType = WideFromSlice(row->clipboard_type);
+    meta.clipboardFilter = WideFromSlice(row->clipboard_filter);
+    meta.clipboardPage = static_cast<unsigned>(row->clipboard_page);
+    meta.clipboardPages = static_cast<unsigned>(row->clipboard_pages);
+    const uint32_t flags = row->meta_flags;
+    meta.noLearn = (flags & KX_META_NO_LEARN) != 0;
+    meta.clipboardQuick = (flags & KX_META_CLIPBOARD_QUICK) != 0;
+    meta.partialResult = (flags & KX_META_PARTIAL_RESULT) != 0;
+    meta.correctionCandidate = (flags & KX_META_CORRECTION) != 0;
+    meta.pinnedExactInput = (flags & KX_META_PINNED_EXACT) != 0;
+    meta.extCandidate = (flags & KX_META_EXT_CANDIDATE) != 0;
+    meta.forceVerticalLayout = (flags & KX_META_FORCE_VERTICAL) != 0;
+    meta.clipboardPinned = (flags & KX_META_CLIPBOARD_PINNED) != 0;
+    meta.prefixPlaceholder = (flags & KX_META_PREFIX_PLACEHOLDER) != 0;
+    meta.userCandidate = (flags & KX_META_USER_CANDIDATE) != 0;
+    out->metaScores->push_back(std::move(meta));
+  }
+}
+
+struct DecodedHealthInfo {
+  uint32_t protoVer = 0;
+  uint32_t loaded = 0;
+  uint32_t fullInFlight = 0;
+  std::wstring buildId;
+  std::wstring helperExe;
+  std::wstring installRoot;
+  std::wstring loadedLexicon;
+  std::wstring pipeName;
+  std::wstring mutexName;
+  std::wstring lexiconState;
+  std::wstring targetLexicon;
+  std::wstring modelHash;
+  std::wstring cacheSignature;
+};
+
+void AssignHealthSink(void* ctx, const KxHealthView* view) {
+  if (!ctx || !view) return;
+  auto* out = static_cast<DecodedHealthInfo*>(ctx);
+  out->protoVer = view->proto_ver;
+  out->loaded = view->loaded;
+  out->fullInFlight = view->full_in_flight;
+  out->buildId = WideFromSlice(view->build_id);
+  out->helperExe = WideFromSlice(view->helper_exe);
+  out->installRoot = WideFromSlice(view->install_root);
+  out->loadedLexicon = WideFromSlice(view->loaded_lexicon);
+  out->pipeName = WideFromSlice(view->pipe_name);
+  out->mutexName = WideFromSlice(view->mutex_name);
+  out->lexiconState = WideFromSlice(view->lexicon_state);
+  out->targetLexicon = WideFromSlice(view->target_lexicon);
+  out->modelHash = WideFromSlice(view->model_hash);
+  out->cacheSignature = WideFromSlice(view->cache_signature);
+}
+
+struct SyllableCopyContext {
+  uint32_t* out = nullptr;
+  size_t cap = 0;
+  size_t written = 0;
+};
+
+void CopySyllableBoundsSink(void* ctx, const uint32_t* data, size_t len) {
+  if (!ctx) return;
+  auto* target = static_cast<SyllableCopyContext*>(ctx);
+  if (!target->out || target->cap == 0 || !data || len == 0) {
+    target->written = 0;
+    return;
+  }
+  const size_t copyCount = (std::min)(target->cap, len);
+  std::copy_n(data, copyCount, target->out);
+  target->written = copyCount;
+}
+
 constexpr size_t kLookupRowMaxBytes =
     4 + 4 + 2 * 4 + 9 * (2 + srf_engine_contract::ROW_MAX_FIELD_UNITS * sizeof(uint16_t));
-constexpr uint32_t kEnginePipeMagic = 0x31504653;  // "SFP1"
 constexpr uint16_t kEnginePipeVersion = SRF_ENGINE_PROTOCOL_VERSION;
 constexpr DWORD kEnginePipeRetrySleepMs = 60;
 // Init runs from warmup/retry workers, but the code still lives inside host
@@ -72,10 +210,6 @@ constexpr DWORD kEnginePipeSyllableTimeoutMs = 50;
 constexpr DWORD kEnginePipeShutdownTimeoutMs = 250;
 constexpr DWORD kEnginePipeCancelTimeoutMs = 35;
 constexpr DWORD kEnginePipeStartupReadyTimeoutMs = 1200;
-constexpr wchar_t kDefaultEnginePipeName[] = LR"(\\.\pipe\KaixinInput_Engine_V6)";
-constexpr wchar_t kDefaultEngineMutexName[] = L"Local\\KaixinInput_Engine_Mutex_V6";
-constexpr wchar_t kEnginePipePrefix[] = LR"(\\.\pipe\KaixinInput_Engine_V6_)";
-constexpr wchar_t kEngineMutexPrefix[] = L"Local\\KaixinInput_Engine_Mutex_V6_";
 constexpr auto kRetryBackoffMs = kSrfRecoveryBackoffMs;
 constexpr DWORD kEngineWatchdogIntervalMs = 2 * 1000;
 constexpr DWORD kEngineRecoveryCooldownMs = 60 * 1000;
@@ -97,6 +231,7 @@ constexpr size_t kEnginePipeMaxResponseBytes =
     kEnginePipeResponseHeaderBytes + 3 + srf_candidate_limits::kFullResult * kLookupRowMaxBytes;
 constexpr int kRustFfiPanicRc = -100;
 constexpr int kRustEngineBusyRc = -5;
+constexpr int kRustAuthDeniedRc = -6;
 constexpr int kRustLearnPendingRc = -7;
 constexpr wchar_t kAppPathName[] = L"kaixin";
 constexpr wchar_t kStateRegPath[] = L"Software\\kaixin\\State";
@@ -106,8 +241,6 @@ constexpr wchar_t kStateEngineStateValue[] = L"EngineState";
 
 constexpr wchar_t kStateLastEngineRecoveryReasonValue[] = L"LastEngineRecoveryReason";
 constexpr wchar_t kStateLastEngineRecoveryTimeValue[] = L"LastEngineRecoveryTime";
-constexpr wchar_t kEngineCapabilityFileName[] = L"engine_capability.dat";
-constexpr char kEngineCapabilityMagic[] = "KXIPC-DPAPI-1\n";
 
 #pragma pack(push, 1)
 struct EngineHealthRecordV1 {
@@ -159,78 +292,13 @@ struct RustBridge {
   std::wstring cacheSignature;
 };
 
-struct LocalLookupCacheKey {
-  std::wstring reading;
-  uint32_t modeFlags = 0;
-  std::wstring cacheSignature;
-  bool fullResult = false;
-
-  bool operator==(const LocalLookupCacheKey& other) const noexcept {
-    return modeFlags == other.modeFlags && reading == other.reading &&
-           cacheSignature == other.cacheSignature && fullResult == other.fullResult;
-  }
-};
-
-struct LocalLookupCacheKeyHash {
-  size_t operator()(const LocalLookupCacheKey& key) const noexcept {
-    size_t hash = std::hash<std::wstring>{}(key.reading);
-    hash ^= std::hash<uint32_t>{}(key.modeFlags) + static_cast<size_t>(0x9e3779b9) + (hash << 6) +
-            (hash >> 2);
-    hash ^= std::hash<std::wstring>{}(key.cacheSignature) + static_cast<size_t>(0x9e3779b9) +
-            (hash << 6) + (hash >> 2);
-    hash ^= std::hash<bool>{}(key.fullResult) + static_cast<size_t>(0x9e3779b9) + (hash << 6) +
-            (hash >> 2);
-    return hash;
-  }
-};
-
-struct LocalLookupCacheEntry {
-  LocalLookupCacheKey key;
-  std::vector<std::wstring> candidates;
-  std::vector<CandidateMetaParts> meta;
-  ULONGLONG tick = 0;
-  bool hasMore = false;
-  size_t bytes = 0;
-};
-
-constexpr size_t kLocalLookupCacheCapacity = 512;
-constexpr size_t kLocalLookupCacheMaxBytes = 8 * 1024 * 1024;
-constexpr ULONGLONG kLocalLookupCacheTtlMs = 60 * 1000;
-constexpr ULONGLONG kLocalLookupCacheStaleTtlMs = 5 * 60 * 1000;
-constexpr ULONGLONG kSingleLetterLookupCacheTtlMs = 5 * 60 * 1000;
-constexpr ULONGLONG kSingleLetterLookupCacheStaleTtlMs = 10 * 60 * 1000;
 constexpr DWORD kSingleLetterReadyWaitMs = 8;
 constexpr DWORD kLookupBusyWaitMs = 16;
 constexpr ULONGLONG kPrewarmQuietAfterInteractiveLookupMs = 1500;
-constexpr const wchar_t* kHotLookupPrewarmReadings[] = {
-    L"ni",  L"wo",   L"shi",   L"de",  L"le",  L"bu",    L"zai",  L"you", L"hao",  L"ma",  L"yao",
-    L"dao", L"shuo", L"kan",   L"lai", L"qu",  L"hui",   L"neng", L"mei", L"yi",   L"ge",  L"he",
-    L"ta",  L"men",  L"zhong", L"guo", L"ren", L"shang", L"xia",  L"jin", L"tian", L"ming"};
 
-// Prewarm every key-path prefix through the fourth letter, not just the final
-// common reading.  For example, "zhong" contributes zh/zho/zhon/zhong.  This
-// lets the first visible candidate page for common input stay in the TIP-side
-// cache instead of paying a named-pipe round trip on each key stroke.
-const std::vector<std::wstring>& HotLookupPrewarmReadings() {
-  static const std::vector<std::wstring> readings = [] {
-    std::vector<std::wstring> result;
-    auto appendUnique = [&](std::wstring reading) {
-      if (reading.size() < 2 || std::find(result.begin(), result.end(), reading) != result.end()) {
-        return;
-      }
-      result.push_back(std::move(reading));
-    };
-    for (const wchar_t* raw : kHotLookupPrewarmReadings) {
-      if (!raw || !*raw) continue;
-      const std::wstring reading(raw);
-      const size_t prefixLimit = (std::min)(reading.size(), static_cast<size_t>(4));
-      for (size_t length = 2; length <= prefixLimit; ++length) {
-        appendUnique(reading.substr(0, length));
-      }
-      if (reading.size() > prefixLimit) appendUnique(reading);
-    }
-    return result;
-  }();
+std::vector<std::wstring> HotLookupPrewarmReadings() {
+  std::vector<std::wstring> readings;
+  kx_tip_cache_hot_prewarm_readings(AppendUtf16ListSink, &readings);
   return readings;
 }
 
@@ -305,12 +373,6 @@ class EngineBridgeClient {
   std::atomic<bool> lookupCancelWorkerRunning{false};
   std::atomic<bool> trayWatchdogRunning{false};
   std::wstring lastEngineFailure;
-  std::mutex localLookupCacheMutex;
-  std::unordered_map<LocalLookupCacheKey, LocalLookupCacheEntry, LocalLookupCacheKeyHash>
-      localLookupCache;
-  std::wstring localLookupCacheSignature;
-  std::array<LocalLookupCacheEntry, 26> singleLetterLookupCache;
-  std::array<bool, 26> singleLetterLookupCacheValid = {};
   std::atomic<ULONGLONG> lastRuntimePayloadCacheCheckTick{0};
   std::atomic<bool> runtimePayloadStaleForCache{false};
   std::atomic<bool> singleLetterPrewarmInFlight{false};
@@ -376,183 +438,59 @@ bool EngineBuildIdHasExpectedVersion(const std::wstring& buildId) {
          _wcsnicmp(buildId.c_str(), prefix.c_str(), prefix.size()) == 0;
 }
 
-bool LocalLookupCacheKeyEquals(const LocalLookupCacheKey& a, const LocalLookupCacheKey& b) {
-  return a.modeFlags == b.modeFlags && a.reading == b.reading &&
-         a.cacheSignature == b.cacheSignature && a.fullResult == b.fullResult;
-}
-
-std::wstring LowerAsciiWide(std::wstring text) {
-  for (wchar_t& ch : text) {
-    if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
-  }
-  return text;
-}
-
-int SingleLetterIndex(const std::wstring& reading) {
-  if (reading.size() != 1) return -1;
-  wchar_t ch = reading[0];
-  if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
-  if (ch < L'a' || ch > L'z') return -1;
-  return static_cast<int>(ch - L'a');
-}
-
-bool IsDynamicDirectLookupReading(const std::wstring& lower) {
-  return lower == L"rq" || lower == L"jr" || lower == L"date" || lower == L"sj" ||
-         lower == L"time" || lower == L"xq" || lower == L"week" || lower == L"zhou";
-}
-
-bool IsLocalLookupCacheableReading(const std::wstring& reading) {
-  if (reading.empty() || reading.size() > 16) return false;
-  std::wstring lower = LowerAsciiWide(reading);
-  if (lower.rfind(L"vv", 0) == 0 || IsDynamicDirectLookupReading(lower)) return false;
-  for (wchar_t ch : lower) {
-    if (!((ch >= L'a' && ch <= L'z') || ch == L'\'')) return false;
-  }
-  return true;
-}
-
-bool IsExpiredLocalLookupCacheAllowed(const std::wstring& lower) {
-  return !lower.empty();
-}
-
-bool IsHotLocalLookupCacheReading(const std::wstring& lower) {
-  if (SingleLetterIndex(lower) >= 0) return true;
-  for (const auto& hot : HotLookupPrewarmReadings()) {
-    if (lower == hot) return true;
-  }
-  return false;
-}
-
-bool LookupResultHasPartialMeta(const std::vector<CandidateMetaParts>* metaScores) {
-  if (!metaScores) return false;
-  for (const auto& meta : *metaScores) {
-    if (meta.partialResult) return true;
-  }
-  return false;
-}
-
 bool IsLoadedRuntimePayloadStaleForCache();
 
+void EnsureLocalLookupCacheInitialized() {
+  static std::once_flag once;
+  std::call_once(once, []() {
+    const std::wstring prefix = L"build=" + ExpectedEngineBuildIdPrefix();
+    kx_tip_cache_set_expected_build_prefix(AsUtf16Ptr(prefix.data()), prefix.size());
+  });
+}
+
 void ClearLocalLookupCache() {
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  EngineBridgeClient::Instance().localLookupCache.clear();
-  EngineBridgeClient::Instance().singleLetterLookupCacheValid.fill(false);
-}
-
-void ClearLocalLookupCacheInternal() {
-  EngineBridgeClient::Instance().localLookupCache.clear();
-  EngineBridgeClient::Instance().singleLetterLookupCacheValid.fill(false);
-}
-
-void PruneLocalLookupCachePreservingHotInternal() {
-  for (auto it = EngineBridgeClient::Instance().localLookupCache.begin();
-       it != EngineBridgeClient::Instance().localLookupCache.end();) {
-    if (!IsHotLocalLookupCacheReading(it->second.key.reading)) {
-      it = EngineBridgeClient::Instance().localLookupCache.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  kx_tip_cache_clear();
 }
 
 void PruneLocalLookupCachePreservingHot() {
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  PruneLocalLookupCachePreservingHotInternal();
+  kx_tip_cache_prune_preserving_hot();
 }
 
 void InvalidateLocalLookupCacheReading(const std::wstring& reading) {
-  const std::wstring lower = LowerAsciiWide(reading);
-  if (lower.empty()) return;
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  const int singleIndex = SingleLetterIndex(lower);
-  if (singleIndex >= 0) {
-    EngineBridgeClient::Instance().singleLetterLookupCacheValid[static_cast<size_t>(singleIndex)] =
-        false;
-  }
-  for (auto it = EngineBridgeClient::Instance().localLookupCache.begin();
-       it != EngineBridgeClient::Instance().localLookupCache.end();) {
-    if (it->second.key.reading == lower) {
-      it = EngineBridgeClient::Instance().localLookupCache.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  if (reading.empty()) return;
+  kx_tip_cache_invalidate_reading(AsUtf16Ptr(reading.data()), reading.size());
 }
 
 void SetLocalLookupCacheSignature(const std::wstring& signature) {
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  if (EngineBridgeClient::Instance().localLookupCacheSignature == signature) return;
-  EngineBridgeClient::Instance().localLookupCacheSignature = signature;
-  ClearLocalLookupCacheInternal();
-}
-
-std::wstring CurrentLocalLookupCacheSignatureLocked() {
-  return EngineBridgeClient::Instance().localLookupCacheSignature;
-}
-
-bool LocalLookupCacheSignatureMatchesCurrentTip(const std::wstring& signature) {
-  if (signature.empty()) return false;
-  const std::wstring expected = L"build=" + ExpectedEngineBuildIdPrefix();
-  return signature.find(expected) != std::wstring::npos;
+  EnsureLocalLookupCacheInitialized();
+  kx_tip_cache_set_signature(AsUtf16Ptr(signature.data()), signature.size());
 }
 
 bool TryGetLocalLookupCacheInternal(const std::wstring& reading, uint32_t modeFlags,
                                     std::vector<std::wstring>& candidates,
                                     std::vector<CandidateMetaParts>* metaScores, bool allowExpired,
                                     bool fullResult, bool* hasMore) {
-  if (!IsLocalLookupCacheableReading(reading)) return false;
-  if (IsLoadedRuntimePayloadStaleForCache()) return false;
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  const std::wstring signature = CurrentLocalLookupCacheSignatureLocked();
-  if (!LocalLookupCacheSignatureMatchesCurrentTip(signature)) {
-    EngineBridgeClient::Instance().localLookupCacheSignature.clear();
-    ClearLocalLookupCacheInternal();
+  EnsureLocalLookupCacheInitialized();
+  if (!kx_tip_cache_is_cacheable(AsUtf16Ptr(reading.data()), reading.size())) return false;
+  if (IsLoadedRuntimePayloadStaleForCache()) {
+    kx_tip_cache_clear();
     return false;
   }
-  const LocalLookupCacheKey key{LowerAsciiWide(reading), modeFlags, signature, fullResult};
-  const ULONGLONG now = GetTickCount64();
-  const int singleIndex = SingleLetterIndex(key.reading);
-  if (singleIndex >= 0 && EngineBridgeClient::Instance()
-                              .singleLetterLookupCacheValid[static_cast<size_t>(singleIndex)]) {
-    LocalLookupCacheEntry& entry =
-        EngineBridgeClient::Instance().singleLetterLookupCache[static_cast<size_t>(singleIndex)];
-    const ULONGLONG age = now >= entry.tick ? now - entry.tick : 0;
-    const bool expired = age > kSingleLetterLookupCacheTtlMs;
-    const bool staleAllowed = expired && allowExpired &&
-                              IsExpiredLocalLookupCacheAllowed(key.reading) &&
-                              age <= kSingleLetterLookupCacheStaleTtlMs;
-    if ((!expired || staleAllowed) && LocalLookupCacheKeyEquals(entry.key, key) &&
-        !entry.candidates.empty()) {
-      if (!expired) entry.tick = now;
-      candidates = entry.candidates;
-      if (metaScores) *metaScores = entry.meta;
-      if (hasMore) *hasMore = entry.hasMore;
-      return true;
-    }
-    if (expired && !staleAllowed) {
-      EngineBridgeClient::Instance()
-          .singleLetterLookupCacheValid[static_cast<size_t>(singleIndex)] = false;
-    }
-  }
-  auto cached = EngineBridgeClient::Instance().localLookupCache.find(key);
-  if (cached == EngineBridgeClient::Instance().localLookupCache.end()) return false;
-  LocalLookupCacheEntry& entry = cached->second;
-  const ULONGLONG age = now >= entry.tick ? now - entry.tick : 0;
-  const bool expired = age > kLocalLookupCacheTtlMs;
-  const bool staleAllowed = expired && allowExpired &&
-                            IsExpiredLocalLookupCacheAllowed(key.reading) &&
-                            age <= kLocalLookupCacheStaleTtlMs;
-  if (expired && !staleAllowed) {
-    EngineBridgeClient::Instance().localLookupCache.erase(cached);
+  candidates.clear();
+  if (metaScores) metaScores->clear();
+  bool cachedHasMore = false;
+  uint32_t cachedCount = 0;
+  CandidateRowCollectContext rowCtx{&candidates, metaScores};
+  const bool hit = kx_tip_cache_get(AsUtf16Ptr(reading.data()), reading.size(), modeFlags,
+                                    fullResult, allowExpired, GetTickCount64(), &cachedHasMore,
+                                    &cachedCount, CollectCandidateRowSink, &rowCtx);
+  if (!hit || candidates.empty()) {
+    candidates.clear();
+    if (metaScores) metaScores->clear();
     return false;
   }
-  candidates = entry.candidates;
-  if (metaScores) *metaScores = entry.meta;
-  if (hasMore) *hasMore = entry.hasMore;
-  if (!expired) {
-    entry.tick = now;
-  }
-  return !candidates.empty();
+  if (hasMore) *hasMore = cachedHasMore;
+  return true;
 }
 
 bool TryGetLocalLookupCache(const std::wstring& reading, uint32_t modeFlags,
@@ -571,66 +509,17 @@ bool TryGetStaleLocalLookupCache(const std::wstring& reading, uint32_t modeFlags
                                         fullResult, hasMore);
 }
 
-void PutLocalLookupCache(const std::wstring& reading, uint32_t modeFlags,
-                         const std::vector<std::wstring>& candidates,
-                         const std::vector<CandidateMetaParts>* metaScores, bool fullResult = false,
-                         bool hasMore = false) {
-  if (candidates.empty() || !IsLocalLookupCacheableReading(reading)) return;
-  if (IsLoadedRuntimePayloadStaleForCache()) return;
-  if (LookupResultHasPartialMeta(metaScores)) return;
-  LocalLookupCacheEntry entry;
-  entry.key.reading = LowerAsciiWide(reading);
-  entry.key.modeFlags = modeFlags;
-  entry.key.fullResult = fullResult;
-
-  std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().localLookupCacheMutex);
-  if (!LocalLookupCacheSignatureMatchesCurrentTip(
-          EngineBridgeClient::Instance().localLookupCacheSignature)) {
-    EngineBridgeClient::Instance().localLookupCacheSignature.clear();
-    ClearLocalLookupCacheInternal();
+void PutLocalLookupCacheFrame(const std::wstring& reading, uint32_t modeFlags, bool fullResult,
+                              const std::vector<BYTE>& frame) {
+  if (frame.empty()) return;
+  EnsureLocalLookupCacheInitialized();
+  if (!kx_tip_cache_is_cacheable(AsUtf16Ptr(reading.data()), reading.size())) return;
+  if (IsLoadedRuntimePayloadStaleForCache()) {
+    kx_tip_cache_clear();
     return;
   }
-  entry.key.cacheSignature = EngineBridgeClient::Instance().localLookupCacheSignature;
-  entry.candidates = candidates;
-  if (metaScores) entry.meta = *metaScores;
-  entry.tick = GetTickCount64();
-  entry.hasMore = hasMore;
-  entry.bytes =
-      sizeof(LocalLookupCacheEntry) +
-      (entry.key.reading.capacity() + entry.key.cacheSignature.capacity()) * sizeof(wchar_t) +
-      entry.candidates.capacity() * sizeof(std::wstring) +
-      entry.meta.capacity() * sizeof(CandidateMetaParts);
-  for (const auto& text : entry.candidates)
-    entry.bytes += text.capacity() * sizeof(wchar_t);
-  for (const auto& meta : entry.meta) {
-    for (const auto* field : {&meta.display, &meta.annotation, &meta.score, &meta.correctedReading,
-                              &meta.clipboardId, &meta.clipboardSource, &meta.clipboardTime,
-                              &meta.clipboardType, &meta.clipboardFilter, &meta.userSourceLabel}) {
-      entry.bytes += field->capacity() * sizeof(wchar_t);
-    }
-  }
-  if (entry.bytes > kLocalLookupCacheMaxBytes / 4) return;
-  const int singleIndex = SingleLetterIndex(entry.key.reading);
-  if (singleIndex >= 0 && entry.bytes <= 128 * 1024) {
-    EngineBridgeClient::Instance().singleLetterLookupCache[static_cast<size_t>(singleIndex)] =
-        entry;
-    EngineBridgeClient::Instance().singleLetterLookupCacheValid[static_cast<size_t>(singleIndex)] =
-        true;
-  }
-  EngineBridgeClient::Instance().localLookupCache.insert_or_assign(entry.key, entry);
-  size_t cacheBytes = 0;
-  for (const auto& item : EngineBridgeClient::Instance().localLookupCache)
-    cacheBytes += item.second.bytes;
-  while (EngineBridgeClient::Instance().localLookupCache.size() > kLocalLookupCacheCapacity ||
-         cacheBytes > kLocalLookupCacheMaxBytes) {
-    auto oldest = EngineBridgeClient::Instance().localLookupCache.begin();
-    for (auto it = std::next(EngineBridgeClient::Instance().localLookupCache.begin());
-         it != EngineBridgeClient::Instance().localLookupCache.end(); ++it) {
-      if (it->second.tick < oldest->second.tick) oldest = it;
-    }
-    cacheBytes -= oldest->second.bytes;
-    EngineBridgeClient::Instance().localLookupCache.erase(oldest);
-  }
+  (void)kx_tip_cache_put_frame(AsUtf16Ptr(reading.data()), reading.size(), modeFlags, fullResult,
+                               GetTickCount64(), frame.data(), frame.size());
 }
 
 std::wstring ToLower(std::wstring value) {
@@ -671,34 +560,6 @@ bool ResolveTrustedInstallLayout(const std::filesystem::path& moduleDir,
                                  std::filesystem::path* installRoot,
                                  std::filesystem::path* runtimeRoot);
 
-uint64_t StablePathHash(const std::filesystem::path& path) {
-  const std::wstring text = ToLower(NormalizePath(path).wstring());
-  uint64_t hash = 1469598103934665603ull;
-  for (wchar_t ch : text) {
-    hash ^= static_cast<uint16_t>(ch);
-    hash *= 1099511628211ull;
-  }
-  return hash;
-}
-
-std::wstring Hex64(uint64_t value) {
-  static constexpr wchar_t kHex[] = L"0123456789abcdef";
-  std::wstring out(16, L'0');
-  for (int i = 15; i >= 0; --i) {
-    out[static_cast<size_t>(i)] = kHex[value & 0x0f];
-    value >>= 4;
-  }
-  return out;
-}
-
-std::wstring EngineInstanceSuffixForModuleDir(const std::filesystem::path& moduleDir) {
-  std::filesystem::path installRoot;
-  if (!ResolveTrustedInstallLayout(moduleDir, &installRoot, nullptr) || installRoot.empty()) {
-    return {};
-  }
-  return Hex64(StablePathHash(installRoot));
-}
-
 bool IsCurrentProcessAppContainer() {
   static const bool kIsAppContainer = []() {
     HANDLE token = nullptr;
@@ -712,22 +573,28 @@ bool IsCurrentProcessAppContainer() {
   return kIsAppContainer;
 }
 
-std::wstring EnginePipeNameForModuleDir(const std::filesystem::path& moduleDir) {
-  const std::wstring suffix = EngineInstanceSuffixForModuleDir(moduleDir);
-  const std::wstring version = WideFromUtf8(SRF_APP_VERSION);
-  std::wstring name = suffix.empty() ? (std::wstring(kDefaultEnginePipeName) + L"_" + version)
-                                     : (std::wstring(kEnginePipePrefix) + version + L"_" + suffix);
-  if (IsCurrentProcessAppContainer()) {
-    name += L"_Sandbox";
+std::wstring ResolvedInstallRootForModuleDir(const std::filesystem::path& moduleDir) {
+  std::filesystem::path installRoot;
+  if (!ResolveTrustedInstallLayout(moduleDir, &installRoot, nullptr) || installRoot.empty()) {
+    return {};
   }
+  return NormalizePath(installRoot).wstring();
+}
+
+std::wstring EnginePipeNameForModuleDir(const std::filesystem::path& moduleDir) {
+  const std::wstring installRoot = ResolvedInstallRootForModuleDir(moduleDir);
+  std::wstring name;
+  kx_tip_engine_pipe_name(AsUtf16Ptr(installRoot.data()), installRoot.size(),
+                          IsCurrentProcessAppContainer(), AssignUtf16Sink, &name);
   return name;
 }
 
 std::wstring EngineMutexNameForModuleDir(const std::filesystem::path& moduleDir) {
-  const std::wstring suffix = EngineInstanceSuffixForModuleDir(moduleDir);
-  const std::wstring version = WideFromUtf8(SRF_APP_VERSION);
-  if (suffix.empty()) return std::wstring(kDefaultEngineMutexName) + L"_" + version;
-  return std::wstring(kEngineMutexPrefix) + version + L"_" + suffix;
+  const std::wstring installRoot = ResolvedInstallRootForModuleDir(moduleDir);
+  std::wstring name;
+  kx_tip_engine_mutex_name(AsUtf16Ptr(installRoot.data()), installRoot.size(), AssignUtf16Sink,
+                           &name);
+  return name;
 }
 
 bool AssignEngineHelperJob(HANDLE process) {
@@ -1077,18 +944,8 @@ std::filesystem::path FindLexiconDirDirect(const std::filesystem::path& root) {
   return {};
 }
 
-std::wstring BytesToHex(const BYTE* data, size_t len) {
-  static constexpr wchar_t kHex[] = L"0123456789abcdef";
-  std::wstring out;
-  out.reserve(len * 2);
-  for (size_t i = 0; i < len; ++i) {
-    out.push_back(kHex[(data[i] >> 4) & 0x0F]);
-    out.push_back(kHex[data[i] & 0x0F]);
-  }
-  return out;
-}
-
-bool ReadExpectedSha256(const std::filesystem::path& path, std::wstring* out, std::wstring* error) {
+[[maybe_unused]] bool ReadExpectedSha256(const std::filesystem::path& path, std::wstring* out,
+                                         std::wstring* error) {
   std::ifstream file(path, std::ios::binary);
   if (!file) {
     if (error) *error = L"missing hash manifest: " + path.wstring();
@@ -1114,58 +971,17 @@ bool ReadExpectedSha256(const std::filesystem::path& path, std::wstring* out, st
   return true;
 }
 
-bool ComputeSha256(const std::filesystem::path& path, std::wstring* out, std::wstring* error) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    if (error) *error = L"cannot open file for hashing: " + path.wstring();
+[[maybe_unused]] bool ComputeSha256(const std::filesystem::path& path, std::wstring* out,
+                                    std::wstring* error) {
+  if (out) out->clear();
+  if (error) error->clear();
+  const std::wstring raw = path.wstring();
+  if (raw.empty()) {
+    if (error) *error = L"cannot open file for hashing: ";
     return false;
   }
-
-  HCRYPTPROV provider = 0;
-  HCRYPTHASH hash = 0;
-  if (!CryptAcquireContextW(&provider, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT)) {
-    if (error) *error = L"CryptAcquireContextW failed";
-    return false;
-  }
-  if (!CryptCreateHash(provider, CALG_SHA_256, 0, 0, &hash)) {
-    if (error) *error = L"CryptCreateHash failed";
-    CryptReleaseContext(provider, 0);
-    return false;
-  }
-
-  std::array<char, 64 * 1024> buffer = {};
-  while (file) {
-    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-    const std::streamsize read = file.gcount();
-    if (read > 0 && !CryptHashData(hash, reinterpret_cast<const BYTE*>(buffer.data()),
-                                   static_cast<DWORD>(read), 0)) {
-      if (error) *error = L"CryptHashData failed";
-      CryptDestroyHash(hash);
-      CryptReleaseContext(provider, 0);
-      return false;
-    }
-  }
-
-  if (file.bad()) {
-    if (error) *error = L"failed while reading file for hashing: " + path.wstring();
-    CryptDestroyHash(hash);
-    CryptReleaseContext(provider, 0);
-    return false;
-  }
-
-  BYTE digest[32] = {};
-  DWORD digestLen = sizeof(digest);
-  if (!CryptGetHashParam(hash, HP_HASHVAL, digest, &digestLen, 0)) {
-    if (error) *error = L"CryptGetHashParam failed";
-    CryptDestroyHash(hash);
-    CryptReleaseContext(provider, 0);
-    return false;
-  }
-
-  CryptDestroyHash(hash);
-  CryptReleaseContext(provider, 0);
-  if (out) *out = BytesToHex(digest, digestLen);
-  return true;
+  return kx_tip_sha256_file_hex(AsUtf16Ptr(raw.data()), raw.size(), out ? AssignUtf16Sink : nullptr,
+                                out, error ? AssignUtf16Sink : nullptr, error);
 }
 
 std::filesystem::path ResolveTrustedLexiconDir(const std::filesystem::path& moduleDir,
@@ -1422,306 +1238,6 @@ void WriteEngineRecoveryState(const std::wstring& reason) {
   WriteStateStringValue(kStateLastEngineRecoveryTimeValue, CurrentLocalTimestampText());
 }
 
-void AppendU16(std::vector<BYTE>& out, uint16_t value) {
-  out.push_back(static_cast<BYTE>(value & 0xFF));
-  out.push_back(static_cast<BYTE>((value >> 8) & 0xFF));
-}
-
-void AppendU32(std::vector<BYTE>& out, uint32_t value) {
-  out.push_back(static_cast<BYTE>(value & 0xFF));
-  out.push_back(static_cast<BYTE>((value >> 8) & 0xFF));
-  out.push_back(static_cast<BYTE>((value >> 16) & 0xFF));
-  out.push_back(static_cast<BYTE>((value >> 24) & 0xFF));
-}
-
-void AppendU64(std::vector<BYTE>& out, uint64_t value) {
-  for (int i = 0; i < 8; ++i) {
-    out.push_back(static_cast<BYTE>((value >> (i * 8)) & 0xFF));
-  }
-}
-
-void AppendWideString(std::vector<BYTE>& out, const std::wstring& value) {
-  AppendU32(out, static_cast<uint32_t>(value.size()));
-  for (wchar_t ch : value) {
-    AppendU16(out, static_cast<uint16_t>(ch));
-  }
-}
-
-std::wstring WideFromAscii(const std::string& value) {
-  std::wstring out;
-  out.reserve(value.size());
-  for (unsigned char ch : value)
-    out.push_back(static_cast<wchar_t>(ch));
-  return out;
-}
-
-std::string NarrowAsciiFromWide(const std::wstring& value) {
-  std::string out;
-  out.reserve(value.size());
-  for (wchar_t ch : value) {
-    if (ch <= 0 || ch > 0x7f) return {};
-    out.push_back(static_cast<char>(ch));
-  }
-  return out;
-}
-
-std::string HexEncode(const std::vector<BYTE>& bytes) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(bytes.size() * 2);
-  for (BYTE byte : bytes) {
-    out.push_back(kHex[(byte >> 4) & 0x0f]);
-    out.push_back(kHex[byte & 0x0f]);
-  }
-  return out;
-}
-
-void SecureZeroBytes(void* data, size_t bytes) {
-  if (data && bytes > 0) SecureZeroMemory(data, bytes);
-}
-
-void SecureZeroVector(std::vector<BYTE>& bytes) {
-  if (!bytes.empty()) SecureZeroBytes(bytes.data(), bytes.size());
-}
-
-void SecureZeroString(std::string& value) {
-  if (!value.empty()) SecureZeroBytes(value.data(), value.size());
-}
-
-void SecureZeroWideString(std::wstring& value) {
-  if (!value.empty()) SecureZeroBytes(value.data(), value.size() * sizeof(wchar_t));
-}
-
-std::wstring CurrentUserSidString() {
-  HANDLE token = nullptr;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return {};
-
-  DWORD needed = 0;
-  GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
-  if (needed == 0) {
-    CloseHandle(token);
-    return {};
-  }
-
-  std::vector<BYTE> buffer(needed);
-  if (!GetTokenInformation(token, TokenUser, buffer.data(), needed, &needed)) {
-    CloseHandle(token);
-    SecureZeroVector(buffer);
-    return {};
-  }
-  CloseHandle(token);
-
-  const TOKEN_USER* tokenUser = reinterpret_cast<const TOKEN_USER*>(buffer.data());
-  LPWSTR sidText = nullptr;
-  if (!ConvertSidToStringSidW(tokenUser->User.Sid, &sidText) || !sidText) {
-    SecureZeroVector(buffer);
-    return {};
-  }
-  std::wstring out = sidText;
-  LocalFree(sidText);
-  SecureZeroVector(buffer);
-  return out;
-}
-
-bool RestrictFileToCurrentUser(const std::filesystem::path& path) {
-  const std::wstring sid = CurrentUserSidString();
-  if (sid.empty()) return false;
-
-  std::wstring sddl = L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;";
-  sddl += sid;
-  sddl += L")";
-  PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
-                                                            &descriptor, nullptr) ||
-      !descriptor) {
-    return false;
-  }
-  const BOOL ok = SetFileSecurityW(path.c_str(), DACL_SECURITY_INFORMATION, descriptor) != FALSE;
-  LocalFree(descriptor);
-  return ok == TRUE;
-}
-
-bool ReadAllBytes(const std::filesystem::path& path, std::vector<BYTE>* out) {
-  if (!out) return false;
-  out->clear();
-  std::ifstream file(path, std::ios::binary);
-  if (!file) return false;
-  file.seekg(0, std::ios::end);
-  const std::streamoff size = file.tellg();
-  if (size < 0 || size > 1024 * 1024) return false;
-  file.seekg(0, std::ios::beg);
-  out->resize(static_cast<size_t>(size));
-  if (!out->empty()) file.read(reinterpret_cast<char*>(out->data()), size);
-  return file.good() || file.eof();
-}
-
-bool WriteAllBytes(const std::filesystem::path& path, const std::vector<BYTE>& bytes) {
-  std::error_code ec;
-  if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), ec);
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
-  if (!file) return false;
-  if (!bytes.empty()) file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-  file.flush();
-  if (!file.good()) return false;
-  file.close();
-  return file.good() && RestrictFileToCurrentUser(path);
-}
-
-bool ProtectData(const std::vector<BYTE>& plain, std::vector<BYTE>* protectedBytes) {
-  if (!protectedBytes) return false;
-  protectedBytes->clear();
-  DATA_BLOB input = {};
-  input.cbData = static_cast<DWORD>(plain.size());
-  input.pbData = const_cast<BYTE*>(plain.data());
-  DATA_BLOB output = {};
-  if (!CryptProtectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
-                        &output)) {
-    return false;
-  }
-  protectedBytes->assign(output.pbData, output.pbData + output.cbData);
-  SecureZeroBytes(output.pbData, output.cbData);
-  LocalFree(output.pbData);
-  return true;
-}
-
-bool UnprotectData(const BYTE* data, size_t size, std::vector<BYTE>* plain) {
-  if (!data || !plain || size == 0) return false;
-  plain->clear();
-  DATA_BLOB input = {};
-  input.cbData = static_cast<DWORD>(size);
-  input.pbData = const_cast<BYTE*>(data);
-  DATA_BLOB output = {};
-  if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
-                          &output)) {
-    return false;
-  }
-  plain->assign(output.pbData, output.pbData + output.cbData);
-  SecureZeroBytes(output.pbData, output.cbData);
-  LocalFree(output.pbData);
-  return true;
-}
-
-std::filesystem::path EngineCapabilityPath() {
-  const auto root = UserDataRoot();
-  return root.empty() ? std::filesystem::path() : root / kEngineCapabilityFileName;
-}
-
-std::wstring DecodeCapabilityTokenBytes(const std::vector<BYTE>& bytes) {
-  if (bytes.empty()) return {};
-  const BYTE* data = bytes.data();
-  size_t size = bytes.size();
-  constexpr size_t kMagicLen = sizeof(kEngineCapabilityMagic) - 1;
-  if (size > kMagicLen && std::equal(data, data + kMagicLen, kEngineCapabilityMagic)) {
-    std::vector<BYTE> plain;
-    if (!UnprotectData(data + kMagicLen, size - kMagicLen, &plain)) return {};
-    data = plain.data();
-    size = plain.size();
-    std::string token(reinterpret_cast<const char*>(data), size);
-    std::wstring out = WideFromAscii(token);
-    SecureZeroString(token);
-    SecureZeroVector(plain);
-    return out;
-  }
-  std::string token(reinterpret_cast<const char*>(data), size);
-  std::wstring out = WideFromAscii(token);
-  SecureZeroString(token);
-  return out;
-}
-
-bool LooksLikeCapabilityToken(const std::wstring& token) {
-  if (token.size() < 32 || token.size() > 128) return false;
-  for (wchar_t ch : token) {
-    const bool hex =
-        (ch >= L'0' && ch <= L'9') || (ch >= L'a' && ch <= L'f') || (ch >= L'A' && ch <= L'F');
-    if (!hex) return false;
-  }
-  return true;
-}
-
-std::wstring GenerateCapabilityToken() {
-  std::vector<BYTE> randomBytes(32);
-  HCRYPTPROV provider = 0;
-  if (!CryptAcquireContextW(&provider, nullptr, nullptr, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
-    return {};
-  }
-  const BOOL ok =
-      CryptGenRandom(provider, static_cast<DWORD>(randomBytes.size()), randomBytes.data());
-  CryptReleaseContext(provider, 0);
-  if (!ok) return {};
-  return WideFromAscii(HexEncode(randomBytes));
-}
-
-std::wstring LoadOrCreateEngineCapabilityToken() {
-  static std::mutex tokenMutex;
-  std::lock_guard<std::mutex> guard(tokenMutex);
-
-  const auto path = EngineCapabilityPath();
-  if (path.empty()) return {};
-
-  std::vector<BYTE> bytes;
-  if (ReadAllBytes(path, &bytes)) {
-    std::wstring token = DecodeCapabilityTokenBytes(bytes);
-    SecureZeroVector(bytes);
-    token = TrimAsciiWhitespace(token);
-    if (LooksLikeCapabilityToken(token)) {
-      return token;
-    }
-    SecureZeroWideString(token);
-  }
-
-  std::wstring token = GenerateCapabilityToken();
-  if (!LooksLikeCapabilityToken(token)) return {};
-  std::string tokenBytes = NarrowAsciiFromWide(token);
-  if (tokenBytes.empty()) {
-    SecureZeroWideString(token);
-    return {};
-  }
-
-  std::vector<BYTE> plain(tokenBytes.begin(), tokenBytes.end());
-  std::vector<BYTE> protectedBytes;
-  if (!ProtectData(plain, &protectedBytes)) {
-    SecureZeroVector(plain);
-    SecureZeroString(tokenBytes);
-    SecureZeroWideString(token);
-    return {};
-  }
-  std::vector<BYTE> fileBytes;
-  constexpr size_t kMagicLen = sizeof(kEngineCapabilityMagic) - 1;
-  fileBytes.insert(fileBytes.end(), reinterpret_cast<const BYTE*>(kEngineCapabilityMagic),
-                   reinterpret_cast<const BYTE*>(kEngineCapabilityMagic) + kMagicLen);
-  fileBytes.insert(fileBytes.end(), protectedBytes.begin(), protectedBytes.end());
-  const bool wrote = WriteAllBytes(path, fileBytes);
-  SecureZeroVector(fileBytes);
-  SecureZeroVector(protectedBytes);
-  SecureZeroVector(plain);
-  SecureZeroString(tokenBytes);
-  if (!wrote) {
-    SecureZeroWideString(token);
-    return {};
-  }
-
-  return token;
-}
-
-bool AppendCapabilityToken(std::vector<BYTE>& out, std::wstring* error) {
-  if (IsCurrentProcessAppContainer()) {
-    // AppContainer hosts talk to the dedicated read-only sandbox pipe, which
-    // authenticates via same-user/same-session impersonation and strips
-    // clipboard/write commands rather than reading desktop DPAPI secrets.
-    AppendWideString(out, L"");
-    return true;
-  }
-  std::wstring token = LoadOrCreateEngineCapabilityToken();
-  if (!LooksLikeCapabilityToken(token)) {
-    SecureZeroWideString(token);
-    if (error) *error = L"engine capability token unavailable";
-    return false;
-  }
-  AppendWideString(out, token);
-  SecureZeroWideString(token);
-  return true;
-}
-
 const wchar_t* RemoteCommandLabel(EnginePipeCommand command) {
   switch (command) {
     case EnginePipeCommand::Init:
@@ -1758,189 +1274,6 @@ const wchar_t* RemoteCommandLabel(EnginePipeCommand command) {
   return L"unknown";
 }
 
-std::wstring DecodeRemoteErrorPayload(const std::vector<BYTE>* payload) {
-  if (!payload || payload->size() < 4) return {};
-  const uint32_t units =
-      static_cast<uint32_t>((*payload)[0]) | (static_cast<uint32_t>((*payload)[1]) << 8) |
-      (static_cast<uint32_t>((*payload)[2]) << 16) | (static_cast<uint32_t>((*payload)[3]) << 24);
-  const size_t bytes = static_cast<size_t>(units) * sizeof(uint16_t);
-  if (units == 0 || payload->size() < 4 + bytes) return {};
-
-  std::wstring text;
-  text.reserve(units);
-  const BYTE* data = payload->data() + 4;
-  for (uint32_t i = 0; i < units; ++i) {
-    const uint16_t unit =
-        static_cast<uint16_t>(data[i * 2]) | (static_cast<uint16_t>(data[i * 2 + 1]) << 8);
-    if (unit == 0) break;
-    text.push_back(static_cast<wchar_t>(unit));
-  }
-  return text;
-}
-
-bool ReadPayloadU32(const std::vector<BYTE>& payload, size_t* offset, uint32_t* value) {
-  if (!offset || !value || *offset + 4 > payload.size()) return false;
-  *value = static_cast<uint32_t>(payload[*offset]) |
-           (static_cast<uint32_t>(payload[*offset + 1]) << 8) |
-           (static_cast<uint32_t>(payload[*offset + 2]) << 16) |
-           (static_cast<uint32_t>(payload[*offset + 3]) << 24);
-  *offset += 4;
-  return true;
-}
-
-bool ReadPayloadU64(const std::vector<BYTE>& payload, size_t* offset, uint64_t* value) {
-  if (!offset || !value || *offset + 8 > payload.size()) return false;
-  *value = 0;
-  for (int i = 0; i < 8; ++i) {
-    *value |= static_cast<uint64_t>(payload[*offset + i]) << (i * 8);
-  }
-  *offset += 8;
-  return true;
-}
-
-bool ReadPayloadU16(const std::vector<BYTE>& payload, size_t* offset, uint16_t* value) {
-  if (!offset || !value || *offset + 2 > payload.size()) return false;
-  *value =
-      static_cast<uint16_t>(payload[*offset]) | (static_cast<uint16_t>(payload[*offset + 1]) << 8);
-  *offset += 2;
-  return true;
-}
-
-bool ReadPayloadUtf16Units(const std::vector<BYTE>& payload, size_t* offset, size_t units,
-                           size_t maxUnits, std::wstring* value) {
-  if (!offset || !value || units > maxUnits) return false;
-  const size_t bytes = units * sizeof(uint16_t);
-  if (*offset + bytes > payload.size()) return false;
-  value->clear();
-  value->reserve(units);
-  for (size_t i = 0; i < units; ++i) {
-    const size_t pos = *offset + i * sizeof(uint16_t);
-    const uint16_t unit =
-        static_cast<uint16_t>(payload[pos]) | (static_cast<uint16_t>(payload[pos + 1]) << 8);
-    if (unit == 0) break;
-    value->push_back(static_cast<wchar_t>(unit));
-  }
-  *offset += bytes;
-  return true;
-}
-
-bool ReadPayloadString(const std::vector<BYTE>& payload, size_t* offset, std::wstring* value) {
-  uint32_t units = 0;
-  if (!ReadPayloadU32(payload, offset, &units)) return false;
-  const size_t bytes = static_cast<size_t>(units) * sizeof(uint16_t);
-  if (!offset || !value || *offset + bytes > payload.size()) return false;
-  value->clear();
-  value->reserve(units);
-  for (uint32_t i = 0; i < units; ++i) {
-    const size_t pos = *offset + static_cast<size_t>(i) * 2;
-    const uint16_t unit =
-        static_cast<uint16_t>(payload[pos]) | (static_cast<uint16_t>(payload[pos + 1]) << 8);
-    if (unit == 0) break;
-    value->push_back(static_cast<wchar_t>(unit));
-  }
-  *offset += bytes;
-  return true;
-}
-
-bool ParseCompactLookupResponse(const std::vector<BYTE>& response,
-                                std::vector<std::wstring>* candidates,
-                                std::vector<CandidateMetaParts>* metaScores, int* count,
-                                std::wstring* error, bool* hasMore = nullptr) {
-  using namespace srf_engine_contract;
-  if (!candidates || !count) return false;
-  auto fail = [error](const wchar_t* message) {
-    if (error) *error = message;
-    return false;
-  };
-  candidates->clear();
-  if (metaScores) metaScores->clear();
-  *count = 0;
-  if (hasMore) *hasMore = false;
-
-  size_t offset = 0;
-  uint16_t rawCount = 0;
-  if (!ReadPayloadU16(response, &offset, &rawCount) || offset >= response.size() ||
-      response[offset] > 1 || rawCount > srf_candidate_limits::kFullResult) {
-    return fail(L"invalid shared engine lookup frame header");
-  }
-  const bool more = response[offset++] != 0;
-  auto readText = [&](std::wstring* text) {
-    uint16_t units = 0;
-    return ReadPayloadU16(response, &offset, &units) &&
-           ReadPayloadUtf16Units(response, &offset, units, ROW_MAX_FIELD_UNITS, text);
-  };
-
-  constexpr uint32_t knownFlags =
-      ROW_NO_LEARN | ROW_CLIPBOARD_QUICK | ROW_PARTIAL | ROW_CORRECTION | ROW_PINNED | ROW_EXT |
-      ROW_VERTICAL | ROW_CLIPBOARD_PINNED | ROW_USER_COMMON | ROW_USER_FRESH | ROW_USER_MIXED |
-      ROW_USER_OBSERVED | ROW_DISPLAY | ROW_ANNOTATION | ROW_CORRECTED_READING | ROW_CLIPBOARD_ID |
-      ROW_CLIPBOARD_SOURCE | ROW_CLIPBOARD_TIME | ROW_CLIPBOARD_TYPE | ROW_CLIPBOARD_FILTER |
-      ROW_CLIPBOARD_PAGE | ROW_CLIPBOARD_PAGES | ROW_PLACEHOLDER;
-  candidates->reserve(rawCount);
-  if (metaScores) metaScores->reserve(rawCount);
-  for (uint16_t i = 0; i < rawCount; ++i) {
-    uint32_t flags = 0;
-    uint32_t rawScore = 0;
-    std::wstring text;
-    if (!ReadPayloadU32(response, &offset, &flags) || (flags & ~knownFlags) != 0 ||
-        !ReadPayloadU32(response, &offset, &rawScore) || !readText(&text)) {
-      return fail(L"invalid shared engine lookup row");
-    }
-
-    CandidateMetaParts meta;
-    meta.noLearn = (flags & ROW_NO_LEARN) != 0;
-    meta.clipboardQuick = (flags & ROW_CLIPBOARD_QUICK) != 0;
-    meta.partialResult = (flags & ROW_PARTIAL) != 0;
-    meta.correctionCandidate = (flags & ROW_CORRECTION) != 0;
-    meta.pinnedExactInput = (flags & ROW_PINNED) != 0;
-    meta.extCandidate = (flags & ROW_EXT) != 0;
-    meta.forceVerticalLayout = (flags & ROW_VERTICAL) != 0;
-    meta.clipboardPinned = (flags & ROW_CLIPBOARD_PINNED) != 0;
-    meta.prefixPlaceholder = (flags & ROW_PLACEHOLDER) != 0;
-    if (flags & ROW_USER_COMMON) meta.userSourceLabel = L"用户常用";
-    if (flags & ROW_USER_FRESH) meta.userSourceLabel = L"用户生词";
-    if (flags & ROW_USER_MIXED) meta.userSourceLabel = L"混拼记忆";
-    if (flags & ROW_USER_OBSERVED) meta.userSourceLabel = L"观察中";
-    meta.userCandidate = meta.pinnedExactInput || !meta.userSourceLabel.empty();
-
-    const std::pair<uint32_t, std::wstring*> fields[] = {
-        {ROW_DISPLAY, &meta.display},
-        {ROW_ANNOTATION, &meta.annotation},
-        {ROW_CORRECTED_READING, &meta.correctedReading},
-        {ROW_CLIPBOARD_ID, &meta.clipboardId},
-        {ROW_CLIPBOARD_SOURCE, &meta.clipboardSource},
-        {ROW_CLIPBOARD_TIME, &meta.clipboardTime},
-        {ROW_CLIPBOARD_TYPE, &meta.clipboardType},
-        {ROW_CLIPBOARD_FILTER, &meta.clipboardFilter},
-    };
-    for (const auto& field : fields) {
-      if ((flags & field.first) && !readText(field.second)) {
-        return fail(L"invalid shared engine lookup text field");
-      }
-    }
-    if (((flags & ROW_CLIPBOARD_PAGE) && !ReadPayloadU32(response, &offset, &meta.clipboardPage)) ||
-        ((flags & ROW_CLIPBOARD_PAGES) &&
-         !ReadPayloadU32(response, &offset, &meta.clipboardPages))) {
-      return fail(L"invalid shared engine lookup clipboard page");
-    }
-
-    candidates->push_back(std::move(text));
-    if (metaScores) {
-      const auto score = static_cast<int64_t>(rawScore) - ((rawScore >> 31) ? (1LL << 32) : 0);
-      const auto magnitude = score < 0 ? -score : score;
-      meta.score = score < 0 ? L"-" : L"";
-      meta.score += std::to_wstring(magnitude / 100);
-      meta.score += magnitude % 100 < 10 ? L".0" : L".";
-      meta.score += std::to_wstring(magnitude % 100);
-      metaScores->push_back(std::move(meta));
-    }
-  }
-  if (offset != response.size()) return fail(L"shared engine lookup frame has trailing bytes");
-  if (hasMore) *hasMore = more;
-  *count = static_cast<int>(candidates->size());
-  return true;
-}
-
 std::wstring RemoteStatusError(EnginePipeCommand command, int status,
                                const std::vector<BYTE>* payload = nullptr) {
   std::wstring message = L"shared engine ";
@@ -1951,7 +1284,11 @@ std::wstring RemoteStatusError(EnginePipeCommand command, int status,
         L"%LOCALAPPDATA%\\kaixin\\logs\\engine.log";
     return message;
   }
-  const std::wstring detail = DecodeRemoteErrorPayload(payload);
+  std::wstring detail;
+  if (payload && !payload->empty()) {
+    (void)kx_tip_wire_decode_error_payload(payload->data(), payload->size(), AssignUtf16Sink,
+                                           &detail);
+  }
   if (!detail.empty()) {
     message += L" failed: ";
     message += detail;
@@ -2322,14 +1659,11 @@ bool EngineBridgeClient::SendRemoteRequestLocked(EnginePipeCommand command,
     return false;
   }
 
-  std::vector<BYTE> header;
-  header.reserve(12);
-  AppendU32(header, kEnginePipeMagic);
-  AppendU16(header, kEnginePipeVersion);
-  AppendU16(header, static_cast<uint16_t>(command));
-  AppendU32(header, static_cast<uint32_t>(payload.size()));
-  if (!WritePipeMessageWithTimeout(connection.pipe, header.data(), header.size(), timeoutMs,
-                                   command, L"request-header", error) ||
+  BYTE header[12] = {};
+  kx_tip_wire_encode_request_header(static_cast<uint16_t>(command),
+                                    static_cast<uint32_t>(payload.size()), header);
+  if (!WritePipeMessageWithTimeout(connection.pipe, header, sizeof(header), timeoutMs, command,
+                                   L"request-header", error) ||
       (!payload.empty() &&
        !WritePipeMessageWithTimeout(connection.pipe, payload.data(), payload.size(), timeoutMs,
                                     command, L"request-payload", error))) {
@@ -2356,37 +1690,22 @@ bool EngineBridgeClient::SendRemoteRequestLocked(EnginePipeCommand command,
     return false;
   }
 
-  const uint32_t magic = static_cast<uint32_t>(responseHeader[0]) |
-                         (static_cast<uint32_t>(responseHeader[1]) << 8) |
-                         (static_cast<uint32_t>(responseHeader[2]) << 16) |
-                         (static_cast<uint32_t>(responseHeader[3]) << 24);
-  const uint16_t version =
-      static_cast<uint16_t>(responseHeader[4]) | (static_cast<uint16_t>(responseHeader[5]) << 8);
-  const uint16_t echoedCommand =
-      static_cast<uint16_t>(responseHeader[6]) | (static_cast<uint16_t>(responseHeader[7]) << 8);
-  const int32_t responseStatus = static_cast<int32_t>(
-      static_cast<uint32_t>(responseHeader[8]) | (static_cast<uint32_t>(responseHeader[9]) << 8) |
-      (static_cast<uint32_t>(responseHeader[10]) << 16) |
-      (static_cast<uint32_t>(responseHeader[11]) << 24));
-  const uint32_t responseSize = static_cast<uint32_t>(responseHeader[12]) |
-                                (static_cast<uint32_t>(responseHeader[13]) << 8) |
-                                (static_cast<uint32_t>(responseHeader[14]) << 16) |
-                                (static_cast<uint32_t>(responseHeader[15]) << 24);
-
-  if (responseSize > kEnginePipeMaxResponseBytes) {
-    logFailure(L"response_size", responseStatus);
-    if (error) *error = L"shared engine pipe returned an oversized response payload";
-    InvalidateRemoteBackendLocked();
-    return false;
-  }
-
-  if (magic != kEnginePipeMagic || version != kEnginePipeVersion ||
-      echoedCommand != static_cast<uint16_t>(command)) {
-    if (version != kEnginePipeVersion) {
+  int32_t responseStatus = -1;
+  uint32_t responseSize = 0;
+  std::wstring headerError;
+  if (!kx_tip_wire_decode_response_header(responseHeader, static_cast<uint16_t>(command),
+                                          static_cast<uint32_t>(kEnginePipeMaxResponseBytes),
+                                          &responseStatus, &responseSize, AssignUtf16Sink,
+                                          &headerError)) {
+    if (headerError.find(L"version") != std::wstring::npos ||
+        headerError.find(L"protocol") != std::wstring::npos) {
       engineHealthErrorCode.store(kEngineHealthVersionMismatch, std::memory_order_release);
     }
     logFailure(L"response_header", responseStatus);
-    if (error) *error = L"shared engine pipe returned an invalid response header";
+    if (error) {
+      *error = headerError.empty() ? L"shared engine pipe returned an invalid response header"
+                                   : headerError;
+    }
     InvalidateRemoteBackendLocked();
     return false;
   }
@@ -2446,17 +1765,17 @@ bool SendLookupCancelRequest(unsigned long long supersedingRequestId) {
   }
 
   std::vector<BYTE> payload;
-  payload.reserve(sizeof(uint64_t));
-  AppendU64(payload, static_cast<uint64_t>(supersedingRequestId));
-  std::vector<BYTE> header;
-  header.reserve(12);
-  AppendU32(header, kEnginePipeMagic);
-  AppendU16(header, kEnginePipeVersion);
-  AppendU16(header, static_cast<uint16_t>(EnginePipeCommand::CancelLookup));
-  AppendU32(header, static_cast<uint32_t>(payload.size()));
+  if (!kx_tip_wire_encode_cancel_lookup(static_cast<uint64_t>(supersedingRequestId),
+                                        AssignBytesSink, &payload)) {
+    closePipe();
+    return false;
+  }
+  BYTE header[12] = {};
+  kx_tip_wire_encode_request_header(static_cast<uint16_t>(EnginePipeCommand::CancelLookup),
+                                    static_cast<uint32_t>(payload.size()), header);
 
   std::wstring error;
-  if (!WritePipeMessageWithTimeout(pipe, header.data(), header.size(), kEnginePipeCancelTimeoutMs,
+  if (!WritePipeMessageWithTimeout(pipe, header, sizeof(header), kEnginePipeCancelTimeoutMs,
                                    EnginePipeCommand::CancelLookup, L"request-header", &error) ||
       !WritePipeMessageWithTimeout(pipe, payload.data(), payload.size(), kEnginePipeCancelTimeoutMs,
                                    EnginePipeCommand::CancelLookup, L"request-payload", &error)) {
@@ -2472,25 +1791,12 @@ bool SendLookupCancelRequest(unsigned long long supersedingRequestId) {
     return false;
   }
   closePipe();
-  const uint32_t magic = static_cast<uint32_t>(responseHeader[0]) |
-                         (static_cast<uint32_t>(responseHeader[1]) << 8) |
-                         (static_cast<uint32_t>(responseHeader[2]) << 16) |
-                         (static_cast<uint32_t>(responseHeader[3]) << 24);
-  const uint16_t version =
-      static_cast<uint16_t>(responseHeader[4]) | (static_cast<uint16_t>(responseHeader[5]) << 8);
-  const uint16_t command =
-      static_cast<uint16_t>(responseHeader[6]) | (static_cast<uint16_t>(responseHeader[7]) << 8);
-  const int32_t status = static_cast<int32_t>(static_cast<uint32_t>(responseHeader[8]) |
-                                              (static_cast<uint32_t>(responseHeader[9]) << 8) |
-                                              (static_cast<uint32_t>(responseHeader[10]) << 16) |
-                                              (static_cast<uint32_t>(responseHeader[11]) << 24));
-  const uint32_t responseSize = static_cast<uint32_t>(responseHeader[12]) |
-                                (static_cast<uint32_t>(responseHeader[13]) << 8) |
-                                (static_cast<uint32_t>(responseHeader[14]) << 16) |
-                                (static_cast<uint32_t>(responseHeader[15]) << 24);
-  return magic == kEnginePipeMagic && version == kEnginePipeVersion &&
-         command == static_cast<uint16_t>(EnginePipeCommand::CancelLookup) && status == 0 &&
-         responseSize == 0;
+  int32_t status = -1;
+  uint32_t responseSize = 0;
+  return kx_tip_wire_decode_response_header(responseHeader,
+                                            static_cast<uint16_t>(EnginePipeCommand::CancelLookup),
+                                            0, &status, &responseSize, nullptr, nullptr) &&
+         status == 0 && responseSize == 0;
 }
 
 void LookupCancelWorkerMain() {
@@ -2522,7 +1828,12 @@ bool RequestRemoteHelperShutdownLocked(std::wstring* error) {
     return false;
   }
   std::vector<BYTE> payload;
-  if (!AppendCapabilityToken(payload, error)) return false;
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_cap_only(false, AssignBytesSink, &payload,
+                                   error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
   int status = -1;
   std::vector<BYTE> response;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::Shutdown, payload,
@@ -2549,8 +1860,11 @@ bool EnsureRemoteLoadedLocked(const std::filesystem::path& lexiconDir, std::wstr
 
   const std::wstring requestedLexicon = appContainer ? std::wstring() : lexiconDir.wstring();
   std::vector<BYTE> payload;
-  payload.reserve(4 + requestedLexicon.size() * sizeof(uint16_t));
-  AppendWideString(payload, requestedLexicon);
+  if (!kx_tip_wire_encode_init(AsUtf16Ptr(requestedLexicon.data()), requestedLexicon.size(),
+                               AssignBytesSink, &payload)) {
+    if (error) *error = L"failed to encode init request";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE> response;
@@ -2583,29 +1897,11 @@ bool VerifyRemoteInstanceLocked(const std::filesystem::path& moduleDir, std::wst
     return false;
   }
 
-  uint32_t version = 0;
-  uint32_t loaded = 0;
-  std::wstring buildId;
-  std::wstring helperExe;
-  std::wstring installRoot;
-  std::wstring loadedLexicon;
-  std::wstring pipeName;
-  std::wstring mutexName;
-  std::wstring lexiconState;
-  std::wstring targetLexicon;
-  std::wstring modelHash;
-  std::wstring cacheSignature;
-  size_t offset = 0;
-  const bool parsed = ReadPayloadU32(response, &offset, &version) &&
-                      ReadPayloadString(response, &offset, &buildId) &&
-                      ReadPayloadString(response, &offset, &helperExe) &&
-                      ReadPayloadString(response, &offset, &installRoot) &&
-                      ReadPayloadString(response, &offset, &loadedLexicon) &&
-                      ReadPayloadString(response, &offset, &pipeName) &&
-                      ReadPayloadString(response, &offset, &mutexName) &&
-                      ReadPayloadU32(response, &offset, &loaded);
-  if (!parsed || version != kEnginePipeVersion) {
-    if (parsed && version != kEnginePipeVersion) {
+  DecodedHealthInfo health;
+  const bool parsed = kx_tip_wire_decode_health_response(SafeBytesPtr(response), response.size(),
+                                                         AssignHealthSink, &health);
+  if (!parsed || health.protoVer != kEnginePipeVersion) {
+    if (parsed && health.protoVer != kEnginePipeVersion) {
       EngineBridgeClient::Instance().engineHealthErrorCode.store(kEngineHealthVersionMismatch,
                                                                  std::memory_order_release);
     }
@@ -2614,39 +1910,22 @@ bool VerifyRemoteInstanceLocked(const std::filesystem::path& moduleDir, std::wst
     return false;
   }
 
-  uint32_t fullInFlight = 0;
-  if (offset < response.size()) {
-    if (!ReadPayloadString(response, &offset, &lexiconState) ||
-        !ReadPayloadString(response, &offset, &targetLexicon) ||
-        !ReadPayloadU32(response, &offset, &fullInFlight) ||
-        !ReadPayloadString(response, &offset, &modelHash) ||
-        !ReadPayloadString(response, &offset, &cacheSignature)) {
-      if (error) *error = L"shared engine health response was truncated";
-      EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
-      return false;
-    }
-  }
-
   const std::wstring expectedBuildId = ExpectedEngineBuildId();
-  // Git revision differences should invalidate caches and leave a log trail, but
-  // protocol/app-version compatibility is enough for the shared helper handshake.
-  if (!EngineBuildIdHasExpectedVersion(buildId)) {
-    EngineBridgeClient::Instance().engineHealthErrorCode.store(kEngineHealthVersionMismatch,
-                                                               std::memory_order_release);
-    std::wstring mismatch = L"shared engine helper build id version mismatch: helper=";
-    mismatch += buildId.empty() ? L"(empty)" : buildId;
-    mismatch += L", expected=";
-    mismatch += expectedBuildId;
-    // A foreign version may be serving another still-running host. Never
-    // stop it from a failed handshake; version-scoped IPC isolates upgrades.
-    if (error) *error = mismatch;
-    EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
-    return false;
-  }
-  if (_wcsicmp(buildId.c_str(), expectedBuildId.c_str()) != 0) {
+  // Wire protocol compatibility (checked above) allows an already-loaded TSF
+  // DLL in open host apps to keep talking to a newly upgraded shared helper
+  // across in-place upgrades until those host apps restart.
+  if (!EngineBuildIdHasExpectedVersion(health.buildId)) {
+    std::wstring notice =
+        L"shared engine helper app version differs; accepting protocol-compatible helper: helper=";
+    notice += health.buildId.empty() ? L"(empty)" : health.buildId;
+    notice += L", expected=";
+    notice += expectedBuildId;
+    AppendEngineStateLogDeduped(notice);
+    ClearLocalLookupCache();
+  } else if (_wcsicmp(health.buildId.c_str(), expectedBuildId.c_str()) != 0) {
     std::wstring mismatch =
         L"shared engine helper build id differs; accepting compatible helper: helper=";
-    mismatch += buildId;
+    mismatch += health.buildId;
     mismatch += L", expected=";
     mismatch += expectedBuildId;
     AppendEngineStateLogDeduped(mismatch);
@@ -2654,15 +1933,17 @@ bool VerifyRemoteInstanceLocked(const std::filesystem::path& moduleDir, std::wst
 
   const std::wstring expectedPipeName = EnginePipeNameForModuleDir(moduleDir);
   const std::wstring expectedMutexName = EngineMutexNameForModuleDir(moduleDir);
-  if ((!pipeName.empty() && _wcsicmp(pipeName.c_str(), expectedPipeName.c_str()) != 0) ||
-      (!mutexName.empty() && _wcsicmp(mutexName.c_str(), expectedMutexName.c_str()) != 0)) {
+  if ((!health.pipeName.empty() &&
+       _wcsicmp(health.pipeName.c_str(), expectedPipeName.c_str()) != 0) ||
+      (!health.mutexName.empty() &&
+       _wcsicmp(health.mutexName.c_str(), expectedMutexName.c_str()) != 0)) {
     if (error) {
       *error = L"shared engine helper IPC identity mismatch: helper_pipe=";
-      *error += pipeName;
+      *error += health.pipeName;
       *error += L", expected_pipe=";
       *error += expectedPipeName;
       *error += L", helper_mutex=";
-      *error += mutexName;
+      *error += health.mutexName;
       *error += L", expected_mutex=";
       *error += expectedMutexName;
     }
@@ -2672,31 +1953,33 @@ bool VerifyRemoteInstanceLocked(const std::filesystem::path& moduleDir, std::wst
 
   std::filesystem::path expectedInstallRoot;
   if (ResolveTrustedInstallLayout(moduleDir, &expectedInstallRoot, nullptr) &&
-      !expectedInstallRoot.empty() && !installRoot.empty() &&
-      !PathStartsWith(std::filesystem::path(installRoot), expectedInstallRoot)) {
+      !expectedInstallRoot.empty() && !health.installRoot.empty() &&
+      !PathStartsWith(std::filesystem::path(health.installRoot), expectedInstallRoot)) {
     if (error) {
       *error = L"shared engine helper install root mismatch: helper=";
-      *error += installRoot;
+      *error += health.installRoot;
       *error += L", tip=";
       *error += expectedInstallRoot.wstring();
     }
     EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
     return false;
   }
-  if (_wcsicmp(lexiconState.c_str(), L"busy") == 0) {
-    EngineBridgeClient::Instance().connection.buildId = buildId;
-    AppendEngineStateLogDeduped(L"shared helper health busy: build=" + buildId);
+  if (_wcsicmp(health.lexiconState.c_str(), L"busy") == 0) {
+    EngineBridgeClient::Instance().connection.buildId = health.buildId;
+    AppendEngineStateLogDeduped(L"shared helper health busy: build=" + health.buildId);
     return true;
   }
-  if (cacheSignature.empty()) {
-    cacheSignature = L"build=" + buildId + L";model=" + modelHash + L";lexicon_state=" +
-                     lexiconState + L";lexicon=" + targetLexicon;
+  if (health.cacheSignature.empty()) {
+    health.cacheSignature = L"build=" + health.buildId + L";model=" + health.modelHash +
+                            L";lexicon_state=" + health.lexiconState + L";lexicon=" +
+                            health.targetLexicon;
   }
-  EngineBridgeClient::Instance().connection.buildId = buildId;
-  EngineBridgeClient::Instance().connection.cacheSignature = cacheSignature;
-  SetLocalLookupCacheSignature(cacheSignature);
-  AppendEngineStateLogDeduped(L"shared helper health ok: build=" + buildId + L"; lexicon_state=" +
-                              lexiconState + L"; full_in_flight=" + std::to_wstring(fullInFlight));
+  EngineBridgeClient::Instance().connection.buildId = health.buildId;
+  EngineBridgeClient::Instance().connection.cacheSignature = health.cacheSignature;
+  SetLocalLookupCacheSignature(health.cacheSignature);
+  AppendEngineStateLogDeduped(L"shared helper health ok: build=" + health.buildId +
+                              L"; lexicon_state=" + health.lexiconState + L"; full_in_flight=" +
+                              std::to_wstring(health.fullInFlight));
   return true;
 }
 
@@ -2712,12 +1995,15 @@ bool RemoteLookupLocked(const std::wstring& reading, unsigned long long requestI
 
   std::vector<BYTE>& payload = RemoteLookupPayloadScratch();
   payload.clear();
-  payload.reserve(96 + reading.size() * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, EngineBridgeClient::Instance().connection.pendingModeFlags);
-  AppendWideString(payload, reading);
-  AppendU64(payload, static_cast<uint64_t>(requestId));
-  AppendU32(payload, fullResult ? 1u : 0u);
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_lookup(IsCurrentProcessAppContainer(),
+                                 EngineBridgeClient::Instance().connection.pendingModeFlags,
+                                 AsUtf16Ptr(reading.data()), reading.size(),
+                                 static_cast<uint64_t>(requestId), fullResult, AssignBytesSink,
+                                 &payload, error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE>& response = RemoteLookupResponseScratch();
@@ -2729,8 +2015,15 @@ bool RemoteLookupLocked(const std::wstring& reading, unsigned long long requestI
     if (error) *error = RemoteStatusError(EnginePipeCommand::Lookup, status, &response);
     return false;
   }
+  bool decodedHasMore = false;
+  uint32_t decodedCount = 0;
   std::wstring parseError;
-  if (ParseCompactLookupResponse(response, candidates, metaScores, count, &parseError, hasMore)) {
+  CandidateRowCollectContext rowCtx{candidates, metaScores};
+  if (kx_tip_wire_decode_lookup_response(SafeBytesPtr(response), response.size(), &decodedHasMore,
+                                         &decodedCount, CollectCandidateRowSink, &rowCtx,
+                                         AssignUtf16Sink, &parseError)) {
+    if (hasMore) *hasMore = decodedHasMore;
+    *count = static_cast<int>(candidates->size());
     return true;
   }
   candidates->clear();
@@ -2743,17 +2036,28 @@ bool RemoteLookupLocked(const std::wstring& reading, unsigned long long requestI
   return false;
 }
 
-bool RemoteLearnStatusLocked(uint64_t completionId, bool* pending, std::wstring* error) {
+bool IsFatalRemoteLearnStatus(int status) {
+  return status == kRustAuthDeniedRc || status == kRustFfiPanicRc;
+}
+
+bool RemoteLearnStatusLocked(uint64_t completionId, bool* pending, std::wstring* error,
+                             bool* fatalBackendError = nullptr) {
   if (pending) *pending = false;
+  if (fatalBackendError) *fatalBackendError = false;
   std::vector<BYTE> payload;
-  payload.reserve(80 + sizeof(uint64_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU64(payload, completionId);
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_learn_status(IsCurrentProcessAppContainer(), completionId,
+                                       AssignBytesSink, &payload, error ? AssignUtf16Sink : nullptr,
+                                       error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE> response;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::LearnStatus,
                                                               payload, &status, &response, error)) {
+    if (fatalBackendError) *fatalBackendError = true;
     return false;
   }
   if (status == kRustLearnPendingRc) {
@@ -2761,6 +2065,7 @@ bool RemoteLearnStatusLocked(uint64_t completionId, bool* pending, std::wstring*
     return true;
   }
   if (status != 0) {
+    if (fatalBackendError) *fatalBackendError = IsFatalRemoteLearnStatus(status);
     if (error) *error = RemoteStatusError(EnginePipeCommand::LearnStatus, status, &response);
     return false;
   }
@@ -2771,11 +2076,13 @@ bool RemoteLearnStatusLocked(uint64_t completionId, bool* pending, std::wstring*
   return true;
 }
 
-bool WaitForRemoteLearnCompletionLocked(uint64_t completionId, std::wstring* error) {
+bool WaitForRemoteLearnCompletionLocked(uint64_t completionId, std::wstring* error,
+                                        bool* fatalBackendError = nullptr) {
+  if (fatalBackendError) *fatalBackendError = false;
   const ULONGLONG deadline = GetTickCount64() + kLearnCompletionWaitMs;
   for (;;) {
     bool pending = false;
-    if (!RemoteLearnStatusLocked(completionId, &pending, error)) return false;
+    if (!RemoteLearnStatusLocked(completionId, &pending, error, fatalBackendError)) return false;
     if (!pending) return true;
     if (GetTickCount64() >= deadline) {
       if (error) {
@@ -2789,150 +2096,142 @@ bool WaitForRemoteLearnCompletionLocked(uint64_t completionId, std::wstring* err
   }
 }
 
-bool WaitForAcceptedLearnLocked(const std::vector<BYTE>& response, std::wstring* error) {
+bool WaitForAcceptedLearnLocked(const std::vector<BYTE>& response, std::wstring* error,
+                                bool* fatalBackendError = nullptr) {
+  if (fatalBackendError) *fatalBackendError = false;
   // An empty response is the synchronous-success format used by older V5
   // helpers.  New helpers return an operation id and require confirmation.
   if (response.empty()) return true;
-  if (response.size() != sizeof(uint64_t)) {
-    if (error) *error = L"shared engine learn response did not contain a completion id";
-    return false;
-  }
-  size_t offset = 0;
   uint64_t completionId = 0;
-  if (!ReadPayloadU64(response, &offset, &completionId) || completionId == 0 ||
-      offset != response.size()) {
+  if (!kx_tip_wire_decode_u64(response.data(), response.size(), &completionId) ||
+      completionId == 0) {
     if (error) *error = L"shared engine learn response contained an invalid completion id";
     return false;
   }
-  return WaitForRemoteLearnCompletionLocked(completionId, error);
+  return WaitForRemoteLearnCompletionLocked(completionId, error, fatalBackendError);
 }
 
 bool RemoteLearnLocked(const std::wstring& reading, const std::wstring& committedText,
-                       unsigned long flags, std::wstring* error) {
+                       unsigned long flags, std::wstring* error,
+                       bool* fatalBackendError = nullptr) {
+  if (fatalBackendError) *fatalBackendError = false;
   std::vector<BYTE> payload;
-  payload.reserve(80 + 12 + (reading.size() + committedText.size()) * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, static_cast<uint32_t>(reading.size()));
-  AppendU32(payload, static_cast<uint32_t>(committedText.size()));
-  for (wchar_t ch : reading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : committedText)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  if (flags != kSrfLearnCommitDefault) AppendU32(payload, static_cast<uint32_t>(flags));
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_learn(IsCurrentProcessAppContainer(), AsUtf16Ptr(reading.data()),
+                                reading.size(), AsUtf16Ptr(committedText.data()),
+                                committedText.size(), static_cast<uint32_t>(flags), AssignBytesSink,
+                                &payload, error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE> response;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::Learn, payload,
                                                               &status, &response, error)) {
+    if (fatalBackendError) *fatalBackendError = true;
     return false;
   }
   if (status != 0) {
+    if (fatalBackendError) *fatalBackendError = IsFatalRemoteLearnStatus(status);
     if (error) *error = RemoteStatusError(EnginePipeCommand::Learn, status, &response);
     return false;
   }
-  return WaitForAcceptedLearnLocked(response, error);
+  return WaitForAcceptedLearnLocked(response, error, fatalBackendError);
 }
 
 bool RemoteLearnCorrectionLocked(const std::wstring& rawReading,
                                  const std::wstring& correctedReading,
-                                 const std::wstring& committedText, std::wstring* error) {
+                                 const std::wstring& committedText, std::wstring* error,
+                                 bool* fatalBackendError = nullptr) {
+  if (fatalBackendError) *fatalBackendError = false;
   std::vector<BYTE> payload;
-  payload.reserve(80 + 16 +
-                  (rawReading.size() + correctedReading.size() + committedText.size()) *
-                      sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, static_cast<uint32_t>(rawReading.size()));
-  AppendU32(payload, static_cast<uint32_t>(correctedReading.size()));
-  AppendU32(payload, static_cast<uint32_t>(committedText.size()));
-  for (wchar_t ch : rawReading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : correctedReading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : committedText)
-    AppendU16(payload, static_cast<uint16_t>(ch));
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_learn_correction(
+          IsCurrentProcessAppContainer(), AsUtf16Ptr(rawReading.data()), rawReading.size(),
+          AsUtf16Ptr(correctedReading.data()), correctedReading.size(),
+          AsUtf16Ptr(committedText.data()), committedText.size(), AssignBytesSink, &payload,
+          error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE> response;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::LearnCorrection,
                                                               payload, &status, &response, error)) {
+    if (fatalBackendError) *fatalBackendError = true;
     return false;
   }
   if (status != 0) {
+    if (fatalBackendError) *fatalBackendError = IsFatalRemoteLearnStatus(status);
     if (error) {
       *error = RemoteStatusError(EnginePipeCommand::LearnCorrection, status, &response);
     }
     return false;
   }
-  return WaitForAcceptedLearnLocked(response, error);
+  return WaitForAcceptedLearnLocked(response, error, fatalBackendError);
 }
 
 bool RemoteLearnSelectionFeedbackLocked(const std::wstring& reading,
                                         const std::wstring& committedText,
                                         unsigned long selectedIndex, unsigned long page,
                                         const std::vector<std::wstring>& skippedCandidates,
-                                        std::wstring* error) {
-  std::vector<const std::wstring*> skipped;
+                                        std::wstring* error, bool* fatalBackendError = nullptr) {
+  if (fatalBackendError) *fatalBackendError = false;
+  std::vector<KxUtf16Slice> skipped;
   skipped.reserve(skippedCandidates.size() < kMaxSelectionFeedbackSkipped
                       ? skippedCandidates.size()
                       : kMaxSelectionFeedbackSkipped);
-  size_t skippedUnits = 0;
   for (const auto& candidate : skippedCandidates) {
     if (candidate.empty() || candidate == committedText ||
         candidate.size() > kMaxLearnPhraseUnits) {
       continue;
     }
-    skipped.push_back(&candidate);
-    skippedUnits += candidate.size();
+    skipped.push_back(KxUtf16Slice{AsUtf16Ptr(candidate.data()), candidate.size()});
     if (skipped.size() >= kMaxSelectionFeedbackSkipped) break;
   }
 
   std::vector<BYTE> payload;
-  payload.reserve(80 + 20 +
-                  (reading.size() + committedText.size() + skippedUnits) * sizeof(uint16_t) +
-                  skipped.size() * 4);
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, static_cast<uint32_t>(reading.size()));
-  AppendU32(payload, static_cast<uint32_t>(committedText.size()));
-  AppendU32(payload, static_cast<uint32_t>(selectedIndex));
-  AppendU32(payload, static_cast<uint32_t>(page));
-  for (wchar_t ch : reading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : committedText)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  AppendU32(payload, static_cast<uint32_t>(skipped.size()));
-  for (const std::wstring* candidate : skipped) {
-    AppendU32(payload, static_cast<uint32_t>(candidate->size()));
-    for (wchar_t ch : *candidate)
-      AppendU16(payload, static_cast<uint16_t>(ch));
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_learn_selection_feedback(
+          IsCurrentProcessAppContainer(), AsUtf16Ptr(reading.data()), reading.size(),
+          AsUtf16Ptr(committedText.data()), committedText.size(),
+          static_cast<uint32_t>(selectedIndex), static_cast<uint32_t>(page),
+          skipped.empty() ? nullptr : skipped.data(), skipped.size(), AssignBytesSink, &payload,
+          error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
   }
 
   int status = -1;
   std::vector<BYTE> response;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(
           EnginePipeCommand::LearnSelectionFeedback, payload, &status, &response, error)) {
+    if (fatalBackendError) *fatalBackendError = true;
     return false;
   }
   if (status != 0) {
+    if (fatalBackendError) *fatalBackendError = IsFatalRemoteLearnStatus(status);
     if (error) {
       *error = RemoteStatusError(EnginePipeCommand::LearnSelectionFeedback, status, &response);
     }
     return false;
   }
-  return WaitForAcceptedLearnLocked(response, error);
+  return WaitForAcceptedLearnLocked(response, error, fatalBackendError);
 }
 
 bool RemoteSetCandidatePinLocked(const std::wstring& reading, const std::wstring& committedText,
                                  bool pinned, std::wstring* error) {
   std::vector<BYTE> payload;
-  payload.reserve(80 + 12 + (reading.size() + committedText.size()) * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, pinned ? 1u : 0u);
-  AppendU32(payload, static_cast<uint32_t>(reading.size()));
-  AppendU32(payload, static_cast<uint32_t>(committedText.size()));
-  for (wchar_t ch : reading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : committedText)
-    AppendU16(payload, static_cast<uint16_t>(ch));
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_set_pin(
+          IsCurrentProcessAppContainer(), pinned, AsUtf16Ptr(reading.data()), reading.size(),
+          AsUtf16Ptr(committedText.data()), committedText.size(), AssignBytesSink, &payload,
+          error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::SetCandidatePin,
@@ -2949,15 +2248,14 @@ bool RemoteSetCandidatePinLocked(const std::wstring& reading, const std::wstring
 bool RemoteCandidateActionLocked(const std::wstring& reading, const std::wstring& committedText,
                                  SrfCandidateAction action, std::wstring* error) {
   std::vector<BYTE> payload;
-  payload.reserve(80 + 12 + (reading.size() + committedText.size()) * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendU32(payload, static_cast<uint32_t>(action));
-  AppendU32(payload, static_cast<uint32_t>(reading.size()));
-  AppendU32(payload, static_cast<uint32_t>(committedText.size()));
-  for (wchar_t ch : reading)
-    AppendU16(payload, static_cast<uint16_t>(ch));
-  for (wchar_t ch : committedText)
-    AppendU16(payload, static_cast<uint16_t>(ch));
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_candidate_action(
+          IsCurrentProcessAppContainer(), static_cast<uint32_t>(action), AsUtf16Ptr(reading.data()),
+          reading.size(), AsUtf16Ptr(committedText.data()), committedText.size(), AssignBytesSink,
+          &payload, error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::CandidateAction,
@@ -2973,8 +2271,12 @@ bool RemoteCandidateActionLocked(const std::wstring& reading, const std::wstring
 
 bool RemoteResetLearningContextLocked(std::wstring* error) {
   std::vector<BYTE> payload;
-  payload.reserve(80);
-  if (!AppendCapabilityToken(payload, error)) return false;
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_cap_only(IsCurrentProcessAppContainer(), AssignBytesSink, &payload,
+                                   error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(
@@ -2990,9 +2292,13 @@ bool RemoteResetLearningContextLocked(std::wstring* error) {
 
 bool RemoteRecordClipboardLocked(const std::wstring& text, std::wstring* error) {
   std::vector<BYTE> payload;
-  payload.reserve(80 + 4 + text.size() * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendWideString(payload, text);
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_record_clipboard(IsCurrentProcessAppContainer(), AsUtf16Ptr(text.data()),
+                                           text.size(), AssignBytesSink, &payload,
+                                           error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(EnginePipeCommand::RecordClipboard,
@@ -3010,9 +2316,13 @@ bool RemoteResolveClipboardLocked(const std::wstring& id, std::wstring* text, st
   if (text) text->clear();
 
   std::vector<BYTE> payload;
-  payload.reserve(80 + 4 + id.size() * sizeof(uint16_t));
-  if (!AppendCapabilityToken(payload, error)) return false;
-  AppendWideString(payload, id);
+  ScopedSecureZero zeroPayload{payload};
+  if (!kx_tip_wire_encode_resolve_clipboard(IsCurrentProcessAppContainer(), AsUtf16Ptr(id.data()),
+                                            id.size(), AssignBytesSink, &payload,
+                                            error ? AssignUtf16Sink : nullptr, error)) {
+    if (error && error->empty()) *error = L"engine capability token unavailable";
+    return false;
+  }
 
   int status = -1;
   std::vector<BYTE> response;
@@ -3025,8 +2335,10 @@ bool RemoteResolveClipboardLocked(const std::wstring& id, std::wstring* text, st
     return false;
   }
 
-  std::wstring resolved = DecodeRemoteErrorPayload(&response);
-  if (resolved.empty()) {
+  std::wstring resolved;
+  if (!kx_tip_wire_decode_string(SafeBytesPtr(response), response.size(), AssignUtf16Sink,
+                                 &resolved) ||
+      resolved.empty()) {
     if (error) *error = L"shared engine clipboard resolve returned empty text";
     return false;
   }
@@ -3040,10 +2352,9 @@ bool RemoteSyllableBoundsLocked(const wchar_t* text, size_t unitCount, uint32_t*
   if (!text || !out || cap == 0) return false;
 
   std::vector<BYTE> payload;
-  payload.reserve(4 + unitCount * sizeof(uint16_t));
-  AppendU32(payload, static_cast<uint32_t>(unitCount));
-  for (size_t i = 0; i < unitCount; ++i) {
-    AppendU16(payload, static_cast<uint16_t>(text[i]));
+  if (!kx_tip_wire_encode_syllable_bounds(AsUtf16Ptr(text), unitCount, AssignBytesSink, &payload)) {
+    if (error) *error = L"failed to encode syllable bounds request";
+    return false;
   }
 
   int status = -1;
@@ -3056,27 +2367,14 @@ bool RemoteSyllableBoundsLocked(const wchar_t* text, size_t unitCount, uint32_t*
     if (error) *error = RemoteStatusError(EnginePipeCommand::SyllableBounds, status);
     return false;
   }
-  if (response.size() < 4) {
-    if (error) *error = L"shared engine syllable response was truncated";
-    return false;
-  }
 
-  const uint32_t count =
-      static_cast<uint32_t>(response[0]) | (static_cast<uint32_t>(response[1]) << 8) |
-      (static_cast<uint32_t>(response[2]) << 16) | (static_cast<uint32_t>(response[3]) << 24);
-  if (response.size() < 4 + static_cast<size_t>(count) * sizeof(uint32_t)) {
+  SyllableCopyContext copyCtx{out, cap, 0};
+  if (!kx_tip_wire_decode_syllable_bounds(SafeBytesPtr(response), response.size(),
+                                          CopySyllableBoundsSink, &copyCtx)) {
     if (error) *error = L"shared engine syllable response payload was truncated";
     return false;
   }
-  const size_t copyCount = (std::min)(cap, static_cast<size_t>(count));
-  for (size_t i = 0; i < copyCount; ++i) {
-    const size_t offset = 4 + i * sizeof(uint32_t);
-    out[i] = static_cast<uint32_t>(response[offset]) |
-             (static_cast<uint32_t>(response[offset + 1]) << 8) |
-             (static_cast<uint32_t>(response[offset + 2]) << 16) |
-             (static_cast<uint32_t>(response[offset + 3]) << 24);
-  }
-  if (written) *written = copyCount;
+  if (written) *written = copyCtx.written;
   return true;
 }
 
@@ -3759,13 +3057,15 @@ bool ProcessQueuedLearnRequest(PendingLearnRequest request) {
     bool completed = false;
     bool engineBusy = false;
     bool madeProgress = false;
+    bool fatalBackendError = false;
     {
       std::unique_lock<std::mutex> guard(EngineBridgeClient::Instance().connectionMutex);
       if (!EngineBridgeClient::Instance().EnsureLoadedLocked()) return false;
       if (EngineBridgeClient::Instance().connection.backend == EngineBackend::Remote) {
         switch (request.kind) {
           case PendingLearnKind::Commit:
-            if (RemoteLearnLocked(request.reading, request.committedText, request.flags, &error)) {
+            if (RemoteLearnLocked(request.reading, request.committedText, request.flags, &error,
+                                  &fatalBackendError)) {
               // The lookup cache may have been filled again while the async
               // learn request was waiting in the queue.  Pruning only removes
               // non-hot entries, so explicitly invalidate this reading to
@@ -3777,13 +3077,14 @@ bool ProcessQueuedLearnRequest(PendingLearnRequest request) {
             }
             break;
           case PendingLearnKind::Correction:
-            completed = RemoteLearnCorrectionLocked(request.reading, request.correctedReading,
-                                                    request.committedText, &error);
+            completed =
+                RemoteLearnCorrectionLocked(request.reading, request.correctedReading,
+                                            request.committedText, &error, &fatalBackendError);
             break;
           case PendingLearnKind::SelectionFeedback:
-            completed = RemoteLearnSelectionFeedbackLocked(request.reading, request.committedText,
-                                                           request.selectedIndex, request.page,
-                                                           request.skippedCandidates, &error);
+            completed = RemoteLearnSelectionFeedbackLocked(
+                request.reading, request.committedText, request.selectedIndex, request.page,
+                request.skippedCandidates, &error, &fatalBackendError);
             break;
         }
 
@@ -3794,11 +3095,16 @@ bool ProcessQueuedLearnRequest(PendingLearnRequest request) {
           InvalidateLocalLookupCacheReading(request.reading);
         }
         if (!completed && !engineBusy) {
-          SetFailureDetailLocked(error.empty() ? L"shared engine learning request failed" : error);
-          failureSnap = EngineBridgeClient::Instance().lastEngineFailure;
-          EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
-          PublishEngineState(SrfEngineState::Failed, ERROR_SUCCESS, L"learning_request_failed");
-          EnsureRetryLoopScheduled();
+          failureSnap = error.empty() ? L"shared engine learning request failed" : error;
+          // Never let a server-side learning/storage error tear down the live
+          // lookup connection or suspend Chinese typing. Only invalidate and
+          // fail the engine on actual transport/connection or auth/panic errors.
+          if (fatalBackendError) {
+            SetFailureDetailLocked(failureSnap);
+            EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
+            PublishEngineState(SrfEngineState::Failed, ERROR_SUCCESS, L"learning_request_failed");
+            EnsureRetryLoopScheduled();
+          }
         }
       } else {
         failureSnap = L"shared engine backend is not connected";
@@ -4350,7 +3656,9 @@ SrfLookupCandidatesStatus SrfTip_LookupCandidates(const std::wstring& reading,
     return SrfLookupCandidatesStatus::Ok;
   }
 
-  const bool singleLetterLookup = SingleLetterIndex(reading) >= 0;
+  const bool singleLetterLookup =
+      reading.size() == 1 &&
+      ((reading[0] >= L'a' && reading[0] <= L'z') || (reading[0] >= L'A' && reading[0] <= L'Z'));
   const ULONGLONG singleLetterDeadline = GetTickCount64() + kSingleLetterReadyWaitMs;
   SrfEngineState state = EngineBridgeClient::Instance().engineState.load(std::memory_order_acquire);
   while (singleLetterLookup && state != SrfEngineState::Ready &&
@@ -4497,8 +3805,7 @@ finish_lookup:
     return SrfLookupCandidatesStatus::Failed;
   }
   if (count <= 0 || candidates.empty()) return SrfLookupCandidatesStatus::Empty;
-  PutLocalLookupCache(reading, modeFlags, candidates, metaScores, fullResult,
-                      hasMore ? *hasMore : false);
+  PutLocalLookupCacheFrame(reading, modeFlags, fullResult, RemoteLookupResponseScratch());
   return SrfLookupCandidatesStatus::Ok;
 }
 
@@ -4577,7 +3884,7 @@ void SrfTip_PrewarmSingleLetterLookupCacheAsync() {
           if (count <= 0 || candidates.empty()) {
             return false;
           }
-          PutLocalLookupCache(reading, modeFlags, candidates, &meta, false, hasMore);
+          PutLocalLookupCacheFrame(reading, modeFlags, false, RemoteLookupResponseScratch());
           Sleep(0);
           return true;
         };

@@ -53,6 +53,7 @@ const USER_DICT_RELOAD_HINT: &str =
 const CANDIDATE_OVERLAY_EXE: &str = "srf_ime_overlay.exe";
 const SETTINGS_WINDOW_SIZE: [f32; 2] = [960.0, 860.0];
 const SETTINGS_MIN_WINDOW_SIZE: [f32; 2] = [780.0, 680.0];
+#[cfg(test)]
 const SETTINGS_NAV_WIDTH: f32 = 184.0;
 const SETTINGS_CONTENT_MAX_WIDTH: f32 = 880.0;
 const SETTINGS_USER_DICT_LIST_LIMIT: usize = 100;
@@ -114,9 +115,17 @@ struct SettingsApp {
     diagnostics_rx: Option<mpsc::Receiver<ui::DiagnosticsSnapshot>>,
     performance_export_rx: Option<mpsc::Receiver<String>>,
     translation_check_rx: Option<mpsc::Receiver<String>>,
-    applied_style_key: Option<(pinyin_ime::ui_theme::UiDesignStyle, bool)>,
+    applied_style_key: Option<(
+        pinyin_ime::ui_theme::UiDesignStyle,
+        pinyin_ime::ui_theme::UiLayoutDensity,
+        pinyin_ime::ui_theme::UiZoomScale,
+        bool,
+        bool,
+    )>,
     pending_design_style: Option<pinyin_ime::ui_theme::UiDesignStyle>,
     pending_theme_preference: Option<egui::ThemePreference>,
+    pending_layout_density: Option<pinyin_ime::ui_theme::UiLayoutDensity>,
+    pending_zoom_scale: Option<pinyin_ime::ui_theme::UiZoomScale>,
     appearance_config_writer: Option<AppearanceConfigWriter>,
     pending_style_settle_frames: u8,
     focus_search_requested: bool,
@@ -130,6 +139,8 @@ struct AppearanceConfigWriter {
 struct AppearanceConfigChange {
     design_style: Option<&'static str>,
     theme_preference: Option<&'static str>,
+    layout_density: Option<&'static str>,
+    zoom_scale: Option<&'static str>,
 }
 
 impl AppearanceConfigWriter {
@@ -142,6 +153,8 @@ impl AppearanceConfigWriter {
                     &path,
                     change.design_style,
                     change.theme_preference,
+                    change.layout_density,
+                    change.zoom_scale,
                 ) {
                     result = Err(err);
                 }
@@ -251,6 +264,8 @@ impl SettingsApp {
             applied_style_key: None,
             pending_design_style: None,
             pending_theme_preference: None,
+            pending_layout_density: None,
+            pending_zoom_scale: None,
             appearance_config_writer: None,
             pending_style_settle_frames: 0,
             focus_search_requested: false,
@@ -272,6 +287,14 @@ impl SettingsApp {
         self.pending_theme_preference = Some(preference);
     }
 
+    fn queue_layout_density_change(&mut self, density: pinyin_ime::ui_theme::UiLayoutDensity) {
+        self.pending_layout_density = Some(density);
+    }
+
+    fn queue_zoom_scale_change(&mut self, zoom: pinyin_ime::ui_theme::UiZoomScale) {
+        self.pending_zoom_scale = Some(zoom);
+    }
+
     fn apply_pending_appearance_changes(&mut self, ctx: &egui::Context) {
         self.apply_pending_appearance_changes_inner(ctx, true);
     }
@@ -283,7 +306,13 @@ impl SettingsApp {
     ) {
         let design_style = self.pending_design_style.take();
         let theme_preference = self.pending_theme_preference.take();
-        if design_style.is_none() && theme_preference.is_none() {
+        let layout_density = self.pending_layout_density.take();
+        let zoom_scale = self.pending_zoom_scale.take();
+        if design_style.is_none()
+            && theme_preference.is_none()
+            && layout_density.is_none()
+            && zoom_scale.is_none()
+        {
             return;
         }
         if let Some(style) = design_style {
@@ -315,6 +344,16 @@ impl SettingsApp {
                 ctx.set_theme(preference);
             }
         }
+        if let Some(density) = layout_density {
+            pinyin_ime::ui_theme::set_active_layout_density(density);
+            self.config
+                .set("style", "ui_layout_density", density.as_config());
+        }
+        if let Some(zoom) = zoom_scale {
+            pinyin_ime::ui_theme::set_active_zoom_scale(zoom);
+            ctx.set_zoom_factor(zoom.factor());
+            self.config.set("style", "ui_zoom_scale", zoom.as_config());
+        }
         if persist_to_disk {
             let writer = self
                 .appearance_config_writer
@@ -325,6 +364,8 @@ impl SettingsApp {
                     design_style: design_style.map(|style| style.as_config()),
                     theme_preference: theme_preference
                         .map(pinyin_ime::ui_theme::theme_preference_as_config),
+                    layout_density: layout_density.map(|density| density.as_config()),
+                    zoom_scale: zoom_scale.map(|zoom| zoom.as_config()),
                 })
                 .is_err()
             {
@@ -489,6 +530,8 @@ impl SettingsApp {
             process,
             title: title.trim().to_string(),
             step: GameTestStep::Prepare,
+            field_purpose: GameFieldPurpose::Chat,
+            field_enter: GameFieldPurpose::Chat.default_enter(),
         });
     }
 
@@ -2578,128 +2621,6 @@ fn notification_label(value: &str) -> &'static str {
     }
 }
 
-struct SettingsWindowPlacement {
-    inner_size: [f32; 2],
-    min_inner_size: [f32; 2],
-    position: Option<egui::Pos2>,
-}
-
-fn recommended_settings_window_placement() -> SettingsWindowPlacement {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::Graphics::Gdi::{
-            GetDC, GetDeviceCaps, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, LOGPIXELSX,
-            MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
-        };
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AdjustWindowRectEx, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
-        };
-
-        fn windows_system_dpi_scale() -> f32 {
-            let dc = unsafe { GetDC(0) };
-            if dc == 0 {
-                return 1.0;
-            }
-            let dpi = unsafe { GetDeviceCaps(dc, LOGPIXELSX as i32) };
-            unsafe {
-                ReleaseDC(0, dc);
-            }
-            if dpi > 0 {
-                (dpi as f32 / 96.0).max(0.25)
-            } else {
-                1.0
-            }
-        }
-
-        fn windows_primary_work_area() -> Option<(f32, f32, f32, f32)> {
-            let monitor = unsafe { MonitorFromWindow(0, MONITOR_DEFAULTTOPRIMARY) };
-            if monitor == 0 {
-                return None;
-            }
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                rcMonitor: RECT {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                },
-                rcWork: RECT {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                },
-                dwFlags: 0,
-            };
-            if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
-                return None;
-            }
-            let width = (info.rcWork.right - info.rcWork.left) as f32;
-            let height = (info.rcWork.bottom - info.rcWork.top) as f32;
-            if width <= 0.0 || height <= 0.0 {
-                return None;
-            }
-            Some((
-                info.rcWork.left as f32,
-                info.rcWork.top as f32,
-                width,
-                height,
-            ))
-        }
-
-        fn window_outer_size_for_inner(inner_size: [f32; 2], dpi_scale: f32) -> [f32; 2] {
-            let inner_width = (inner_size[0] * dpi_scale).round().max(1.0);
-            let inner_height = (inner_size[1] * dpi_scale).round().max(1.0);
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: inner_width as i32,
-                bottom: inner_height as i32,
-            };
-            if unsafe { AdjustWindowRectEx(&mut rect, WS_OVERLAPPEDWINDOW, 0, WS_EX_APPWINDOW) }
-                == 0
-            {
-                return [inner_width, inner_height];
-            }
-            [
-                (rect.right - rect.left).max(1) as f32,
-                (rect.bottom - rect.top).max(1) as f32,
-            ]
-        }
-
-        if let Some((work_left, work_top, work_width_px, work_height_px)) =
-            windows_primary_work_area()
-        {
-            let dpi_scale = windows_system_dpi_scale();
-            let work_width = work_width_px / dpi_scale;
-            let work_height = work_height_px / dpi_scale;
-            let width = SETTINGS_WINDOW_SIZE[0].min((work_width - 32.0).max(1.0));
-            let min_width = SETTINGS_MIN_WINDOW_SIZE[0].min(width);
-            let outer_for_width = window_outer_size_for_inner([width, work_height], dpi_scale);
-            let chrome_height = (outer_for_width[1] - work_height_px).max(0.0);
-            let height = ((work_height_px - chrome_height).max(1.0) / dpi_scale).min(work_height);
-            let min_height = SETTINGS_MIN_WINDOW_SIZE[1].min(height);
-            let inner_size = [width, height];
-            let outer_size = window_outer_size_for_inner(inner_size, dpi_scale);
-            let x = work_left + ((work_width_px - outer_size[0]) * 0.5).max(0.0);
-            let y = work_top;
-            return SettingsWindowPlacement {
-                inner_size,
-                min_inner_size: [min_width, min_height],
-                position: Some(egui::pos2(x / dpi_scale, y / dpi_scale)),
-            };
-        }
-    }
-
-    SettingsWindowPlacement {
-        inner_size: SETTINGS_WINDOW_SIZE,
-        min_inner_size: SETTINGS_MIN_WINDOW_SIZE,
-        position: None,
-    }
-}
-
 #[cfg(windows)]
 fn sync_window_dwm_chrome(frame: &eframe::Frame, palette: pinyin_ime::ui_theme::UiPalette) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -2758,15 +2679,14 @@ fn sync_window_dwm_chrome(frame: &eframe::Frame, palette: pinyin_ime::ui_theme::
 fn sync_window_dwm_chrome(_frame: &eframe::Frame, _palette: pinyin_ime::ui_theme::UiPalette) {}
 
 fn settings_viewport() -> egui::ViewportBuilder {
-    let placement = recommended_settings_window_placement();
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size(placement.inner_size)
-        .with_min_inner_size(placement.min_inner_size)
-        .with_title(WINDOW_TITLE);
-    if let Some(position) = placement.position {
-        viewport = viewport.with_position(position);
-    }
-    viewport
+    let placement = pinyin_ime::ui_theme::window_placement_for_cursor(
+        SETTINGS_WINDOW_SIZE,
+        SETTINGS_MIN_WINDOW_SIZE,
+    );
+    pinyin_ime::ui_theme::apply_window_placement(
+        egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+        placement,
+    )
 }
 
 #[cfg(windows)]

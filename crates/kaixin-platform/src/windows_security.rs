@@ -34,6 +34,287 @@ pub fn generate_capability_token() -> std::io::Result<String> {
 }
 
 #[cfg(windows)]
+struct LocalFreeGuard(*mut std::ffi::c_void);
+
+#[cfg(windows)]
+impl Drop for LocalFreeGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                windows_sys::Win32::Foundation::LocalFree(self.0);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn current_process_token() -> std::io::Result<crate::win_handle::OwnedWinHandle> {
+    use crate::win_handle::OwnedWinHandle;
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut raw_token = 0;
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    unsafe { OwnedWinHandle::from_raw(raw_token) }
+}
+
+#[cfg(windows)]
+fn token_information(
+    token: windows_sys::Win32::Foundation::HANDLE,
+    class: windows_sys::Win32::Security::TOKEN_INFORMATION_CLASS,
+) -> std::io::Result<Vec<usize>> {
+    use windows_sys::Win32::Security::GetTokenInformation;
+
+    let mut needed = 0;
+    unsafe { GetTokenInformation(token, class, std::ptr::null_mut(), 0, &mut needed) };
+    if needed == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut buffer = vec![0usize; (needed as usize).div_ceil(std::mem::size_of::<usize>())];
+    if unsafe {
+        GetTokenInformation(
+            token,
+            class,
+            buffer.as_mut_ptr().cast(),
+            needed,
+            &mut needed,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(buffer)
+}
+
+#[cfg(windows)]
+fn sid_to_string(sid: windows_sys::Win32::Foundation::PSID) -> std::io::Result<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+
+    let mut sid_text = std::ptr::null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut sid_text) } == 0 || sid_text.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let value = unsafe {
+        let mut len = 0;
+        while *sid_text.add(len) != 0 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(sid_text, len));
+        let _ = LocalFree(sid_text.cast());
+        text
+    };
+    if value.is_empty() {
+        return Err(std::io::Error::other("converted SID string is empty"));
+    }
+    Ok(value)
+}
+
+#[cfg(windows)]
+fn current_user_sid_string() -> std::io::Result<String> {
+    use windows_sys::Win32::Security::{TokenUser, TOKEN_USER};
+
+    let token = current_process_token()?;
+    let buffer = token_information(token.as_raw(), TokenUser)?;
+    let token_user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+    sid_to_string(token_user.User.Sid)
+}
+
+#[cfg(windows)]
+fn current_logon_sid_string() -> std::io::Result<String> {
+    use windows_sys::Win32::Security::{TokenLogonSid, TOKEN_GROUPS};
+
+    let token = current_process_token()?;
+    let buffer = token_information(token.as_raw(), TokenLogonSid)?;
+    let groups = unsafe { &*buffer.as_ptr().cast::<TOKEN_GROUPS>() };
+    if groups.GroupCount == 0 {
+        return Err(std::io::Error::other("current token has no logon SID"));
+    }
+    sid_to_string(groups.Groups[0].Sid)
+}
+
+#[cfg(windows)]
+fn security_descriptor_from_sddl(sddl_text: &str) -> std::io::Result<*mut std::ffi::c_void> {
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+
+    let sddl: Vec<u16> = sddl_text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut descriptor = std::ptr::null_mut();
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        )
+    } == 0
+        || descriptor.is_null()
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(descriptor)
+}
+
+#[cfg(windows)]
+fn current_user_file_sddl() -> std::io::Result<String> {
+    let user_sid = current_user_sid_string()?;
+    Ok(format!(
+        "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user_sid})S:(ML;;NW;;;ME)"
+    ))
+}
+
+#[cfg(windows)]
+fn local_user_mutex_sddl() -> std::io::Result<String> {
+    let user_sid = current_user_sid_string()?;
+    Ok(format!(
+        "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user_sid})S:(ML;;NW;;;LW)"
+    ))
+}
+
+/// Persistent file security descriptor keyed to the current `TokenUser` SID
+/// (rather than an ephemeral per-boot `TokenLogonSid`).
+#[cfg(windows)]
+pub struct CurrentUserFileSecurity {
+    attrs: windows_sys::Win32::Security::SECURITY_ATTRIBUTES,
+    descriptor: *mut std::ffi::c_void,
+}
+
+#[cfg(windows)]
+impl CurrentUserFileSecurity {
+    pub fn new() -> std::io::Result<Self> {
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+
+        let sddl_text = current_user_file_sddl()?;
+        let descriptor = security_descriptor_from_sddl(&sddl_text)?;
+        Ok(Self {
+            attrs: SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor,
+                bInheritHandle: 0,
+            },
+            descriptor,
+        })
+    }
+
+    pub fn as_ptr(&self) -> *const windows_sys::Win32::Security::SECURITY_ATTRIBUTES {
+        &self.attrs
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CurrentUserFileSecurity {
+    fn drop(&mut self) {
+        if !self.descriptor.is_null() {
+            unsafe { windows_sys::Win32::Foundation::LocalFree(self.descriptor) };
+        }
+    }
+}
+
+/// Mutex security descriptor granting SYSTEM, Builtin Administrators, and the
+/// current `TokenUser` SID full access with a Low-IL mandatory label so an
+/// elevated first-launch instance remains accessible to Medium/Low-IL peers.
+#[cfg(windows)]
+pub struct LocalUserMutexSecurity {
+    attrs: windows_sys::Win32::Security::SECURITY_ATTRIBUTES,
+    descriptor: *mut std::ffi::c_void,
+}
+
+#[cfg(windows)]
+impl LocalUserMutexSecurity {
+    pub fn new() -> std::io::Result<Self> {
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+
+        let sddl_text = local_user_mutex_sddl()?;
+        let descriptor = security_descriptor_from_sddl(&sddl_text)?;
+        Ok(Self {
+            attrs: SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor,
+                bInheritHandle: 0,
+            },
+            descriptor,
+        })
+    }
+
+    pub fn as_ptr(&self) -> *const windows_sys::Win32::Security::SECURITY_ATTRIBUTES {
+        &self.attrs
+    }
+}
+
+#[cfg(windows)]
+impl Drop for LocalUserMutexSecurity {
+    fn drop(&mut self) {
+        if !self.descriptor.is_null() {
+            unsafe { windows_sys::Win32::Foundation::LocalFree(self.descriptor) };
+        }
+    }
+}
+
+/// Replaces a file's protected DACL with persistent `TokenUser` permissions so
+/// files previously locked to a stale `TokenLogonSid` can be healed by their
+/// owner (who implicitly holds `WRITE_DAC`).
+#[cfg(windows)]
+pub fn repair_file_dacl_to_current_user(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Security::Authorization::{SetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+
+    let user_sid = current_user_sid_string()?;
+    let sddl_text = format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{user_sid})");
+    let descriptor = LocalFreeGuard(security_descriptor_from_sddl(&sddl_text)?);
+
+    let mut dacl_present = 0;
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut dacl_defaulted = 0;
+    if unsafe {
+        GetSecurityDescriptorDacl(
+            descriptor.0,
+            &mut dacl_present,
+            &mut dacl,
+            &mut dacl_defaulted,
+        )
+    } == 0
+        || dacl_present == 0
+        || dacl.is_null()
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let wide_path: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            wide_path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            dacl,
+            std::ptr::null(),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn repair_file_dacl_to_current_user(_path: &std::path::Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
 pub struct LocalLogonPipeSecurity {
     attrs: windows_sys::Win32::Security::SECURITY_ATTRIBUTES,
     descriptor: *mut std::ffi::c_void,
@@ -67,100 +348,36 @@ impl LocalLogonPipeSecurity {
     }
 
     fn with_mode(mode: PipeSecurityMode) -> std::io::Result<Self> {
-        use crate::win_handle::OwnedWinHandle;
-        use windows_sys::Win32::Foundation::LocalFree;
-        use windows_sys::Win32::Security::Authorization::{
-            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            SDDL_REVISION_1,
-        };
-        use windows_sys::Win32::Security::{
-            GetTokenInformation, TokenLogonSid, SECURITY_ATTRIBUTES, TOKEN_GROUPS, TOKEN_QUERY,
-        };
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
-        let mut raw_token = 0;
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) } == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let token = unsafe { OwnedWinHandle::from_raw(raw_token) }?;
-        let mut needed = 0;
-        unsafe {
-            GetTokenInformation(
-                token.as_raw(),
-                TokenLogonSid,
-                std::ptr::null_mut(),
-                0,
-                &mut needed,
-            )
-        };
-        if needed == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let mut buffer = vec![0u8; needed as usize];
-        if unsafe {
-            GetTokenInformation(
-                token.as_raw(),
-                TokenLogonSid,
-                buffer.as_mut_ptr().cast(),
-                needed,
-                &mut needed,
-            )
-        } == 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-        let groups = unsafe { &*buffer.as_ptr().cast::<TOKEN_GROUPS>() };
-        if groups.GroupCount == 0 {
-            return Err(std::io::Error::other("current token has no logon SID"));
-        }
-        let mut sid_text = std::ptr::null_mut();
-        if unsafe { ConvertSidToStringSidW(groups.Groups[0].Sid, &mut sid_text) } == 0
-            || sid_text.is_null()
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-        let sid = unsafe {
-            let mut len = 0;
-            while *sid_text.add(len) != 0 {
-                len += 1;
-            }
-            let value = String::from_utf16_lossy(std::slice::from_raw_parts(sid_text, len));
-            LocalFree(sid_text.cast());
-            value
-        };
+        let sid = current_logon_sid_string()?;
         let sddl_text = match mode {
             PipeSecurityMode::LowIntegrityDesktop => {
+                let user_sid = current_user_sid_string()?;
                 // No Everyone / ALL APPLICATION PACKAGES grant: full engine
                 // commands (learning, clipboard, shutdown) remain outside
-                // AppContainer boundaries.
-                format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)")
+                // AppContainer boundaries. Including `TokenUser` allows
+                // same-user UAC split-token clients (verified via
+                // TokenLinkedToken on every request) while denying network
+                // logons.
+                format!(
+                    "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{sid})(A;;GRGW;;;{user_sid})S:(ML;;NW;;;LW)"
+                )
             }
             PipeSecurityMode::SandboxReadOnly => {
+                let user_sid = current_user_sid_string()?;
                 // Dedicated read-only query pipe for AppContainer hosts such as
                 // Win10 Start Menu / SearchApp / UWP. Network logons stay denied
                 // and every request is further confined to the same user session.
                 format!(
-                    "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{sid})(A;;GRGW;;;S-1-15-2-1)(A;;GRGW;;;S-1-15-2-2)S:(ML;;NW;;;LW)"
+                    "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GRGW;;;{sid})(A;;GRGW;;;{user_sid})(A;;GRGW;;;S-1-15-2-1)(A;;GRGW;;;S-1-15-2-2)S:(ML;;NW;;;LW)"
                 )
             }
             PipeSecurityMode::MediumDesktop => {
                 format!("D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{sid})S:(ML;;NW;;;ME)")
             }
         };
-        let sddl: Vec<u16> = sddl_text.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut descriptor = std::ptr::null_mut();
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                std::ptr::null_mut(),
-            )
-        } == 0
-            || descriptor.is_null()
-        {
-            return Err(std::io::Error::last_os_error());
-        }
+        let descriptor = security_descriptor_from_sddl(&sddl_text)?;
         Ok(Self {
             attrs: SECURITY_ATTRIBUTES {
                 nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -195,44 +412,80 @@ pub fn verify_ime_sandbox_pipe_client(
 }
 
 #[cfg(windows)]
+fn query_linked_token(
+    token: windows_sys::Win32::Foundation::HANDLE,
+) -> Option<crate::win_handle::OwnedWinHandle> {
+    use crate::win_handle::OwnedWinHandle;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenLinkedToken, TOKEN_LINKED_TOKEN};
+
+    let mut linked = TOKEN_LINKED_TOKEN { LinkedToken: 0 };
+    let mut needed = 0u32;
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenLinkedToken,
+            (&mut linked as *mut TOKEN_LINKED_TOKEN).cast(),
+            std::mem::size_of::<TOKEN_LINKED_TOKEN>() as u32,
+            &mut needed,
+        )
+    };
+    if ok == 0 || linked.LinkedToken == 0 {
+        return None;
+    }
+    unsafe { OwnedWinHandle::from_raw(linked.LinkedToken) }.ok()
+}
+
+#[cfg(windows)]
+fn tokens_match_auth_id(
+    left: windows_sys::Win32::Foundation::HANDLE,
+    right: windows_sys::Win32::Foundation::HANDLE,
+) -> bool {
+    use windows_sys::Win32::Security::{TokenStatistics, TOKEN_STATISTICS};
+
+    let (Ok(left_stats), Ok(right_stats)) = (
+        token_information(left, TokenStatistics),
+        token_information(right, TokenStatistics),
+    ) else {
+        return false;
+    };
+    let left_id = unsafe { (*left_stats.as_ptr().cast::<TOKEN_STATISTICS>()).AuthenticationId };
+    let right_id = unsafe { (*right_stats.as_ptr().cast::<TOKEN_STATISTICS>()).AuthenticationId };
+    left_id.HighPart == right_id.HighPart && left_id.LowPart == right_id.LowPart
+}
+
+#[cfg(windows)]
+fn tokens_match_logon_or_auth_id(
+    left: windows_sys::Win32::Foundation::HANDLE,
+    right: windows_sys::Win32::Foundation::HANDLE,
+) -> bool {
+    use windows_sys::Win32::Security::{EqualSid, TokenLogonSid, TOKEN_GROUPS};
+
+    if let (Ok(left_sid), Ok(right_sid)) = (
+        token_information(left, TokenLogonSid),
+        token_information(right, TokenLogonSid),
+    ) {
+        let left_groups = unsafe { &*left_sid.as_ptr().cast::<TOKEN_GROUPS>() };
+        let right_groups = unsafe { &*right_sid.as_ptr().cast::<TOKEN_GROUPS>() };
+        if left_groups.GroupCount != 0 && right_groups.GroupCount != 0 {
+            return unsafe { EqualSid(left_groups.Groups[0].Sid, right_groups.Groups[0].Sid) != 0 };
+        }
+    }
+    tokens_match_auth_id(left, right)
+}
+
+#[cfg(windows)]
 fn verify_ime_pipe_client_inner(
     pipe: windows_sys::Win32::Foundation::HANDLE,
     allow_app_container: bool,
 ) -> std::io::Result<()> {
     use crate::win_handle::OwnedWinHandle;
     use windows_sys::Win32::Security::{
-        EqualSid, GetTokenInformation, RevertToSelf, TokenIsAppContainer, TokenLogonSid,
-        TokenSessionId, TokenStatistics, TokenUser, TOKEN_GROUPS, TOKEN_QUERY, TOKEN_STATISTICS,
-        TOKEN_USER,
+        EqualSid, RevertToSelf, TokenIsAppContainer, TokenLogonSid, TokenSessionId, TokenUser,
+        TOKEN_GROUPS, TOKEN_QUERY, TOKEN_USER,
     };
     use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
-    use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
-    };
-    fn information(
-        token: isize,
-        class: windows_sys::Win32::Security::TOKEN_INFORMATION_CLASS,
-    ) -> std::io::Result<Vec<usize>> {
-        let mut needed = 0;
-        unsafe { GetTokenInformation(token, class, std::ptr::null_mut(), 0, &mut needed) };
-        if needed == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let mut buffer = vec![0usize; (needed as usize).div_ceil(std::mem::size_of::<usize>())];
-        if unsafe {
-            GetTokenInformation(
-                token,
-                class,
-                buffer.as_mut_ptr().cast(),
-                needed,
-                &mut needed,
-            )
-        } == 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(buffer)
-    }
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+
     struct Revert;
     impl Drop for Revert {
         fn drop(&mut self) {
@@ -242,27 +495,28 @@ fn verify_ime_pipe_client_inner(
             }
         }
     }
-    let mut raw = 0;
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let server = unsafe { OwnedWinHandle::from_raw(raw) }?;
-    let server_sid = information(server.as_raw(), TokenLogonSid)?;
-    let server_user = information(server.as_raw(), TokenUser)?;
-    let server_session = information(server.as_raw(), TokenSessionId)?;
-    if unsafe { ImpersonateNamedPipeClient(pipe) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let _revert = Revert;
-    raw = 0;
-    if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut raw) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let client = unsafe { OwnedWinHandle::from_raw(raw) }?;
-    let client_sid = information(client.as_raw(), TokenLogonSid).ok();
-    let client_user = information(client.as_raw(), TokenUser)?;
-    let client_session = information(client.as_raw(), TokenSessionId)?;
-    let app_container = information(client.as_raw(), TokenIsAppContainer)?;
+
+    let server = current_process_token()?;
+    let server_sid = token_information(server.as_raw(), TokenLogonSid)?;
+    let server_user = token_information(server.as_raw(), TokenUser)?;
+    let server_session = token_information(server.as_raw(), TokenSessionId)?;
+
+    let client = {
+        if unsafe { ImpersonateNamedPipeClient(pipe) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let _revert = Revert;
+        let mut raw = 0;
+        if unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut raw) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        unsafe { OwnedWinHandle::from_raw(raw) }?
+    };
+
+    let client_sid = token_information(client.as_raw(), TokenLogonSid).ok();
+    let client_user = token_information(client.as_raw(), TokenUser)?;
+    let client_session = token_information(client.as_raw(), TokenSessionId)?;
+    let app_container = token_information(client.as_raw(), TokenIsAppContainer)?;
     let server_groups = unsafe { &*server_sid.as_ptr().cast::<TOKEN_GROUPS>() };
     let server_token_user = unsafe { &*server_user.as_ptr().cast::<TOKEN_USER>() };
     let client_token_user = unsafe { &*client_user.as_ptr().cast::<TOKEN_USER>() };
@@ -270,32 +524,34 @@ fn verify_ime_pipe_client_inner(
         unsafe { EqualSid(server_token_user.User.Sid, client_token_user.User.Sid) != 0 };
     // These information classes return a DWORD (not a pointer-sized value).
     let session = |value: &[usize]| unsafe { *value.as_ptr().cast::<u32>() };
+    let same_session = session(&server_session) == session(&client_session);
     let is_app_container = session(&app_container) != 0;
     let client_groups = client_sid
         .as_ref()
         .map(|sid| unsafe { &*sid.as_ptr().cast::<TOKEN_GROUPS>() });
-    let same_logon = match client_groups {
+    let mut same_logon = match client_groups {
         Some(groups) if server_groups.GroupCount != 0 && groups.GroupCount != 0 => unsafe {
             EqualSid(server_groups.Groups[0].Sid, groups.Groups[0].Sid) != 0
         },
         _ if allow_app_container && is_app_container => {
             // Identify the logon session even when the sandbox token omits the logon SID.
-            let server_stats = information(server.as_raw(), TokenStatistics)?;
-            let client_stats = information(client.as_raw(), TokenStatistics)?;
-            let logon_id = |stats: &[usize]| unsafe {
-                (*stats.as_ptr().cast::<TOKEN_STATISTICS>()).AuthenticationId
-            };
-            let server_id = logon_id(&server_stats);
-            let client_id = logon_id(&client_stats);
-            server_id.HighPart == client_id.HighPart && server_id.LowPart == client_id.LowPart
+            tokens_match_auth_id(server.as_raw(), client.as_raw())
         }
         _ => false,
     };
-    if !same_user
-        || !same_logon
-        || session(&server_session) != session(&client_session)
-        || (!allow_app_container && is_app_container)
-    {
+    if same_user && same_session && !same_logon {
+        // Allow same-user UAC split-token clients (e.g. Medium-IL engine
+        // serving an elevated High-IL app, or vice versa) when either token's
+        // linked UAC sibling matches the peer's logon SID / AuthenticationId.
+        let server_linked_matches = query_linked_token(server.as_raw())
+            .is_some_and(|linked| tokens_match_logon_or_auth_id(linked.as_raw(), client.as_raw()));
+        let client_linked_matches = !server_linked_matches
+            && query_linked_token(client.as_raw()).is_some_and(|linked| {
+                tokens_match_logon_or_auth_id(linked.as_raw(), server.as_raw())
+            });
+        same_logon = server_linked_matches || client_linked_matches;
+    }
+    if !same_user || !same_logon || !same_session || (!allow_app_container && is_app_container) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "engine client identity denied",
@@ -715,5 +971,107 @@ mod pipe_tests {
             &capability,
             std::str::from_utf8(&wrong).unwrap()
         ));
+    }
+
+    #[test]
+    fn current_user_file_and_mutex_security_use_token_user_not_logon_sid() {
+        let user_sid = current_user_sid_string().expect("current TokenUser SID");
+        let logon_sid = current_logon_sid_string().expect("current TokenLogonSid");
+        assert_ne!(user_sid, logon_sid);
+
+        let file_sddl = current_user_file_sddl().expect("file SDDL");
+        assert!(
+            file_sddl.contains(&format!("(A;;GA;;;{user_sid})")),
+            "file SDDL must grant TokenUser: {file_sddl}"
+        );
+        assert!(
+            !file_sddl.contains(&logon_sid) && !file_sddl.contains("S-1-5-5-"),
+            "file SDDL must not depend on ephemeral TokenLogonSid: {file_sddl}"
+        );
+        assert!(file_sddl.contains("(D;;GA;;;NU)"));
+        assert!(file_sddl.ends_with("S:(ML;;NW;;;ME)"));
+        let _file_security = CurrentUserFileSecurity::new().expect("CurrentUserFileSecurity");
+
+        let mutex_sddl = local_user_mutex_sddl().expect("mutex SDDL");
+        assert!(mutex_sddl.contains(&format!("(A;;GA;;;{user_sid})")));
+        assert!(!mutex_sddl.contains(&logon_sid));
+        assert!(mutex_sddl.ends_with("S:(ML;;NW;;;LW)"));
+        let _mutex_security = LocalUserMutexSecurity::new().expect("LocalUserMutexSecurity");
+    }
+
+    #[test]
+    fn repair_file_dacl_to_current_user_heals_stale_logon_sid_file() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::Security::Authorization::{SetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::{
+            GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+            PROTECTED_DACL_SECURITY_INFORMATION,
+        };
+
+        struct TempFileCleanup(std::path::PathBuf);
+        impl Drop for TempFileCleanup {
+            fn drop(&mut self) {
+                let _ = repair_file_dacl_to_current_user(&self.0);
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "kaixin_dacl_repair_{}_{}.dat",
+            std::process::id(),
+            stamp
+        ));
+        let _cleanup = TempFileCleanup(path.clone());
+        std::fs::write(&path, b"persistent-capability-payload").unwrap();
+
+        // Simulate a stale per-boot TokenLogonSid DACL that locks out the current logon session.
+        let stale_descriptor =
+            LocalFreeGuard(security_descriptor_from_sddl("D:P(A;;GA;;;S-1-5-5-0-999999)").unwrap());
+        let mut dacl_present = 0;
+        let mut dacl: *mut ACL = null_mut();
+        let mut dacl_defaulted = 0;
+        assert_ne!(
+            unsafe {
+                GetSecurityDescriptorDacl(
+                    stale_descriptor.0,
+                    &mut dacl_present,
+                    &mut dacl,
+                    &mut dacl_defaulted,
+                )
+            },
+            0
+        );
+        assert_ne!(dacl_present, 0);
+        assert!(!dacl.is_null());
+
+        let wide_path: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let status = unsafe {
+            SetNamedSecurityInfoW(
+                wide_path.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                dacl,
+                null(),
+            )
+        };
+        assert_eq!(status, ERROR_SUCCESS);
+
+        let err = std::fs::read(&path).expect_err("stale logon SID DACL should deny read");
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+
+        repair_file_dacl_to_current_user(&path).expect("owner WRITE_DAC should repair file");
+        let restored = std::fs::read(&path).expect("repaired file must be readable again");
+        assert_eq!(restored, b"persistent-capability-payload");
     }
 }

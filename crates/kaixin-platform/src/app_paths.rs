@@ -11,8 +11,83 @@ fn non_empty_env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+#[cfg(windows)]
+fn known_local_app_data_dir() -> Option<PathBuf> {
+    use std::ffi::{c_void, OsString};
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::core::{GUID, HRESULT, PWSTR};
+    use windows_sys::Win32::Foundation::{FreeLibrary, HANDLE, HMODULE, S_OK};
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    };
+    use windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData;
+
+    struct LibraryGuard(HMODULE);
+    impl Drop for LibraryGuard {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe {
+                    let _ = FreeLibrary(self.0);
+                }
+            }
+        }
+    }
+
+    type RawProcFn = unsafe extern "system" fn() -> isize;
+    type ShGetKnownFolderPathFn =
+        unsafe extern "system" fn(*const GUID, u32, HANDLE, *mut PWSTR) -> HRESULT;
+    type CoTaskMemFreeFn = unsafe extern "system" fn(*const c_void);
+
+    let shell32_name: Vec<u16> = "shell32.dll\0".encode_utf16().collect();
+    let ole32_name: Vec<u16> = "ole32.dll\0".encode_utf16().collect();
+    let shell32 = LibraryGuard(unsafe {
+        LoadLibraryExW(shell32_name.as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32)
+    });
+    if shell32.0 == 0 {
+        return None;
+    }
+    let ole32 = LibraryGuard(unsafe {
+        LoadLibraryExW(ole32_name.as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32)
+    });
+    if ole32.0 == 0 {
+        return None;
+    }
+
+    let sh_proc = unsafe { GetProcAddress(shell32.0, c"SHGetKnownFolderPath".as_ptr().cast()) }?;
+    let free_proc = unsafe { GetProcAddress(ole32.0, c"CoTaskMemFree".as_ptr().cast()) }?;
+    let sh_get_known_folder_path =
+        unsafe { std::mem::transmute::<RawProcFn, ShGetKnownFolderPathFn>(sh_proc) };
+    let co_task_mem_free = unsafe { std::mem::transmute::<RawProcFn, CoTaskMemFreeFn>(free_proc) };
+
+    let mut raw_path: PWSTR = std::ptr::null_mut();
+    let hr = unsafe { sh_get_known_folder_path(&FOLDERID_LocalAppData, 0, 0, &mut raw_path) };
+    if raw_path.is_null() {
+        return None;
+    }
+    let resolved = if hr == S_OK {
+        let mut len = 0usize;
+        while unsafe { *raw_path.add(len) } != 0 {
+            len += 1;
+        }
+        let os = OsString::from_wide(unsafe { std::slice::from_raw_parts(raw_path, len) });
+        (!os.is_empty()).then(|| PathBuf::from(os))
+    } else {
+        None
+    };
+    unsafe {
+        co_task_mem_free(raw_path.cast());
+    }
+    resolved
+}
+
+#[cfg(not(windows))]
+fn known_local_app_data_dir() -> Option<PathBuf> {
+    None
+}
+
 fn local_data_root() -> Option<PathBuf> {
     non_empty_env_path("LOCALAPPDATA")
+        .or_else(known_local_app_data_dir)
         .or_else(|| non_empty_env_path("USERPROFILE").map(|dir| dir.join("AppData").join("Local")))
         .or_else(|| non_empty_env_path("TEMP"))
         .or_else(|| non_empty_env_path("TMP"))
@@ -72,4 +147,16 @@ fn utf16_units(bytes: &[u8], little_endian: bool) -> Vec<u16> {
             }
         })
         .collect()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_folder_local_app_data_resolves_existing_directory() {
+        let dir = known_local_app_data_dir().expect("SHGetKnownFolderPath(LocalAppData)");
+        assert!(!dir.as_os_str().is_empty());
+        assert!(dir.is_dir(), "resolved LocalAppData must exist: {dir:?}");
+    }
 }

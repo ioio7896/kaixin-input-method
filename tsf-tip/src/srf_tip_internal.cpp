@@ -396,6 +396,8 @@ constexpr wchar_t kStateInputSequenceValue[] = L"InputSequence";
 constexpr wchar_t kStateFullShapeValue[] = L"FullShape";
 constexpr wchar_t kStateChinesePunctuationValue[] = L"ChinesePunctuation";
 constexpr wchar_t kStateInstallMaintenanceValue[] = L"InstallMaintenance";
+constexpr wchar_t kStateInstallMaintenanceTickValue[] = L"InstallMaintenanceTick";
+constexpr DWORD kInstallMaintenanceMaxAgeMs = 30 * 60 * 1000;
 constexpr wchar_t kTrayWindowClass[] = L"KaixinImeTrayWindow";
 constexpr wchar_t kTrayWindowTitle[] = L"\u5f00\u5fc3\u8f93\u5165\u6cd5\u6258\u76d8";
 constexpr UINT kTrayStateChangedMessage = WM_APP + 18;
@@ -567,9 +569,22 @@ void PublishTrayInputStatus(bool asciiMode, bool fullShape, bool chinesePunctuat
 bool InstallMaintenanceActive() {
   DWORD value = 0;
   DWORD cb = sizeof(value);
-  return RegGetValueW(HKEY_CURRENT_USER, kStateRegPath, kStateInstallMaintenanceValue,
-                      RRF_RT_REG_DWORD, nullptr, &value, &cb) == ERROR_SUCCESS &&
-         value != 0;
+  if (RegGetValueW(HKEY_CURRENT_USER, kStateRegPath, kStateInstallMaintenanceValue,
+                   RRF_RT_REG_DWORD, nullptr, &value, &cb) != ERROR_SUCCESS ||
+      value == 0) {
+    return false;
+  }
+
+  // A killed installer must not disable tray startup forever. Installers
+  // publish a boot-relative tick together with the flag; a missing or expired
+  // lease is treated as stale.
+  DWORD maintenanceTick = 0;
+  cb = sizeof(maintenanceTick);
+  if (RegGetValueW(HKEY_CURRENT_USER, kStateRegPath, kStateInstallMaintenanceTickValue,
+                   RRF_RT_REG_DWORD, nullptr, &maintenanceTick, &cb) != ERROR_SUCCESS) {
+    return false;
+  }
+  return GetTickCount() - maintenanceTick <= kInstallMaintenanceMaxAgeMs;
 }
 
 std::wstring ShortenForLog(const std::wstring& text, size_t maxUnits) {
@@ -1456,11 +1471,13 @@ bool TryGetTextExtRect(TfEditCookie ec, ITfContext* context, ITfRange* range, RE
   return SUCCEEDED(hr) && !clipped && IsUsableRect(*rect);
 }
 
-bool TryGetGuiCaretRect(RECT* rect) {
+bool TryGetGuiCaretRect(RECT* rect, HWND requiredRoot) {
   if (!rect) return false;
   GUITHREADINFO info = {};
   info.cbSize = sizeof(info);
   if (!GetGUIThreadInfo(0, &info)) return false;
+  if (requiredRoot && (!info.hwndCaret || GetAncestor(info.hwndCaret, GA_ROOT) != requiredRoot))
+    return false;
 
   if (info.hwndCaret) {
     *rect = info.rcCaret;
@@ -1468,6 +1485,7 @@ bool TryGetGuiCaretRect(RECT* rect) {
     if (IsUsableRect(*rect)) return true;
   }
 
+  if (requiredRoot) return false;
   POINT pt = {};
   if (!GetCaretPos(&pt)) return false;
 

@@ -418,7 +418,8 @@ class DirectTextRenderer {
       return;
     }
     if (!EnsureBrush(border, alpha)) return;
-    const float strokeDip = PixelsToDips(strokeWidthPx, m_frameDpi);
+    const float snappedStrokePx = std::max(1.0f, std::round(strokeWidthPx));
+    const float strokeDip = PixelsToDips(snappedStrokePx, m_frameDpi);
     const float halfStroke = strokeDip * 0.5f;
     D2D1_RECT_F dipRect = PixelRectToDipRect(rect, m_frameDpi);
     dipRect.left += halfStroke;
@@ -428,8 +429,9 @@ class DirectTextRenderer {
     if (dipRect.right <= dipRect.left || dipRect.bottom <= dipRect.top) return;
     const float maxR = std::min((dipRect.right - dipRect.left) * 0.5f,
                                 (dipRect.bottom - dipRect.top) * 0.5f);
-    const float r = std::clamp(PixelsToDips(std::max(0.0f, radiusPx), m_frameDpi) - halfStroke,
-                               0.0f, maxR);
+    const float snappedRadiusPx = std::round(std::max(0.0f, radiusPx));
+    const float r =
+        std::clamp(PixelsToDips(snappedRadiusPx, m_frameDpi) - halfStroke, 0.0f, maxR);
     m_renderTarget->DrawRoundedRectangle(D2D1::RoundedRect(dipRect, r, r), m_brush.Get(),
                                          strokeDip);
   }
@@ -468,7 +470,21 @@ class DirectTextRenderer {
                   float strokeWidthPx, float alpha = 1.0f) {
     if (!IsFrameActive() || strokeWidthPx <= 0.0f || alpha <= 0.001f) return;
     if (!EnsureBrush(color, alpha)) return;
-    const float strokeDip = PixelsToDips(strokeWidthPx, m_frameDpi);
+    const float snappedStrokePx = std::max(1.0f, std::round(strokeWidthPx));
+    const bool oddStroke = (static_cast<int>(snappedStrokePx) % 2) != 0;
+    auto snapAxis = [oddStroke](float coordPx) -> float {
+      return oddStroke ? (std::floor(coordPx) + 0.5f) : std::round(coordPx);
+    };
+    if (std::fabs(y1Px - y2Px) < 0.01f) {
+      const float snappedY = snapAxis(y1Px);
+      y1Px = snappedY;
+      y2Px = snappedY;
+    } else if (std::fabs(x1Px - x2Px) < 0.01f) {
+      const float snappedX = snapAxis(x1Px);
+      x1Px = snappedX;
+      x2Px = snappedX;
+    }
+    const float strokeDip = PixelsToDips(snappedStrokePx, m_frameDpi);
     m_renderTarget->DrawLine(
         D2D1::Point2F(PixelsToDips(x1Px, m_frameDpi), PixelsToDips(y1Px, m_frameDpi)),
         D2D1::Point2F(PixelsToDips(x2Px, m_frameDpi), PixelsToDips(y2Px, m_frameDpi)),

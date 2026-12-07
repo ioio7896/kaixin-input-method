@@ -186,7 +186,14 @@ mod win {
     unsafe fn create_single_instance_mutex() -> HANDLE {
         let mutex_name = pinyin_ime::ipc_service::engine_mutex_name_from_env();
         let name = wide(&mutex_name);
-        let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        // Grant the current TokenUser SID full access with a Low-IL SACL so
+        // Medium/Low-IL processes of the same user can still open the mutex
+        // even if an elevated High-IL process launched the engine first.
+        let security = pinyin_ime::windows_security::LocalUserMutexSecurity::new().ok();
+        let security_ptr = security
+            .as_ref()
+            .map_or(std::ptr::null(), |sec| sec.as_ptr());
+        let mutex = CreateMutexW(security_ptr, 0, name.as_ptr());
         if mutex == 0 {
             return 0;
         }

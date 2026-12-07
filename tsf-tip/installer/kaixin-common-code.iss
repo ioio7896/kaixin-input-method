@@ -2,6 +2,70 @@ var
   ComponentChecksReady: Boolean;
   MaintenanceStarted: Boolean;
   InstallRapidOcrPayloadComponent: Boolean;
+  SetupHealthCheckFailed: Boolean;
+
+function ActiveSetupVersion(Param: string): string;
+begin
+  Result := '{#KXAppVersion}';
+  StringChange(Result, '.', ',');
+end;
+
+function NormalizeInstallPath(const Path: string): string;
+var
+  Normalized: string;
+begin
+  Normalized := Trim(Path);
+  StringChange(Normalized, '/', '\');
+  if Normalized <> '' then
+    Normalized := ExpandFileName(Normalized);
+  Result := RemoveBackslashUnlessRoot(Normalized);
+end;
+
+function MatchesTrustedInstallPath(const Candidate, Trusted: string): Boolean;
+var
+  NormTrusted: string;
+begin
+  NormTrusted := NormalizeInstallPath(Trusted);
+  Result := (NormTrusted <> '') and (CompareText(Candidate, NormTrusted) = 0);
+end;
+
+function IsTrustedInstallDir(const Path: string): Boolean;
+var
+  Candidate: string;
+  EnvPf86, EnvPf, EnvLocal: string;
+begin
+  Candidate := NormalizeInstallPath(Path);
+  Result := False;
+  if Candidate = '' then
+    exit;
+  if MatchesTrustedInstallPath(Candidate, ExpandConstant('{commonpf32}\kaixin')) then begin
+    Result := True;
+    exit;
+  end;
+  if MatchesTrustedInstallPath(Candidate, ExpandConstant('{commonpf64}\kaixin')) then begin
+    Result := True;
+    exit;
+  end;
+  if MatchesTrustedInstallPath(Candidate, ExpandConstant('{localappdata}\Programs\kaixin')) then begin
+    Result := True;
+    exit;
+  end;
+  EnvPf86 := GetEnv('ProgramFiles(x86)');
+  if (EnvPf86 <> '') and MatchesTrustedInstallPath(Candidate, AddBackslash(EnvPf86) + 'kaixin') then begin
+    Result := True;
+    exit;
+  end;
+  EnvPf := GetEnv('ProgramFiles');
+  if (EnvPf <> '') and MatchesTrustedInstallPath(Candidate, AddBackslash(EnvPf) + 'kaixin') then begin
+    Result := True;
+    exit;
+  end;
+  EnvLocal := GetEnv('LOCALAPPDATA');
+  if (EnvLocal <> '') and MatchesTrustedInstallPath(Candidate, AddBackslash(EnvLocal) + 'Programs\kaixin') then begin
+    Result := True;
+    exit;
+  end;
+end;
 
 function CurrentInstallLogContains(const FileName: string; const Needle: string): Boolean;
 var
@@ -226,6 +290,7 @@ var
   MessageText: string;
 begin
   Result := True;
+  SetupHealthCheckFailed := False;
 
   if WizardSilent and (ExpandConstant('{param:ACCEPTTERMS|0}') <> '1') then
   begin
@@ -310,10 +375,23 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
+  AppDir: string;
   HelperExe: string;
   ResultCode: Integer;
 begin
   Result := '';
+  AppDir := ExpandConstant('{app}');
+  if not IsTrustedInstallDir(AppDir) then begin
+    Log('Refusing untrusted installation directory: ' + AppDir);
+    Result :=
+      '不支持安装到非受信任的自定义目录：' + AppDir + #13#10 + #13#10 +
+      '为确保 TSF 输入法安全权限与系统兼容，仅允许安装到以下受信任目录：' + #13#10 +
+      '  - ' + ExpandConstant('{commonpf32}\kaixin') + #13#10 +
+      '  - ' + ExpandConstant('{commonpf64}\kaixin') + #13#10 +
+      '  - ' + ExpandConstant('{localappdata}\Programs\kaixin') + #13#10 + #13#10 +
+      '请移除不合规的 /DIR 参数后重新运行安装程序。';
+    exit;
+  end;
   if not FileExists(ExpandConstant('{app}\srf_ime_setup.exe')) then exit;
   SetInstallMaintenance(True);
   try
@@ -329,21 +407,45 @@ end;
 function RunSetupHelper(const Params, Status: string; AsOriginalUser: Boolean): Integer;
 var
   Launched: Boolean;
-  SetupExe, AppDir: string;
+  SetupExe, AppDir, WarningText: string;
 begin
   WizardForm.StatusLabel.Caption := Status;
   WizardForm.FilenameLabel.Caption := '';
   WizardForm.StatusLabel.Update;
   AppDir := ExpandConstant('{app}');
   SetupExe := AddBackslash(AppDir) + 'srf_ime_setup.exe';
-  if AsOriginalUser then
-    Launched := ExecAsOriginalUser(SetupExe, Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Result)
-  else
+  if AsOriginalUser then begin
+    Launched := ExecAsOriginalUser(SetupExe, Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Result);
+    if not Launched then begin
+      Log('ExecAsOriginalUser failed (' + SysErrorMessage(Result) + '); falling back to Exec.');
+      Launched := Exec(SetupExe, Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Result);
+    end;
+  end else
     Launched := Exec(SetupExe, Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Result);
   if not Launched then
     RaiseException(Status + #13#10 + SysErrorMessage(Result));
-  { Exit 10 is the desktop health report from --report-setup-status. }
-  if (Result <> 0) and not ((Result = 10) and (Pos('--report-setup-status', Params) > 0)) then
+  if (Result = 10) and (Pos('--report-setup-status', Params) > 0) then begin
+    SetupHealthCheckFailed := True;
+    Log('Setup health check failed with exit code 10. Status=' + Status);
+    if not WizardSilent then begin
+#if KXMachineInstall
+      WarningText :=
+        '输入法文件与系统服务已部署，但当前用户的输入法启用或引擎自检未通过（退出码 10）。' + #13#10 + #13#10 +
+        '可能原因：当前桌面用户的语言列表未生效或引擎初始化异常。' + #13#10 +
+        '日志路径：' + ExpandConstant('{localappdata}\kaixin\install_user.log') + #13#10 + #13#10 +
+        '建议：查看日志，或从开始菜单运行「修复开心输入法」，必要时注销/重启后重试。';
+#else
+      WarningText :=
+        '输入法注册或环境自检未通过（退出码 10），开心输入法可能无法在系统语言栏中显示。' + #13#10 + #13#10 +
+        '提示：在全新 Windows 系统上，用户版安装程序无法单独完成系统级 TSF 注册；请先运行一次管理员版安装程序（kaixin-setup-*.exe）完成系统级注册。' + #13#10 +
+        '日志路径：' + ExpandConstant('{localappdata}\kaixin\install_user.log') + #13#10 + #13#10 +
+        '如需排查，也可从开始菜单运行「修复开心输入法」并查看上述日志。';
+#endif
+      MsgBox(WarningText, mbError, MB_OK);
+    end;
+    exit;
+  end;
+  if Result <> 0 then
     RaiseException(Status + #13#10 + '退出码 ' + IntToStr(Result) + #13#10 +
       '请查看安装目录的 install_machine.log 或桌面用户 %LOCALAPPDATA%\kaixin\install_user.log。');
 end;

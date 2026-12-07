@@ -2,9 +2,46 @@
 
 using namespace srf_tip_detail;
 
+#include "kaixin_tip_ffi.h"
 #include "wintranslator_protocol.h"
 
 namespace {
+
+static_assert(sizeof(wchar_t) == sizeof(uint16_t), "Windows UTF-16 wchar_t expected");
+
+void AssignUtf16Sink(void* ctx, const uint16_t* data, size_t len) {
+  if (!ctx) return;
+  auto* out = static_cast<std::wstring*>(ctx);
+  if (data && len > 0) {
+    out->assign(reinterpret_cast<const wchar_t*>(data), len);
+  } else {
+    out->clear();
+  }
+}
+
+void AssignStringBytesSink(void* ctx, const uint8_t* data, size_t len) {
+  if (!ctx) return;
+  auto* out = static_cast<std::string*>(ctx);
+  if (data && len > 0) {
+    out->assign(reinterpret_cast<const char*>(data), len);
+  } else {
+    out->clear();
+  }
+}
+
+std::wstring ReadLocalIniValue(const std::filesystem::path& iniPath, const wchar_t* section,
+                               const wchar_t* key, const wchar_t* fallback) {
+  const std::wstring rawPath = iniPath.wstring();
+  std::wstring value;
+  if (!rawPath.empty() && section && key &&
+      kx_tip_ini_read_value_from_file(reinterpret_cast<const uint16_t*>(rawPath.data()),
+                                      rawPath.size(), reinterpret_cast<const uint16_t*>(section),
+                                      wcslen(section), reinterpret_cast<const uint16_t*>(key),
+                                      wcslen(key), AssignUtf16Sink, &value)) {
+    return value;
+  }
+  return fallback ? std::wstring(fallback) : std::wstring();
+}
 
 class SrfScopedPerfTimer {
  public:
@@ -30,54 +67,7 @@ bool IsShiftedDirectSymbolText(const std::wstring& text) {
   return IsDirectInsertPreferredChar(ch);
 }
 
-std::wstring JsonEscapeTranslationText(const std::wstring& text) {
-  std::wstring escaped;
-  escaped.reserve(text.size() + 16);
-  for (wchar_t ch : text) {
-    switch (ch) {
-      case L'\\':
-        escaped += L"\\\\";
-        break;
-      case L'\"':
-        escaped += L"\\\"";
-        break;
-      case L'\r':
-        escaped += L"\\r";
-        break;
-      case L'\n':
-        escaped += L"\\n";
-        break;
-      case L'\t':
-        escaped += L"\\t";
-        break;
-      default:
-        if (ch < 0x20) {
-          wchar_t encoded[7] = {};
-          swprintf_s(encoded, L"\\u%04x", static_cast<unsigned>(ch));
-          escaped += encoded;
-        } else {
-          escaped.push_back(ch);
-        }
-    }
-  }
-  return escaped;
-}
-
 std::atomic<unsigned long long> g_candidateTranslationRequestCounter{1};
-
-bool WideTextToUtf8(const std::wstring& text, std::string* output) {
-  if (!output) return false;
-  output->clear();
-  if (text.empty()) return true;
-  const int bytes =
-      WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
-                          nullptr, 0, nullptr, nullptr);
-  if (bytes <= 0) return false;
-  output->resize(static_cast<size_t>(bytes));
-  return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
-                             static_cast<int>(text.size()), output->data(), bytes, nullptr,
-                             nullptr) == bytes;
-}
 
 bool IsContinuousTranslateFlagPresent() {
   static std::atomic<ULONGLONG> lastCheckedTick{0};
@@ -116,10 +106,8 @@ bool IsTranslatorLikelyAvailable() {
   wchar_t localRoot[MAX_PATH] = {};
   if (GetEnvironmentVariableW(L"LOCALAPPDATA", localRoot, MAX_PATH)) {
     const auto ini = std::filesystem::path(localRoot) / L"kaixin" / L"kaixin.ini";
-    wchar_t configured[MAX_PATH] = {};
-    GetPrivateProfileStringW(L"tools", L"wintranslator_path", L"", configured, MAX_PATH,
-                             ini.c_str());
-    if (configured[0] != L'\0' && GetFileAttributesW(configured) != INVALID_FILE_ATTRIBUTES) {
+    const std::wstring configured = ReadLocalIniValue(ini, L"tools", L"wintranslator_path", L"");
+    if (!configured.empty() && GetFileAttributesW(configured.c_str()) != INVALID_FILE_ATTRIBUTES) {
       return true;
     }
     const auto defaultHyMt =
@@ -175,15 +163,11 @@ bool LaunchCandidateTranslation(const std::wstring& text, HWND targetHwnd, uint6
                                  std::to_wstring(GetTickCount64()) + L"-" +
                                  std::to_wstring(counter);
   std::wstring target = L"auto-opposite", resultAction = L"show";
-  wchar_t localRoot[MAX_PATH] = {}, language[64] = {};
+  wchar_t localRoot[MAX_PATH] = {};
   if (GetEnvironmentVariableW(L"LOCALAPPDATA", localRoot, MAX_PATH)) {
     const auto ini = std::filesystem::path(localRoot) / L"kaixin" / L"kaixin.ini";
-    GetPrivateProfileStringW(L"tools", L"translate_target_language", L"auto-opposite", language, 64,
-                             ini.c_str());
-    target = language;
-    GetPrivateProfileStringW(L"tools", L"translate_result_action", L"show", language, 64,
-                             ini.c_str());
-    resultAction = language;
+    target = ReadLocalIniValue(ini, L"tools", L"translate_target_language", L"auto-opposite");
+    resultAction = ReadLocalIniValue(ini, L"tools", L"translate_result_action", L"show");
   }
   if (targetOverride && targetOverride[0] != L'\0') {
     target = targetOverride;
@@ -205,27 +189,39 @@ bool LaunchCandidateTranslation(const std::wstring& text, HWND targetHwnd, uint6
   }
   const std::wstring origin =
       (originOverride && originOverride[0] != L'\0') ? originOverride : L"kaixin-ime-candidate";
-  std::wstring caretJson;
+  KxTranslationRequestParams params = {};
+  params.request_id = reinterpret_cast<const uint16_t*>(requestId.data());
+  params.request_id_len = requestId.size();
+  params.text = reinterpret_cast<const uint16_t*>(effectiveText.data());
+  params.text_len = effectiveText.size();
+  params.target = reinterpret_cast<const uint16_t*>(target.data());
+  params.target_len = target.size();
+  params.origin = reinterpret_cast<const uint16_t*>(origin.data());
+  params.origin_len = origin.size();
+  params.result_action = reinterpret_cast<const uint16_t*>(resultAction.data());
+  params.result_action_len = resultAction.size();
+  params.target_hwnd = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(targetHwnd));
+  params.target_process_id = static_cast<uint32_t>(targetProcessId);
+  params.focus_generation = focusGeneration;
+  params.ephemeral = ephemeral;
   if (caretRect && (caretRect->left != 0 || caretRect->bottom != 0)) {
-    caretJson = L",\"caret_rect\":[" + std::to_wstring(caretRect->left) + L"," +
-                std::to_wstring(caretRect->top) + L"," + std::to_wstring(caretRect->right) + L"," +
-                std::to_wstring(caretRect->bottom) + L"]";
+    params.has_caret_rect = true;
+    params.caret_left = static_cast<int32_t>(caretRect->left);
+    params.caret_top = static_cast<int32_t>(caretRect->top);
+    params.caret_right = static_cast<int32_t>(caretRect->right);
+    params.caret_bottom = static_cast<int32_t>(caretRect->bottom);
   }
-  const std::wstring json =
-      L"{\"protocol_version\":" + std::to_wstring(wintranslator_protocol::kVersion) +
-      L",\"request_id\":\"" + requestId + L"\",\"action\":\"translate\",\"text\":\"" +
-      JsonEscapeTranslationText(effectiveText) + L"\",\"source\":\"auto\",\"target\":\"" +
-      JsonEscapeTranslationText(target) + L"\",\"origin\":\"" + JsonEscapeTranslationText(origin) +
-      L"\",\"target_hwnd\":" + std::to_wstring(reinterpret_cast<uintptr_t>(targetHwnd)) +
-      L",\"target_process_id\":" + std::to_wstring(targetProcessId) + L",\"result_action\":\"" +
-      JsonEscapeTranslationText(resultAction) + L"\",\"interactive\":true," +
-      L"\"presentation\":\"compact\",\"delivery\":\"show\"," + L"\"focus_generation\":" +
-      std::to_wstring(focusGeneration) + L",\"replace_selection\":false,\"ephemeral\":" +
-      (ephemeral ? L"true" : L"false") + caretJson + L"}";
   std::string request;
-  if (!WideTextToUtf8(json, &request)) return false;
-  if (request.size() + 1 > wintranslator_protocol::kMaximumRequestBytes) return false;
-  request.push_back('\n');
+  if (!kx_tip_build_translation_request_json(&params, AssignStringBytesSink, &request)) {
+    return false;
+  }
+  if (request.empty()) return false;
+  if (request.back() != '\n') {
+    if (request.size() + 1 > wintranslator_protocol::kMaximumRequestBytes) return false;
+    request.push_back('\n');
+  } else if (request.size() > wintranslator_protocol::kMaximumRequestBytes) {
+    return false;
+  }
 
   try {
     return StartDetachedBackgroundWorker([request = std::move(request), executable]() {
@@ -433,7 +429,7 @@ bool CSrfTip::WouldEatKey(UINT vk) {
 }
 
 HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lParam,
-                            bool shiftDown, bool* pHandled) {
+                            bool shiftDown, bool allowGameSelection, bool* pHandled) {
   SrfScopedPerfTimer perf(L"Key/ProcessKey");
   if (!pHandled) return E_POINTER;
   *pHandled = false;
@@ -441,6 +437,14 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
 
   RefreshKeyHotPathState();
   if (m_pureGameMode) return S_OK;
+  const bool gameConfirm =
+      m_gameChat.chatActive &&
+      (vk == VK_SPACE || (vk == VK_RETURN && !shiftDown && !HasCtrlOrAltDown() &&
+                          EffectiveGameEnterSelectCandidate()));
+  if (gameConfirm && !allowGameSelection) {
+    *pHandled = true;
+    return S_OK;
+  }
   const bool keyDownTransition = (lParam & 0x40000000) == 0;
   const bool allowImeHotkeys = ShouldHandleImeHotkeys();
   if (allowImeHotkeys && IsConfiguredHotkey(vk, m_config.input.traditionalHotkey)) {
@@ -665,7 +669,8 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
     auto applyClipboardQuickPageControl = [&](bool nextPage) -> bool {
       std::wstring target;
       if (!ClipboardQuickPageTarget(nextPage, target)) return false;
-      if (!target.empty()) clipboardQuickPageHr = ApplyClipboardQuickBatch(ec, pic, nextPage, target);
+      if (!target.empty())
+        clipboardQuickPageHr = ApplyClipboardQuickBatch(ec, pic, nextPage, target);
       return true;
     };
 
@@ -933,6 +938,7 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
         return S_OK;
       case VK_SPACE: {
         *pHandled = true;
+        if (gameConfirm) return ConfirmGameCandidate(ec, pic);
         const bool hadVisibleCandidates = !m_candidateView.candidates.empty();
         const SrfEngineState stateBefore = SrfTip_GetEngineState();
         if (selectionCandidatesReadyForCurrentReading()) {
@@ -947,6 +953,7 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
       }
       case VK_RETURN:
         *pHandled = true;
+        if (gameConfirm) return ConfirmGameCandidate(ec, pic);
         return CommitReadingText(ec, pic);
       default:
         break;

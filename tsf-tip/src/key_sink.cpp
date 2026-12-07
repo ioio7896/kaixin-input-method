@@ -124,6 +124,8 @@ class CEditSessionProcessKey final : public ITfEditSession {
   CKeyEventSink* m_sink = nullptr;
   bool m_pending = true;
   std::uint64_t m_pendingGeneration = 0;
+  std::uint64_t m_gameSelectionRevision = 0;
+  SrfGameKeyCandidate m_gameKeyCandidate;
 
   void FinishPending() {
     if (!m_pending) return;
@@ -137,11 +139,13 @@ class CEditSessionProcessKey final : public ITfEditSession {
       : m_pTip(tip), m_vk(vk), m_lParam(lParam), m_shiftDown(shiftDown), m_sink(sink) {
     m_sink->AddRef();
     m_pendingGeneration = m_sink->m_pendingKeyEdits.Begin(GetTickCount64());
+    m_gameSelectionRevision = m_sink->m_gameSelectionRevision;
     m_pic = pic;
     m_foreground = GetForegroundWindow();
     if (m_pTip) {
       m_pTip->AddRef();
       m_focus = m_pTip->CaptureFocusSnapshot(pic);
+      m_gameKeyCandidate = m_pTip->CaptureGameKeyCandidate(vk);
     }
     if (m_pic) m_pic->AddRef();
   }
@@ -180,7 +184,12 @@ class CEditSessionProcessKey final : public ITfEditSession {
       return S_OK;
     m_handled = false;
     if (!m_pTip->EnsureEngineInputReady()) return S_OK;
-    return m_pTip->ProcessKey(ec, m_pic, m_vk, m_lParam, m_shiftDown, &m_handled);
+    const bool allowGameSelection =
+        m_gameSelectionRevision == m_sink->m_gameSelectionRevision ||
+        (!m_gameKeyCandidate.reading.empty() &&
+         m_gameKeyCandidate.StillSelected(m_pTip->CaptureGameKeyCandidate(m_vk)));
+    return m_pTip->ProcessKey(ec, m_pic, m_vk, m_lParam, m_shiftDown, allowGameSelection,
+                              &m_handled);
   }
 
   bool Consumed() const { return m_handled; }
@@ -296,6 +305,10 @@ STDMETHODIMP CKeyEventSink::OnKeyTraceDown(WPARAM wParam, LPARAM lParam) {
     return S_OK;
   }
   const bool repeated = (lParam & 0x40000000) != 0;
+  if (vk != VK_SPACE && vk != VK_RETURN) {
+    ++m_gameSelectionRevision;
+    m_pTip->m_pendingGameSelection.Cancel();
+  }
   if (m_traceAvailable) {
     m_pTip->m_shiftTapTracker.ObserveKeyDown(IsVkShift(vk), repeated, HasNonShiftModifiersDown(),
                                              IsMouseButtonDownNow(), GetTickCount64());
@@ -355,7 +368,7 @@ STDMETHODIMP CKeyEventSink::OnTestKeyDown(ITfContext* pic, WPARAM wParam, LPARAM
   if (m_traceAvailable && m_keyOwnership.PassDown(vk, (lParam & 0x40000000) != 0,
                                                   m_pTip->IsGameHotkeyPassthroughActive()))
     return S_OK;
-  if ((vk == VK_RETURN || vk == VK_ESCAPE) &&
+  if ((vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_SPACE) &&
       m_keyOwnership.ConsumeRepeat(vk, (lParam & 0x40000000) != 0,
                                    m_pTip->IsGameHotkeyPassthroughActive())) {
     *pfEaten = TRUE;
@@ -413,7 +426,7 @@ STDMETHODIMP CKeyEventSink::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lPa
   if (m_keyOwnership.PassDown(vk, (lParam & 0x40000000) != 0,
                               m_pTip->IsGameHotkeyPassthroughActive()))
     return S_OK;
-  if ((vk == VK_RETURN || vk == VK_ESCAPE) &&
+  if ((vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_SPACE) &&
       m_keyOwnership.ConsumeRepeat(vk, (lParam & 0x40000000) != 0,
                                    m_pTip->IsGameHotkeyPassthroughActive())) {
     *pfEaten = TRUE;

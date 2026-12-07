@@ -113,7 +113,9 @@ STDMETHODIMP CSrfCandidateListUIElement::IsShown(BOOL* pbShow) {
 
 STDMETHODIMP CSrfCandidateListUIElement::GetUpdatedFlags(DWORD* pdwFlags) {
   if (!pdwFlags) return E_POINTER;
-  *pdwFlags = m_updatedFlags;
+  // The local render cache no longer tracks diffs after Show(FALSE). A host
+  // taking over mid-composition must still read fresh strings, pages and selection.
+  *pdwFlags = m_hostRequestedShow ? m_updatedFlags : kAllCandidateFlags;
   return S_OK;
 }
 
@@ -213,6 +215,7 @@ STDMETHODIMP CSrfCandidateListUIElement::Abort() {
 }
 
 void CSrfCandidateListUIElement::OnCandidateInteractionStarted() {
+  if (m_tip) m_tip->m_pendingGameSelection.Cancel();
   if (m_tip && m_tip->m_candidateView.candidatesReading == m_tip->m_compositionState.reading) {
     // Mouse-down is already an interaction, even if the selected index is 0.
     // Freeze the selectable snapshot before an asynchronous batch can arrive.
@@ -482,8 +485,7 @@ HRESULT CSrfCandidateListUIElement::BeginOrUpdate() {
             : FALSE;
     if (SUCCEEDED(hr) && !show) {
       // A host taking over drawing starts reading after BeginUIElement.
-      m_updatedFlags = TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT | TF_CLUIE_SELECTION |
-                       TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
+      m_updatedFlags = kAllCandidateFlags;
       hr = manager->UpdateUIElement(m_uiElementId);
       SrfTsfDiagnosticLog(L"game-candidate.host", L"renderer=host reason=host_requested_hide");
     }
@@ -893,8 +895,7 @@ void CSrfCandidateListUIElement::RefreshWindow() {
   const bool pendingVisual = m_tip->CandidateViewPendingVisual();
   m_window.SetStyle(st);
   if (!m_renderCacheValid || !CandidateWindowStyleEquals(m_cachedStyle, st)) {
-    m_updatedFlags = TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT | TF_CLUIE_SELECTION | TF_CLUIE_STRING |
-                     TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
+    m_updatedFlags = kAllCandidateFlags;
   } else {
     DWORD flags = TF_CLUIE_DOCUMENTMGR;
     if (m_cachedRenderItems.size() != pageItems.size()) flags |= TF_CLUIE_COUNT;

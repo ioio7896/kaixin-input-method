@@ -51,6 +51,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
                                          const std::vector<std::wstring>* snapshotSkippedCandidates,
                                          bool explicitSelection) {
   const ULONGLONG commitStart = GetTickCount64();
+  m_pendingGameSelection.Cancel();
   const SrfGameCommitScope gameCommit(m_gameChat.chatPhase, m_gameChat.chatActive);
   const bool commitReading = idx == static_cast<size_t>(-1);
   auto snapshotOrCurrentReading = [&]() -> std::wstring {
@@ -581,10 +582,12 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
 }
 
 void CSrfTip::OnCandidateClicked(UINT indexInPage) {
+  m_pendingGameSelection.Cancel();
   if (m_candidateUi) m_candidateUi->OnCandidateClicked(indexInPage);
 }
 
 void CSrfTip::OnCandidateWheel(int wheelDelta) {
+  m_pendingGameSelection.Cancel();
   if (m_candidateUi) m_candidateUi->OnCandidateWheel(wheelDelta);
 }
 

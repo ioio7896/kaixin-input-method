@@ -10,26 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
-include!("retired_lexicons.generated.rs");
 include!("category_lexicons.generated.rs");
-
-pub fn is_retired_optional_lexicon_tag(tag: &str) -> bool {
-    RETIRED_OPTIONAL_LEXICON_TAGS
-        .iter()
-        .any(|retired| retired.eq_ignore_ascii_case(tag))
-        || tag == "药物2026"
-}
-
-pub fn is_retired_packaged_lexicon_path(path: &Path) -> bool {
-    RETIRED_PACKAGED_LEXICON_FILES
-        .iter()
-        .any(|relative| path.ends_with(Path::new(relative)))
-}
-
-/// Retirement applies only to optional dictionaries, never the main lexicon.
-pub fn is_retired_optional_lexicon_path(path: &Path) -> bool {
-    optional_lexicon_path_tag(path).is_some_and(|tag| is_retired_optional_lexicon_tag(&tag))
-}
 
 fn user_config_ini_path() -> Option<PathBuf> {
     crate::app_paths::config_ini_path()
@@ -133,7 +114,6 @@ pub fn should_reload_phrase_lexicon_from_ini() -> bool {
 fn parse_lexicon_section_bool(text: &str) -> HashMap<String, bool> {
     let mut out = HashMap::new();
     let mut section = "";
-    let mut config_version = 0;
     for raw in text.trim_start_matches('\u{feff}').lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
@@ -143,33 +123,24 @@ fn parse_lexicon_section_bool(text: &str) -> HashMap<String, bool> {
             section = line[1..line.len() - 1].trim();
             continue;
         }
+        if !section.eq_ignore_ascii_case("lexicon") {
+            continue;
+        }
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
-        if section.eq_ignore_ascii_case("general")
-            && k.trim().eq_ignore_ascii_case("config_version")
-        {
-            config_version = v.trim().parse().unwrap_or(0);
+        let key = k.trim().to_ascii_lowercase();
+        let Some(tag) = key.strip_prefix("lexicon_") else {
+            continue;
+        };
+        let val = v.trim().to_ascii_lowercase();
+        let on = matches!(val.as_str(), "1" | "true" | "yes" | "on");
+        let off = matches!(val.as_str(), "0" | "false" | "no" | "off");
+        if on {
+            out.insert(tag.to_string(), true);
+        } else if off {
+            out.insert(tag.to_string(), false);
         }
-        if section.eq_ignore_ascii_case("lexicon") {
-            let key = k.trim().to_ascii_lowercase();
-            let Some(tag) = key.strip_prefix("lexicon_") else {
-                continue;
-            };
-            let val = v.trim().to_ascii_lowercase();
-            let on = matches!(val.as_str(), "1" | "true" | "yes" | "on");
-            let off = matches!(val.as_str(), "0" | "false" | "no" | "off");
-            if on {
-                out.insert(tag.to_string(), true);
-            } else if off {
-                out.insert(tag.to_string(), false);
-            }
-        }
-    }
-    if config_version < kaixin_common::PEOPLE_NAMES_DEFAULT_ENABLED_SINCE
-        && out.get("people_names") == Some(&false)
-    {
-        out.remove("people_names");
     }
     out
 }
@@ -241,9 +212,6 @@ fn walk_optional_lexicon_files(dir: &Path, map: &mut BTreeMap<String, String>) -
         let Some(tag) = optional_lexicon_path_tag(&path) else {
             continue;
         };
-        if is_retired_optional_lexicon_tag(&tag) {
-            continue;
-        }
         let fname = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -261,9 +229,6 @@ fn lexicon_toggle_map() -> Option<HashMap<String, bool>> {
 }
 
 pub fn default_optional_lexicon_tag_enabled(tag: &str) -> bool {
-    if is_retired_optional_lexicon_tag(tag) {
-        return false;
-    }
     if let Some(enabled) = category_lexicon_default_enabled(tag) {
         return enabled;
     }
@@ -313,9 +278,6 @@ pub fn discover_optional_lexicon_info(root: &Path) -> Vec<OptionalLexiconInfo> {
             let Some(tag) = optional_lexicon_path_tag(&path) else {
                 continue;
             };
-            if is_retired_optional_lexicon_tag(&tag) {
-                continue;
-            }
             let item = items
                 .entry(tag.clone())
                 .or_insert_with(|| OptionalLexiconInfo {
@@ -436,9 +398,6 @@ pub fn resolve_optional_lexicon_tag_enabled(
     tag: &str,
     saved: impl Fn(&str) -> Option<bool>,
 ) -> bool {
-    if is_retired_optional_lexicon_tag(tag) {
-        return false;
-    }
     let default = default_optional_lexicon_tag_enabled(tag);
     let current = saved(tag);
     if let Some(enabled) = current.filter(|&enabled| enabled != default) {
@@ -488,13 +447,13 @@ pub fn has_custom_optional_lexicon_prefs() -> bool {
 
 fn has_custom_optional_lexicon_prefs_from_map(map: &HashMap<String, bool>) -> bool {
     !map.is_empty()
-        && (map.iter().any(|(tag, &enabled)| {
-            !is_retired_optional_lexicon_tag(tag)
-                && enabled != default_optional_lexicon_tag_enabled(tag)
-        }) || CATEGORY_LEXICON_TAGS.iter().any(|tag| {
-            optional_lexicon_tag_enabled_from_map(tag, map)
-                != default_optional_lexicon_tag_enabled(tag)
-        }))
+        && (map
+            .iter()
+            .any(|(tag, &enabled)| enabled != default_optional_lexicon_tag_enabled(tag))
+            || CATEGORY_LEXICON_TAGS.iter().any(|tag| {
+                optional_lexicon_tag_enabled_from_map(tag, map)
+                    != default_optional_lexicon_tag_enabled(tag)
+            }))
 }
 
 /// Return enabled names from a precomputed set using one settings-file read.
@@ -547,26 +506,16 @@ fn optional_lexicon_path_enabled(path: &Path, map: Option<&HashMap<String, bool>
 }
 
 #[cfg(test)]
-mod retirement_tests {
+mod tests {
     use super::*;
 
     #[test]
-    fn stale_enabled_switches_cannot_restore_retired_sources() {
+    fn people_names_explicit_disable_is_respected() {
         let map = parse_lexicon_section_bool(
-            "[lexicon]\nlexicon_animal=1\nlexicon_ai_and_machine_learning=1\n",
+            "[general]\nconfig_version=14\n[lexicon]\nlexicon_people_names=0\n",
         );
-        assert!(!optional_lexicon_path_enabled(
-            Path::new("lexicon/zh-ext/THUOCL_animal.txt"),
-            Some(&map),
-        ));
-        assert!(!optional_lexicon_tag_enabled_from_map(
-            "ai_and_machine_learning",
-            &map,
-        ));
-        assert!(optional_lexicon_path_enabled(
-            Path::new("lexicon/zh/THUOCL_animal.txt"),
-            Some(&map),
-        ));
+        assert_eq!(map.get("people_names"), Some(&false));
+        assert!(!optional_lexicon_tag_enabled_from_map("people_names", &map));
     }
 
     #[test]
@@ -595,10 +544,6 @@ mod retirement_tests {
             Path::new("lexicon/zh-ext/technology.txt"),
             Some(&map),
         ));
-        assert!(!optional_lexicon_path_enabled(
-            Path::new("lexicon/zh-ext/professional_computing.txt"),
-            Some(&map),
-        ));
         assert!(has_custom_optional_lexicon_prefs_from_map(&map));
     }
 
@@ -607,11 +552,16 @@ mod retirement_tests {
         let mut map = HashMap::new();
         for tag in CATEGORY_LEXICON_TAGS {
             for &(legacy, former_default) in merged_category_defaults(tag) {
-                assert!(is_retired_optional_lexicon_tag(legacy));
                 assert!(map.insert(legacy.to_string(), former_default).is_none());
             }
         }
-        assert!(!has_custom_optional_lexicon_prefs_from_map(&map));
+        for tag in CATEGORY_LEXICON_TAGS {
+            assert_eq!(
+                optional_lexicon_tag_enabled_from_map(tag, &map),
+                default_optional_lexicon_tag_enabled(tag),
+                "{tag}"
+            );
+        }
 
         map.insert("category_social_media".to_string(), true);
         map.insert("category_sports".to_string(), false);

@@ -2204,8 +2204,6 @@ fn should_include_file(path: &Path) -> bool {
     !normalized.starts_with("readme")
         && !normalized.ends_with("_纯名单.txt")
         && normalized != "life_common_3char_tail_15000.txt"
-        && !crate::lexicon_prefs::is_retired_optional_lexicon_path(path)
-        && !crate::lexicon_prefs::is_retired_packaged_lexicon_path(path)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

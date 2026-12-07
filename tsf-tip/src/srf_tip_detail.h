@@ -141,7 +141,7 @@ bool IsUsableRect(const RECT& rect);
 HWND RootWindowForPlacement(HWND hwnd);
 HWND ResolveContextWindow(ITfContext* context);
 bool TryGetTextExtRect(TfEditCookie ec, ITfContext* context, ITfRange* range, RECT* rect);
-bool TryGetGuiCaretRect(RECT* rect);
+bool TryGetGuiCaretRect(RECT* rect, HWND requiredRoot = nullptr);
 bool TryGetMouseRect(HWND targetHwnd, RECT* rect);
 bool TryGetWindowBottomLeftRect(HWND hwnd, RECT* rect);
 bool TryGetScreenSafeRect(HWND targetHwnd, RECT* rect);

@@ -3272,12 +3272,15 @@ pub(super) fn run() -> eframe::Result<()> {
             Err(err) => StartupCapture::Failed(err),
         }
     };
+    let placement =
+        pinyin_ime::ui_theme::window_placement_for_cursor(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(DEFAULT_WINDOW_SIZE)
-            .with_min_inner_size(MIN_WINDOW_SIZE)
-            .with_always_on_top()
-            .with_title(WINDOW_TITLE),
+        viewport: pinyin_ime::ui_theme::apply_window_placement(
+            egui::ViewportBuilder::default()
+                .with_always_on_top()
+                .with_title(WINDOW_TITLE),
+            placement,
+        ),
         ..Default::default()
     };
     eframe::run_native(

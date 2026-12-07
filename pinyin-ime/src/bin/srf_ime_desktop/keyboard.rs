@@ -1407,12 +1407,14 @@ pub(super) fn run() -> eframe::Result<()> {
     ) else {
         return Ok(());
     };
+    let placement = pinyin_ime::ui_theme::window_placement_for_cursor(DEFAULT_SIZE, MIN_SIZE);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(WINDOW_TITLE)
-            .with_inner_size(DEFAULT_SIZE)
-            .with_min_inner_size(MIN_SIZE)
-            .with_always_on_top(),
+        viewport: pinyin_ime::ui_theme::apply_window_placement(
+            egui::ViewportBuilder::default()
+                .with_title(WINDOW_TITLE)
+                .with_always_on_top(),
+            placement,
+        ),
         ..Default::default()
     };
     eframe::run_native(

@@ -15,15 +15,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@1.99.0
       - name: Check repository hygiene and license records
         run: |
-          python scripts/check_open_source_readiness.py --release
+          cargo xtask check-sources --open-source --release
           python scripts/check_public_privacy.py
           python -m unittest discover -s scripts -p test_public_privacy.py
-          python scripts/generate_shared_contracts.py --check
+          cargo xtask contracts --check
           python scripts/lexicon_quality.py
       - name: Check Python syntax
-        run: python -m py_compile scripts/check_open_source_readiness.py scripts/check_public_privacy.py scripts/generate_shared_contracts.py scripts/lexicon_pack.py scripts/trim_package.py
+        run: python -m py_compile scripts/check_public_privacy.py scripts/lexicon_pack.py scripts/trim_package.py
       - name: Test OCR image planning, budgets, and model cache
         run: python -m unittest discover -s scripts -p test_ocr_pipeline.py
 
@@ -70,21 +71,21 @@ jobs:
           components: rustfmt, clippy
       - name: Verify pinned release toolchain and versions
         run: |
-          python scripts/check_release_toolchain.py
+          cargo xtask check-sources --toolchain
           python scripts/release_version.py --check
           python -m unittest discover -s scripts -p test_release_validation.py
           python -m unittest discover -s scripts -p test_input_benchmark_report.py
       - name: Install pinned source-check tools
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup_dev_tools.ps1
       - name: Check source conventions
-        run: python scripts/verify.py source
+        run: cargo xtask verify source
       - name: Prepare pinyin model data for Rust tests
         run: |
           cargo xtask check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --locked --release -p kaixin-pinyin --bin bake_model
       - name: Check and test all Rust targets and feature profiles
-        run: python scripts/verify.py rust
+        run: cargo xtask verify rust
 
   native-tsf:
     runs-on: windows-latest
@@ -97,4 +98,4 @@ jobs:
         with:
           targets: i686-pc-windows-msvc
       - name: Build and test native targets
-        run: python scripts/verify.py native
+        run: cargo xtask verify native

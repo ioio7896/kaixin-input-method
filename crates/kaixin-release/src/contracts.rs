@@ -1,0 +1,515 @@
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+use std::collections::{HashMap, HashSet};
+use std::fmt::{self, Write as _};
+use std::fs;
+use std::io;
+use std::marker::PhantomData;
+use std::path::Path;
+
+use crate::{read_utf8, Result};
+
+/// JSON object representation that preserves key insertion order identically to Python `dict`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OrderedMap<V>(pub(crate) Vec<(String, V)>);
+
+impl<V> OrderedMap<V> {
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, (String, V)> {
+        self.0.iter()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn keys(&self) -> Vec<&str> {
+        self.0.iter().map(|(k, _)| k.as_str()).collect()
+    }
+}
+
+impl<'de, V: Deserialize<'de>> Deserialize<'de> for OrderedMap<V> {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct OrderedMapVisitor<V>(PhantomData<V>);
+
+        impl<'de, V: Deserialize<'de>> Visitor<'de> for OrderedMapVisitor<V> {
+            type Value = OrderedMap<V>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<M>(self, mut map: M) -> std::result::Result<Self::Value, M::Error>
+            where
+                M: MapAccess<'de>,
+            {
+                let mut entries: Vec<(String, V)> =
+                    Vec::with_capacity(map.size_hint().unwrap_or(0));
+                while let Some((key, value)) = map.next_entry::<String, V>()? {
+                    if let Some((_, existing)) = entries.iter_mut().find(|(k, _)| k == &key) {
+                        *existing = value;
+                    } else {
+                        entries.push((key, value));
+                    }
+                }
+                Ok(OrderedMap(entries))
+            }
+        }
+
+        deserializer.deserialize_map(OrderedMapVisitor(PhantomData))
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct EngineContract {
+    limits: EngineLimits,
+    mode_flags: OrderedMap<i64>,
+    learn_flags: OrderedMap<u32>,
+    candidate_frame: OrderedMap<u32>,
+}
+
+#[derive(serde::Deserialize)]
+struct EngineLimits {
+    page_size: i64,
+    initial_candidates: i64,
+    full_candidates: i64,
+}
+
+#[derive(serde::Deserialize)]
+struct ConfigSchema {
+    version: usize,
+    rust_modules: OrderedMap<OrderedMap<RustConstSpec>>,
+    cpp_namespaces: OrderedMap<OrderedMap<String>>,
+    #[serde(default)]
+    cpp_default_entries: HashMap<String, [String; 2]>,
+    entries: Vec<ConfigSchemaEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct RustConstSpec {
+    #[serde(rename = "type")]
+    ty: String,
+    entry: Option<[String; 2]>,
+    expression: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct ConfigSchemaEntry {
+    section: String,
+    key: String,
+    default: String,
+    #[serde(rename = "type")]
+    ty: String,
+    #[serde(default)]
+    options: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct GameRules {
+    processes: Vec<String>,
+    window_classes: Vec<String>,
+}
+
+fn json_quote_unicode(value: &str) -> Result<String> {
+    Ok(serde_json::to_string(value)?)
+}
+
+fn json_quote_ascii(value: &str) -> Result<String> {
+    let quoted = serde_json::to_string(value)?;
+    if quoted.is_ascii() {
+        return Ok(quoted);
+    }
+    let mut out = String::with_capacity(quoted.len());
+    for ch in quoted.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            let mut buf = [0u16; 2];
+            for unit in ch.encode_utf16(&mut buf) {
+                let _ = write!(out, "\\u{unit:04x}");
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn render_engine_contract(repo: &Path) -> Result<Vec<(String, String)>> {
+    let raw = read_utf8(&repo.join("shared/engine_contract.json"))?;
+    let contract: EngineContract = serde_json::from_str(&raw)?;
+    let limits = &contract.limits;
+    if !(0 < limits.page_size
+        && limits.page_size <= limits.initial_candidates
+        && limits.initial_candidates <= limits.full_candidates)
+    {
+        return Err("Candidate limits must be positive and ordered".into());
+    }
+    if limits.full_candidates < 1024 {
+        return Err(
+            "Full candidate capacity must cover the supported single-character pool".into(),
+        );
+    }
+
+    let mut seen_bits = HashSet::with_capacity(contract.mode_flags.0.len());
+    let mut mode_entries = Vec::with_capacity(contract.mode_flags.0.len());
+    for (name, value) in contract.mode_flags.iter() {
+        let value = *value;
+        if value <= 0
+            || (value & (value - 1)) != 0
+            || value > i64::from(u32::MAX)
+            || !seen_bits.insert(value)
+        {
+            return Err("Engine modes must use distinct single bits".into());
+        }
+        mode_entries.push((name.as_str(), value as u32));
+    }
+
+    let mut rust = String::from(
+        "// Generated by scripts/generate_shared_contracts.py; edit shared/engine_contract.json.\n",
+    );
+    let mut cpp = String::from(
+        "#pragma once\n// Generated by scripts/generate_shared_contracts.py.\n#include <cstddef>\n#include <cstdint>\nnamespace srf_engine_contract {\n",
+    );
+
+    for (name, value) in [
+        ("TSF_PAGE_SIZE", limits.page_size),
+        ("TSF_MAX_CANDIDATES", limits.initial_candidates),
+        ("LOOKUP_FULL_MAX_CANDIDATES", limits.full_candidates),
+    ] {
+        let _ = writeln!(rust, "pub const {name}: usize = {value};");
+        let _ = writeln!(cpp, "inline constexpr std::size_t {name} = {value};");
+    }
+
+    for (name, value) in mode_entries {
+        let _ = writeln!(rust, "pub const {name}: u32 = {value};");
+        let _ = writeln!(cpp, "inline constexpr std::uint32_t {name} = {value};");
+    }
+    for group in [&contract.learn_flags, &contract.candidate_frame] {
+        for (name, value) in group.iter() {
+            let _ = writeln!(rust, "pub const {name}: u32 = {value};");
+            let _ = writeln!(cpp, "inline constexpr std::uint32_t {name} = {value};");
+        }
+    }
+    cpp.push_str("}  // namespace srf_engine_contract\n");
+
+    Ok(vec![
+        ("crates/kaixin-common/src/engine_contract.rs".into(), rust),
+        ("tsf-tip/include/engine_contract.generated.h".into(), cpp),
+    ])
+}
+
+pub fn render_all(repo: &Path) -> Result<Vec<(String, String)>> {
+    let schema: ConfigSchema =
+        serde_json::from_str(&read_utf8(&repo.join("shared/config_schema.json"))?)?;
+    let game_rules: GameRules =
+        serde_json::from_str(&read_utf8(&repo.join("shared/game_rules.json"))?)?;
+
+    let mut defaults: HashMap<(&str, &str), &str> = HashMap::with_capacity(schema.entries.len());
+    for entry in &schema.entries {
+        defaults.insert(
+            (entry.section.as_str(), entry.key.as_str()),
+            entry.default.as_str(),
+        );
+    }
+
+    // 1 & 2. Engine contract
+    let mut rendered = render_engine_contract(repo)?;
+
+    // 3. crates/kaixin-common/src/config_schema.rs
+    let mut rs = String::from("// Generated by scripts/generate_shared_contracts.py.\n");
+    for (module, values) in schema.rust_modules.iter() {
+        let _ = writeln!(rs, "pub mod {module} {{");
+        for (key, spec) in values.iter() {
+            let expr = if let Some([sec, entry_key]) = &spec.entry {
+                let default_value = defaults
+                    .get(&(sec.as_str(), entry_key.as_str()))
+                    .copied()
+                    .ok_or_else(|| {
+                        format!(
+                            "Missing config schema entry ({sec}, {entry_key}) for {module}::{key}"
+                        )
+                    })?;
+                if spec.ty == "&str" {
+                    json_quote_unicode(default_value)?
+                } else {
+                    default_value.to_owned()
+                }
+            } else {
+                spec.expression
+                    .clone()
+                    .ok_or_else(|| format!("Missing expression for {module}::{key}"))?
+            };
+            let _ = writeln!(rs, "    pub const {key}: {} = {expr};", spec.ty);
+        }
+        rs.push_str("}\n");
+    }
+    let _ = writeln!(rs, "pub const CONFIG_VERSION: usize = {};", schema.version);
+    rs.push_str(
+        "pub struct ConfigEntry { pub section: &'static str, pub key: &'static str, pub default: &'static str, pub kind: &'static str, pub options: &'static [&'static str] }\n",
+    );
+    rs.push_str("pub const ENTRIES: &[ConfigEntry] = &[\n");
+    for entry in &schema.entries {
+        let opts = entry
+            .options
+            .iter()
+            .map(|opt| json_quote_unicode(opt))
+            .collect::<Result<Vec<_>>>()?
+            .join(",");
+        let _ = writeln!(
+            rs,
+            "ConfigEntry {{ section: {}, key: {}, default: {}, kind: {}, options: &[{opts}] }},",
+            json_quote_unicode(&entry.section)?,
+            json_quote_unicode(&entry.key)?,
+            json_quote_unicode(&entry.default)?,
+            json_quote_unicode(&entry.ty)?,
+        );
+    }
+    rs.push_str("];\n");
+
+    // 4. tsf-tip/include/config_schema.h
+    let mut cpp = String::from(
+        "#pragma once\n// Generated by scripts/generate_shared_contracts.py.\n#include <cwchar>\nnamespace SrfConfigSchema {\n",
+    );
+    for (ns, values) in schema.cpp_namespaces.iter() {
+        let _ = writeln!(cpp, "namespace {ns} {{");
+        for (key, val) in values.iter() {
+            let actual = if ns == "defaults" {
+                if let Some([sec, entry_key]) = schema.cpp_default_entries.get(key) {
+                    defaults
+                        .get(&(sec.as_str(), entry_key.as_str()))
+                        .copied()
+                        .ok_or_else(|| {
+                            format!("Missing cpp default entry ({sec}, {entry_key}) for {key}")
+                        })?
+                } else {
+                    val.as_str()
+                }
+            } else {
+                val.as_str()
+            };
+            let _ = writeln!(
+                cpp,
+                "inline constexpr wchar_t {key}[] = L{};",
+                json_quote_unicode(actual)?
+            );
+        }
+        cpp.push_str("}\n");
+    }
+    cpp.push_str(
+        "struct Entry { const wchar_t* section; const wchar_t* key; const wchar_t* value; };\ninline constexpr Entry entries[] = {\n",
+    );
+    for entry in &schema.entries {
+        let _ = writeln!(
+            cpp,
+            "{{L{},L{},L{}}},",
+            json_quote_unicode(&entry.section)?,
+            json_quote_unicode(&entry.key)?,
+            json_quote_unicode(&entry.default)?,
+        );
+    }
+    cpp.push_str(
+        "};\ninline const wchar_t* DefaultValue(const wchar_t* section, const wchar_t* key) {\nfor (const auto& e : entries) if (_wcsicmp(e.section, section)==0 && _wcsicmp(e.key,key)==0) return e.value;\nreturn nullptr;\n}\n}\n",
+    );
+
+    // 5 & 6. Game rules
+    let mut game_rs = String::from("// Generated game process and window-class rules.\n");
+    let mut game_cpp = String::from("#pragma once\nnamespace SrfGameRules {\n");
+    for (items, name) in [
+        (&game_rules.processes, "BUILTIN_GAME_PROCESSES"),
+        (&game_rules.window_classes, "BUILTIN_GAME_CLASSES"),
+    ] {
+        let rs_items = items
+            .iter()
+            .map(|item| json_quote_ascii(item))
+            .collect::<Result<Vec<_>>>()?
+            .join(",");
+        let cpp_items = items
+            .iter()
+            .map(|item| Ok(format!("L{}", json_quote_ascii(item)?)))
+            .collect::<Result<Vec<_>>>()?
+            .join(",");
+        let _ = writeln!(game_rs, "pub const {name}: &[&str] = &[{rs_items}];");
+        let _ = writeln!(
+            game_cpp,
+            "inline constexpr const wchar_t* {name}[] = {{{cpp_items}}};"
+        );
+    }
+    game_cpp.push_str("}\n");
+
+    // 7. docs/config_defaults.generated.md
+    let mut docs = String::from(
+        "# Generated configuration defaults\n\nEdit `shared/config_schema.json`, then run `python scripts/generate_shared_contracts.py`. Existing user values are preserved. Unknown keys remain available for extensions.\n\n| Section | Key | Default | Type | Options |\n|---|---|---|---|---|\n",
+    );
+    for entry in &schema.entries {
+        let escaped_default = entry.default.replace('|', "\\|");
+        let options = entry.options.join(", ");
+        let _ = writeln!(
+            docs,
+            "| {} | {} | {} | {} | {} |",
+            entry.section, entry.key, escaped_default, entry.ty, options
+        );
+    }
+
+    // 8. shared/defaults.generated.ini
+    let mut ini =
+        String::from("; Generated defaults; existing configuration is not overwritten.\n");
+    let mut section_order: Vec<&str> = Vec::new();
+    let mut seen_sections: HashSet<&str> = HashSet::new();
+    for entry in &schema.entries {
+        if seen_sections.insert(entry.section.as_str()) {
+            section_order.push(entry.section.as_str());
+        }
+    }
+    for section in section_order {
+        let _ = writeln!(ini, "\n[{section}]");
+        for entry in schema.entries.iter().filter(|e| e.section == section) {
+            let _ = writeln!(ini, "{}={}", entry.key, entry.default);
+        }
+    }
+
+    rendered.extend([
+        ("crates/kaixin-common/src/config_schema.rs".into(), rs),
+        ("tsf-tip/include/config_schema.h".into(), cpp),
+        ("crates/kaixin-common/src/game_rules.rs".into(), game_rs),
+        ("tsf-tip/include/game_rules.generated.h".into(), game_cpp),
+        ("docs/config_defaults.generated.md".into(), docs),
+        ("shared/defaults.generated.ini".into(), ini),
+    ]);
+    Ok(rendered)
+}
+
+fn read_existing_normalized(path: &Path) -> Result<Option<String>> {
+    let bytes = match fs::read(path) {
+        Ok(data) => data,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let text = std::str::from_utf8(&bytes).map_err(|err| format!("{}: {err}", path.display()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    Ok(Some(text.replace("\r\n", "\n")))
+}
+
+pub fn check(repo: &Path) -> Result<()> {
+    let mut bad = Vec::new();
+    for (name, expected) in render_all(repo)? {
+        let path = repo.join(&name);
+        match read_existing_normalized(&path)? {
+            Some(actual) if actual == expected => {}
+            _ => bad.push(name),
+        }
+    }
+    if !bad.is_empty() {
+        return Err(format!("Generated contract drift: {}", bad.join(", ")).into());
+    }
+    println!("Shared contracts checked");
+    Ok(())
+}
+
+pub fn generate(repo: &Path) -> Result<()> {
+    for (name, text) in render_all(repo)? {
+        let path = repo.join(&name);
+        if read_existing_normalized(&path)?.as_deref() == Some(text.as_str()) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ps1"))
+        {
+            let mut with_bom = Vec::with_capacity(3 + text.len());
+            with_bom.extend_from_slice(b"\xef\xbb\xbf");
+            with_bom.extend_from_slice(text.as_bytes());
+            fs::write(&path, with_bom)?;
+        } else {
+            fs::write(&path, text.as_bytes())?;
+        }
+    }
+    println!("Shared contracts generated");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn repo_root() -> PathBuf {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        manifest
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .to_path_buf()
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "kaixin-contracts-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn ordered_map_preserves_insertion_order() {
+        let json = r#"{"zeta": 1, "alpha": 2, "mu": 3, "beta": 4}"#;
+        let parsed: OrderedMap<u32> = serde_json::from_str(json).expect("parse ordered map");
+        assert_eq!(parsed.keys(), vec!["zeta", "alpha", "mu", "beta"]);
+    }
+
+    #[test]
+    fn real_repo_contracts_match_byte_for_byte() {
+        let repo = repo_root();
+        let rendered = render_all(&repo).expect("render_all should succeed");
+        assert_eq!(rendered.len(), 8);
+        check(&repo).expect("existing generated contracts must match without drift");
+    }
+
+    #[test]
+    fn rejects_invalid_engine_contract() {
+        let dir = temp_dir("invalid");
+        let shared = dir.join("shared");
+        fs::create_dir_all(&shared).expect("shared dir");
+
+        let raw = fs::read_to_string(repo_root().join("shared/engine_contract.json"))
+            .expect("read engine_contract.json");
+        let mut value: serde_json::Value = serde_json::from_str(&raw).expect("parse json");
+
+        // Overlapping mode bits
+        value["mode_flags"]["MODE_FUZZY_PINYIN"] =
+            value["mode_flags"]["MODE_DOUBLE_PINYIN"].clone();
+        fs::write(
+            shared.join("engine_contract.json"),
+            serde_json::to_string(&value).unwrap(),
+        )
+        .unwrap();
+        assert!(render_engine_contract(&dir).is_err());
+
+        // Non-power-of-two mode bit
+        let mut value: serde_json::Value = serde_json::from_str(&raw).expect("parse json");
+        value["mode_flags"]["MODE_FUZZY_PINYIN"] = serde_json::json!(3);
+        fs::write(
+            shared.join("engine_contract.json"),
+            serde_json::to_string(&value).unwrap(),
+        )
+        .unwrap();
+        assert!(render_engine_contract(&dir).is_err());
+
+        // Full capacity < 1024
+        let mut value: serde_json::Value = serde_json::from_str(&raw).expect("parse json");
+        value["limits"]["full_candidates"] = serde_json::json!(128);
+        fs::write(
+            shared.join("engine_contract.json"),
+            serde_json::to_string(&value).unwrap(),
+        )
+        .unwrap();
+        assert!(render_engine_contract(&dir).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

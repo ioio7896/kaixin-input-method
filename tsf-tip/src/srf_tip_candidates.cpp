@@ -618,6 +618,64 @@ bool CSrfTip::CandidateViewInteractive() const {
          !ShouldSuppressCandidatesForPrivacy();
 }
 
+bool CSrfTip::GameCandidateSelectable() const {
+  const size_t index = m_candidateView.candSel;
+  return CandidateViewInteractive() && index < m_candidateView.candidates.size() &&
+         (index >= m_candidateView.candidateMeta.size() ||
+          !m_candidateView.candidateMeta[index].prefixPlaceholder);
+}
+
+SrfGameKeyCandidate CSrfTip::CaptureGameKeyCandidate(UINT vk) const {
+  if ((vk != VK_SPACE && vk != VK_RETURN) || !m_gameChat.chatActive || !GameCandidateSelectable())
+    return {};
+  return {m_compositionState.reading, m_candidateView.candidates[m_candidateView.candSel],
+          m_compositionGeneration, m_gameChat.chatEditableIdentity};
+}
+
+HRESULT CSrfTip::ConfirmGameCandidate(TfEditCookie ec, ITfContext* context) {
+  if (GameCandidateSelectable()) return CommitCandidate(ec, m_candidateView.candSel);
+  // Give the lookup worker the full reading. Never block the game's key thread or
+  // commit a retained row for a previous reading.
+  m_pendingGameSelection.TakeIfReady(m_compositionState.reading, m_compositionGeneration,
+                                     m_gameChat.chatEditableIdentity, false);
+  if (!m_pendingGameSelection.Pending()) {
+    if (m_gameChat.editableVerified) {
+      m_pendingGameSelectionFocus = CaptureFocusSnapshot(context);
+      m_pendingGameSelection.Arm(m_compositionState.reading, m_compositionGeneration,
+                                 m_gameChat.chatEditableIdentity);
+    }
+    RefreshCandidatesAsync(true);
+    if (!IsCandidateFullLookupPending()) m_pendingGameSelection.Cancel();
+  }
+  return S_OK;
+}
+
+bool CSrfTip::TryCommitPendingGameCandidate(TfEditCookie ec) {
+  if (!m_pendingGameSelection.Pending()) return false;
+  if (!FocusSnapshotMatches(m_pendingGameSelectionFocus) ||
+      GetAncestor(GetForegroundWindow(), GA_ROOT) != m_gameChat.chatOwner) {
+    m_pendingGameSelection.Cancel();
+    return false;
+  }
+  RefreshGameChatFocus();
+  const bool ready = GameCandidateSelectable() && !CurrentCandidatesPartial();
+  const auto field =
+      m_gameChat.chatActive && m_gameChat.editableVerified ? m_gameChat.editableIdentity : 0;
+  if (!m_pendingGameSelection.TakeIfReady(m_compositionState.reading, m_compositionGeneration,
+                                          field, ready))
+    return false;
+  // Shortcuts and clipboard commands need an explicit selection once displayed.
+  const size_t index = m_candidateView.candSel;
+  UINT actionKey = 0;
+  if ((index < m_candidateView.candidateMeta.size() &&
+       m_candidateView.candidateMeta[index].clipboardQuick) ||
+      m_candidateView.candidates[index].rfind(L"translate://", 0) == 0 ||
+      TryParseFunctionKeyToken(m_compositionState.reading, &actionKey))
+    return false;
+  CommitCandidate(ec, index);
+  return true;
+}
+
 bool CSrfTip::CandidateViewPendingVisual() const {
   return !m_candidateView.candidates.empty() &&
          (m_candidateView.candidateViewState == SrfCandidateViewState::Pending ||
@@ -1205,9 +1263,14 @@ void CSrfTip::ApplyAsyncCandidateResult(TfEditCookie ec) {
   if (requestTick != 0) {
     DebugLogPerfMs(L"CandidateWorker/request-to-apply", requestTick);
   }
+  const bool terminalFailure =
+      !LookupCandidatesStatusIsTransient(lookupStatus) &&
+      (lookupStatus != SrfLookupCandidatesStatus::Ok || candidates.empty());
+  if (terminalFailure) m_pendingGameSelection.Cancel();
   const bool changed =
       ApplyCandidateRefreshResult(reading, std::move(candidates), std::move(meta), stateAfterLookup,
                                   lookupStatus, true, serial, hasMore, fullResult);
+  if (TryCommitPendingGameCandidate(ec)) return;
   // A result that is byte-for-byte identical to the current stable snapshot does not
   // need to walk the TSF UI-element/update/measure path again.  The synchronous
   // callers still explicitly update the window when they need to show it for the
@@ -1232,7 +1295,8 @@ std::wstring CSrfTip::CandidateBarMainTitle() const {
 }
 
 std::vector<std::wstring> CSrfTip::CandidateBarModeTags() const {
-  if (m_gameChat.chatActive && EffectiveGameStatusIndicator()) return {L"中文聊天"};
+  if (m_gameChat.chatActive && EffectiveGameStatusIndicator())
+    return {SrfGameFieldModeLabel(m_gameChat.activeFieldProfile)};
   if (CurrentCandidatesClipboardQuickMode()) {
     for (const auto& row : m_candidateView.candidateRows) {
       if (!row.meta.clipboardFilter.empty()) return {row.meta.clipboardFilter};

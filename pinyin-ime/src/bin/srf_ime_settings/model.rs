@@ -413,6 +413,7 @@ impl CompatRulePolicy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GameChatOptions {
     pub(crate) enter_behavior: String,
+    pub(crate) enter_select_candidate: String,
     pub(crate) auto_uia: String,
     pub(crate) status_indicator: String,
     pub(crate) shift_toggle: String,
@@ -433,6 +434,7 @@ impl Default for GameChatOptions {
     fn default() -> Self {
         Self {
             enter_behavior: "auto".to_string(),
+            enter_select_candidate: "1".to_string(),
             auto_uia: "1".to_string(),
             status_indicator: "1".to_string(),
             shift_toggle: "0".to_string(),
@@ -455,6 +457,7 @@ impl GameChatOptions {
     pub(crate) fn inherited() -> Self {
         Self {
             enter_behavior: "inherit".to_string(),
+            enter_select_candidate: "inherit".to_string(),
             auto_uia: "inherit".to_string(),
             status_indicator: "inherit".to_string(),
             shift_toggle: "inherit".to_string(),
@@ -524,6 +527,10 @@ pub(crate) fn invalidate_changed_game_test_results(
             || old.overlay_monitor != rule.overlay_monitor
             || old.overlay_backend != rule.overlay_backend;
         let commit_changed = input_changed
+            || old_chat.enter_select_candidate != chat.enter_select_candidate
+            || (chat.enter_select_candidate == "inherit"
+                && before.game_chat.enter_select_candidate
+                    != after.game_chat.enter_select_candidate)
             || old.commit_transport != rule.commit_transport
             || (rule.commit_transport == "global"
                 && before.commit_transport != after.commit_transport);
@@ -563,6 +570,41 @@ pub(crate) struct GameTestWizard {
     pub(crate) process: String,
     pub(crate) title: String,
     pub(crate) step: GameTestStep,
+    pub(crate) field_purpose: GameFieldPurpose,
+    pub(crate) field_enter: GameFieldEnter,
+}
+
+// IDs form the registry contract with game_input_policy.h.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum GameFieldPurpose {
+    Chat = 1,
+    Search = 2,
+    Rename = 3,
+    Multiline = 4,
+    Other = 5,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum GameFieldEnter {
+    Inherit = 0,
+    Close = 1,
+    Stay = 2,
+}
+
+impl GameFieldPurpose {
+    pub(crate) fn default_enter(self) -> GameFieldEnter {
+        match self {
+            Self::Chat | Self::Other => GameFieldEnter::Inherit,
+            Self::Search | Self::Multiline => GameFieldEnter::Stay,
+            Self::Rename => GameFieldEnter::Close,
+        }
+    }
+
+    pub(crate) fn learn_request(self, enter: GameFieldEnter, until: u64) -> u64 {
+        (until << 8) | ((enter as u64) << 4) | self as u64
+    }
 }
 
 #[derive(Clone, Default)]

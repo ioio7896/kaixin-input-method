@@ -1415,6 +1415,13 @@
     },
     {
       "section": "compatibility",
+      "key": "game_enter_select_candidate",
+      "default": "1",
+      "type": "bool",
+      "options": []
+    },
+    {
+      "section": "compatibility",
       "key": "game_auto_uia",
       "default": "1",
       "type": "bool",

@@ -86,7 +86,7 @@ pub(super) fn translation_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             "连续翻译模式（中打英出）",
             "开启后，输入中文词组/整句并提交时将自动弹出翻译预览（也可在预览窗右上角随时开关）。",
             |ui| {
-                if ui.checkbox(&mut continuous, "启用连续翻译").changed() {
+                if controls::checkbox(ui, &mut continuous, "启用连续翻译").changed() {
                     match external_translation::set_continuous_translate_enabled(continuous) {
                         Ok(()) => {
                             app.status = if continuous {

@@ -61,7 +61,7 @@ pub(super) fn lexicon_group_hint(group: &str) -> &'static str {
 
 fn lexicon_name(ui: &mut egui::Ui, title: &str, enabled: &mut bool, help: &str) {
     ui.horizontal_top(|ui| {
-        let response = ui.checkbox(enabled, "").on_hover_text(help);
+        let response = controls::checkbox(ui, enabled, "").on_hover_text(help);
         let mut job = egui::WidgetText::from(title).into_layout_job(
             ui.style(),
             egui::FontSelection::Default,
@@ -86,20 +86,26 @@ fn lexicon_count(ui: &mut egui::Ui, count: &str) {
 }
 
 fn lexicon_details(ui: &mut egui::Ui, description: &str, source: &str) {
-    ui.menu_button("详情", |ui| {
-        ui.set_max_width(360.0);
-        ui.add(egui::Label::new(description).wrap());
-        ui.separator();
-        ui.strong("来源");
-        // Allow long paths and identifiers to wrap inside the menu.
-        let mut job = egui::WidgetText::from(source).into_layout_job(
-            ui.style(),
-            egui::FontSelection::Default,
-            egui::Align::Min,
-        );
-        job.wrap.break_anywhere = true;
-        ui.add(egui::Label::new(job).wrap());
-    });
+    controls::menu_button(
+        ui,
+        ("lexicon_details", description, source),
+        "详情",
+        ButtonKind::Compact(false),
+        |ui, _close| {
+            ui.set_max_width(360.0);
+            ui.add(egui::Label::new(description).wrap());
+            ui.separator();
+            ui.strong("来源");
+            // Allow long paths and identifiers to wrap inside the menu.
+            let mut job = egui::WidgetText::from(source).into_layout_job(
+                ui.style(),
+                egui::FontSelection::Default,
+                egui::Align::Min,
+            );
+            job.wrap.break_anywhere = true;
+            ui.add(egui::Label::new(job).wrap());
+        },
+    );
 }
 
 pub(super) fn lexicon_list_row(

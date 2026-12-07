@@ -61,8 +61,9 @@
 
 ## 词库审核维护（2026-11-11）
 
-- `kaixin/reviewed_common_phrases.tsv`：39 条人工确认的完整日常/办公表达，生成
-  `lexicon/core/kaixin_reviewed_common.txt`，始终启用，进入精确全拼、简拼与混拼索引。
+- `kaixin/reviewed_common_phrases.tsv` 生成始终启用的 `lexicon/core/kaixin_reviewed_common.txt`，参与全拼、简拼和混拼索引。
+  2026-12-01 在原有 39 条日常与办公表达上新增 400 条生活词语，其中三字 120 条、四字 160 条、五字 120 条。
+  新词按使用场景设为 9200、9400、9600、9800 四档。候选索引和发布语料均保留这些人工优先级。
 - `kaixin/hot_terms_20261027.tsv`：完整保留原有 500 条用户选定表达，记录场景优先级、
   输出归属和理由；分数为人工优先级，非实测词频。36 个与普通 Base 同词同读音的键
   合并到原基础文件，其余写入热词增量文件。Core、分类开关及不同读音的记录不据此删除。

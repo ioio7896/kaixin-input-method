@@ -1,5 +1,5 @@
 [workspace]
-members = ["pinyin-ime", "crates/kaixin-common", "crates/kaixin-core", "crates/kaixin-release", "crates/kaixin-pinyin", "crates/kaixin-platform", "crates/kaixin-capture", "crates/kaixin-translate", "crates/kaixin-clipboard"]
+members = ["pinyin-ime", "crates/kaixin-common", "crates/kaixin-core", "crates/kaixin-release", "crates/kaixin-pinyin", "crates/kaixin-platform", "crates/kaixin-capture", "crates/kaixin-translate", "crates/kaixin-clipboard", "crates/kaixin-tip-ffi"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -43,3 +43,10 @@ zeroize = "1.9"
 [profile.release]
 lto = true
 codegen-units = 1
+
+[profile.tip-ffi]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -40,3 +40,403 @@
 感谢配合	gan xie pei he	8200
 工作安排	gong zuo an pai	8400
 学习资料	xue xi zi liao	8000
+取餐码	qu can ma	9800
+一人食	yi ren shi	9600
+下饭菜	xia fan cai	9600
+提前点单	ti qian dian dan	9600
+半糖去冰	ban tang qu bing	9400
+别放香菜	bie fang xiang cai	9600
+不用餐具	bu yong can ju	9600
+外卖放门口	wai mai fang men kou	9600
+燕麦奶拿铁	yan mai nai na tie	9200
+番茄牛腩饭	fan qie niu nan fan	9200
+运单号	yun dan hao	9800
+代收点	dai shou dian	9600
+放前台	fang qian tai	9600
+驿站取件	yi zhan qu jian	9600
+扫码开柜	sao ma kai gui	9400
+上门揽收	shang men lan shou	9400
+送货上楼	song huo shang lou	9600
+快递取件码	kuai di qu jian ma	9600
+到了打电话	dao le da dian hua	9600
+帮我拿快递	bang wo na kuai di	9600
+券后价	quan hou jia	9800
+补差价	bu cha jia	9600
+凑单品	cou dan pin	9200
+先用后付	xian yong hou fu	9600
+申请价保	shen qing jia bao	9600
+同城自提	tong cheng zi ti	9600
+尺码偏小	chi ma pian xiao	9400
+可以包邮吗	ke yi bao you ma	9600
+还有现货吗	hai you xian huo ma	9600
+退货运费险	tui huo yun fei xian	9400
+上车点	shang che dian	9800
+挪车码	nuo che ma	9600
+换乘站	huan cheng zhan	9600
+扫码乘车	sao ma cheng che	9600
+错峰通勤	cuo feng tong qin	9400
+反向寻车	fan xiang xun che	9200
+司机到了	si ji dao le	9600
+我在地铁上	wo zai di tie shang	9800
+路上有点堵	lu shang you dian du	9600
+高铁检票口	gao tie jian piao kou	9400
+碰个面	peng ge mian	9400
+几点到	ji dian dao	9600
+来接我	lai jie wo	9600
+发个定位	fa ge ding wei	9800
+老地方见	lao di fang jian	9600
+帮我占座	bang wo zhan zuo	9400
+回头再约	hui tou zai yue	9400
+你到哪儿了	ni dao na er le	9600
+地铁口等你	di tie kou deng ni	9400
+到家说一声	dao jia shuo yi sheng	9800
+发原图	fa yuan tu	9800
+群接龙	qun jie long	9600
+蹲后续	dun hou xu	9400
+发个链接	fa ge lian jie	9800
+分组可见	fen zu ke jian	9600
+倍速播放	bei su bo fang	9400
+稍后再看	shao hou zai kan	9400
+消息免打扰	xiao xi mian da rao	9600
+朋友圈文案	peng you quan wen an	9400
+语音听不清	yu yin ting bu qing	9400
+业主群	ye zhu qun	9800
+插线板	cha xian ban	9600
+晒被子	shai bei zi	9400
+上门保洁	shang men bao jie	9600
+小区团购	xiao qu tuan gou	9400
+接娃放学	jie wa fang xue	9400
+上门喂猫	shang men wei mao	9400
+回家吃饭吗	hui jia chi fan ma	9600
+记得带钥匙	ji de dai yao shi	9400
+空气循环扇	kong qi xun huan shan	9200
+补打卡	bu da ka	9800
+调个班	tiao ge ban	9600
+赶早八	gan zao ba	9400
+申请调休	shen qing tiao xiu	9600
+线上开会	xian shang kai hui	9400
+午休时间	wu xiu shi jian	9600
+课后托管	ke hou tuo guan	9400
+我还在开会	wo hai zai kai hui	9600
+文件收到了	wen jian shou dao le	9600
+作业交了吗	zuo ye jiao le ma	9400
+候诊区	hou zhen qu	9400
+取号机	qu hao ji	9600
+缴费单	jiao fei dan	9600
+预约体检	yu yue ti jian	9400
+扫码报到	sao ma bao dao	9400
+门诊缴费	men zhen jiao fei	9600
+复诊开药	fu zhen kai yao	9200
+电子社保卡	dian zi she bao ka	9800
+体检报告单	ti jian bao gao dan	9600
+自助挂号机	zi zhu gua hao ji	9400
+听播客	ting bo ke	9400
+逛夜市	guang ye shi	9400
+早鸟票	zao niao piao	9800
+周末市集	zhou mo shi ji	9400
+拍照机位	pai zhao ji wei	9200
+开票提醒	kai piao ti xing	9400
+错峰出游	cuo feng chu you	9400
+羽毛球搭子	yu mao qiu da zi	9200
+遛娃好去处	liu wa hao qu chu	9400
+一起去看展	yi qi qu kan zhan	9400
+小份菜	xiao fen cai	9400
+拼好饭	pin hao fan	9400
+取餐口	qu can kou	9600
+麻辣拌	ma la ban	9400
+拼个单	pin ge dan	9400
+配送费	pei song fei	9800
+到店取餐	dao dian qu can	9600
+双人套餐	shuang ren tao can	9600
+免配送费	mian pei song fei	9600
+少油少辣	shao you shao la	9400
+加份米饭	jia fen mi fan	9400
+餐具自取	can ju zi qu	9400
+加双筷子	jia shuang kuai zi	9400
+帮我带饭	bang wo dai fan	9600
+一次性餐具	yi ci xing can ju	9600
+辣椒单独放	la jiao dan du fang	9400
+米饭多一点	mi fan duo yi dian	9400
+一人食套餐	yi ren shi tao can	9200
+酱料单独装	jiang liao dan du zhuang	9400
+外卖取餐柜	wai mai qu can gui	9400
+零卡糖	ling ka tang	9400
+生椰乳	sheng ye ru	9200
+自带杯	zi dai bei	9400
+牛乳茶	niu ru cha	9400
+去奶盖	qu nai gai	9200
+三分甜	san fen tian	9400
+低因咖啡	di yin ka fei	9200
+双倍浓缩	shuang bei nong suo	9200
+少糖少冰	shao tang shao bing	9600
+无糖去冰	wu tang qu bing	9600
+鸳鸯奶茶	yuan yang nai cha	9400
+咖啡续杯	ka fei xu bei	9400
+奶茶加料	nai cha jia liao	9400
+厚切酸奶	hou qie suan nai	9200
+无糖冰美式	wu tang bing mei shi	9400
+加一份浓缩	jia yi fen nong suo	9200
+少冰三分糖	shao bing san fen tang	9400
+冰块少一点	bing kuai shao yi dian	9400
+鲜榨西瓜汁	xian zha xi gua zhi	9400
+无蔗糖酸奶	wu zhe tang suan nai	9200
+取货码	qu huo ma	9800
+开柜码	kai gui ma	9400
+退货码	tui huo ma	9600
+到付件	dao fu jian	9600
+快递架	kuai di jia	9400
+发顺丰	fa shun feng	9400
+驿站代收	yi zhan dai shou	9400
+别放驿站	bie fang yi zhan	9400
+合并包裹	he bing bao guo	9400
+放门卫室	fang men wei shi	9600
+取件超时	qu jian chao shi	9400
+代取快递	dai qu kuai di	9600
+包装破损	bao zhuang po sun	9600
+拆个快递	chai ge kuai di	9400
+收件人电话	shou jian ren dian hua	9800
+退回寄件人	tui hui ji jian ren	9400
+上门取件码	shang men qu jian ma	9400
+我下楼去拿	wo xia lou qu na	9400
+放到快递柜	fang dao kuai di gui	9400
+麻烦送上楼	ma fan song shang lou	9600
+运费券	yun fei quan	9600
+包邮价	bao you jia	9400
+付尾款	fu wei kuan	9600
+蹲补货	dun bu huo	9200
+预售款	yu shou kuan	9400
+可小刀	ke xiao dao	9200
+到货提醒	dao huo ti xing	9800
+一件包邮	yi jian bao you	9400
+七天价保	qi tian jia bao	9200
+跨店满减	kua dian man jian	9600
+换个尺码	huan ge chi ma	9600
+顺丰包邮	shun feng bao you	9400
+同款链接	tong kuan lian jie	9400
+退货包邮	tui huo bao you	9600
+无门槛红包	wu men kan hong bao	9400
+有大一码吗	you da yi ma ma	9200
+啥时候发货	sha shi hou fa huo	9400
+能退差价吗	neng tui cha jia ma	9400
+同城可自提	tong cheng ke zi ti	9400
+还有优惠吗	hai you you hui ma	9600
+还车点	huan che dian	9600
+打车券	da che quan	9400
+停车券	ting che quan	9600
+临停区	lin ting qu	9400
+拼车群	pin che qun	9400
+下车点	xia che dian	9600
+扫码还车	sao ma huan che	9400
+地库入口	di ku ru kou	9400
+临时停车	lin shi ting che	9600
+地铁安检	di tie an jian	9600
+定点还车	ding dian huan che	9400
+路边上车	lu bian shang che	9400
+定位不准	ding wei bu zhun	9400
+扫码挪车	sao ma nuo che	9400
+我在路对面	wo zai lu dui mian	9600
+停车场入口	ting che chang ru kou	9600
+地铁出站口	di tie chu zhan kou	9400
+到哪一站了	dao na yi zhan le	9400
+停车缴费码	ting che jiao fei ma	9200
+地铁没信号	di tie mei xin hao	9400
+门口见	men kou jian	9600
+到家没	dao jia mei	9600
+几点见	ji dian jian	9600
+路上呢	lu shang ne	9400
+几号门	ji hao men	9400
+到哪啦	dao na la	9400
+共享位置	gong xiang wei zhi	9800
+到了喊我	dao le han wo	9600
+楼下等你	lou xia deng ni	9600
+我先排队	wo xian pai dui	9400
+定个时间	ding ge shi jian	9400
+我去找你	wo qu zhao ni	9600
+出发了没	chu fa le mei	9400
+你先点菜	ni xian dian cai	9400
+我在门口等	wo zai men kou deng	9600
+我过去找你	wo guo qu zhao ni	9400
+咱们几点见	zan men ji dian jian	9400
+我去接你吧	wo qu jie ni ba	9400
+我刚出地铁	wo gang chu di tie	9400
+我在停车场	wo zai ting che chang	9400
+求链接	qiu lian jie	9600
+开热点	kai re dian	9600
+发群里	fa qun li	9600
+发截图	fa jie tu	9600
+刷短剧	shua duan ju	9400
+点个赞	dian ge zan	9400
+置顶聊天	zhi ding liao tian	9600
+同款滤镜	tong kuan lv jing	9200
+后台播放	hou tai bo fang	9400
+看下私信	kan xia si xin	9400
+扫码加群	sao ma jia qun	9600
+一键投屏	yi jian tou ping	9600
+实况照片	shi kuang zhao pian	9400
+照片去重	zhao pian qu chong	9200
+手机快没电	shou ji kuai mei dian	9800
+把链接发我	ba lian jie fa wo	9600
+朋友圈封面	peng you quan feng mian	9600
+我发错群了	wo fa cuo qun le	9400
+我开个热点	wo kai ge re dian	9400
+表情包合集	biao qing bao he ji	9400
+门禁码	men jin ma	9600
+访客码	fang ke ma	9400
+洗碗块	xi wan kuai	9200
+除湿盒	chu shi he	9200
+换被套	huan bei tao	9400
+密封夹	mi feng jia	9400
+宽带续费	kuan dai xu fei	9600
+上门开锁	shang men kai suo	9600
+开窗通风	kai chuang tong feng	9600
+地漏反味	di lou fan wei	9200
+除湿模式	chu shi mo shi	9400
+家里停水	jia li ting shui	9400
+燃气充值	ran qi chong zhi	9400
+收纳推车	shou na tui che	9200
+手机充电线	shou ji chong dian xian	9600
+燃气报警器	ran qi bao jing qi	9400
+自动喂食器	zi dong wei shi qi	9200
+折叠晾衣架	zhe die liang yi jia	9200
+真空压缩袋	zhen kong ya suo dai	9200
+记得收衣服	ji de shou yi fu	9400
+调休单	tiao xiu dan	9400
+签到表	qian dao biao	9600
+午休了	wu xiu le	9400
+报销表	bao xiao biao	9400
+搭把手	da ba shou	9400
+交接单	jiao jie dan	9400
+临时换班	lin shi huan ban	9600
+打卡异常	da ka yi chang	9400
+稍后回复	shao hou hui fu	9600
+群里同步	qun li tong bu	9400
+请假审批	qing jia shen pi	9600
+开个短会	kai ge duan hui	9400
+共享日历	gong xiang ri li	9400
+排班调整	pai ban tiao zheng	9400
+今天不加班	jin tian bu jia ban	9600
+会议号发我	hui yi hao fa wo	9200
+下午请个假	xia wu qing ge jia	9400
+电子工作证	dian zi gong zuo zheng	9200
+先发电子版	xian fa dian zi ban	9400
+今天要值班	jin tian yao zhi ban	9400
+护学岗	hu xue gang	9200
+家委群	jia wei qun	9200
+放学没	fang xue mei	9400
+错题集	cuo ti ji	9800
+托管费	tuo guan fei	9400
+午托班	wu tuo ban	9400
+家长接龙	jia zhang jie long	9400
+家校通知	jia xiao tong zhi	9600
+作业打卡	zuo ye da ka	9600
+校服尺码	xiao fu chi ma	9200
+接龙报名	jie long bao ming	9600
+接娃时间	jie wa shi jian	9400
+课表冲突	ke biao chong tu	9200
+校园配餐	xiao yuan pei can	9200
+家长开放日	jia zhang kai fang ri	9600
+今天谁接娃	jin tian shei jie wa	9400
+放学来接我	fang xue lai jie wo	9400
+家校联系本	jia xiao lian xi ben	9200
+在家上网课	zai jia shang wang ke	9400
+校服订购单	xiao fu ding gou dan	9200
+挂号单	gua hao dan	9600
+查报告	cha bao gao	9600
+复诊号	fu zhen hao	9400
+叫号屏	jiao hao ping	9200
+接种证	jie zhong zheng	9400
+缴费码	jiao fei ma	9400
+线上复诊	xian shang fu zhen	9600
+自助挂号	zi zhu gua hao	9600
+预约改期	yu yue gai qi	9400
+预约取号	yu yue qu hao	9600
+门诊取药	men zhen qu yao	9400
+候补挂号	hou bu gua hao	9200
+诊间缴费	zhen jian jiao fei	9200
+预约看牙	yu yue kan ya	9400
+自助缴费机	zi zhu jiao fei ji	9600
+医保卡余额	yi bao ka yu e	9400
+医院公众号	yi yuan gong zhong hao	9600
+门诊取药处	men zhen qu yao chu	9200
+电子健康卡	dian zi jian kang ka	9400
+医院小程序	yi yuan xiao cheng xu	9400
+逛市集	guang shi ji	9400
+看日落	kan ri luo	9400
+找搭子	zhao da zi	9600
+下饭剧	xia fan ju	9400
+观影券	guan ying quan	9200
+取票码	qu piao ma	9600
+免费看展	mian fei kan zhan	9400
+饭后散步	fan hou san bu	9600
+免费入场	mian fei ru chang	9600
+河边野餐	he bian ye can	9200
+短剧全集	duan ju quan ji	9400
+逛吃逛吃	guang chi guang chi	9200
+提前订座	ti qian ding zuo	9400
+电影散场	dian ying san chang	9400
+周末约个饭	zhou mo yue ge fan	9400
+周末去哪里	zhou mo qu na li	9400
+一起去露营	yi qi qu lu ying	9400
+饭后走一走	fan hou zou yi zou	9400
+周末逛公园	zhou mo guang gong yuan	9400
+演出早鸟票	yan chu zao niao piao	9200
+行李秤	xing li cheng	9200
+行李牌	xing li pai	9400
+房卡套	fang ka tao	9200
+托运费	tuo yun fei	9400
+接驳点	jie bo dian	9200
+寄存柜	ji cun gui	9600
+寄存行李	ji cun xing li	9600
+自助入住	zi zhu ru zhu	9400
+自助值机	zi zhu zhi ji	9600
+连住优惠	lian zhu you hui	9200
+行李直挂	xing li zhi gua	9200
+靠窗座位	kao chuang zuo wei	9600
+不含早餐	bu han zao can	9400
+客房送餐	ke fang song can	9400
+行李寄存柜	xing li ji cun gui	9600
+机场接驳车	ji chang jie bo che	9200
+酒店接送机	jiu dian jie song ji	9200
+高铁换乘站	gao tie huan cheng zhan	9200
+周边短途游	zhou bian duan tu you	9400
+可以寄存吗	ke yi ji cun ma	9400
+骑行道	qi xing dao	9400
+徒步群	tu bu qun	9200
+露营椅	lu ying yi	9200
+球搭子	qiu da zi	9200
+拉伸课	la shen ke	9200
+羽球馆	yu qiu guan	9200
+徒步搭子	tu bu da zi	9200
+健身打卡	jian shen da ka	9600
+场馆预约	chang guan yu yue	9600
+周末约球	zhou mo yue qiu	9400
+骑行路线	qi xing lu xian	9400
+智能跳绳	zhi neng tiao sheng	9200
+夜跑路线	ye pao lu xian	9400
+健身次卡	jian shen ci ka	9200
+周末去爬山	zhou mo qu pa shan	9400
+一起打个球	yi qi da ge qiu	9600
+运动前热身	yun dong qian re shen	9400
+跑步训练营	pao bu xun lian ying	9200
+下楼走一圈	xia lou zou yi quan	9400
+健身体验课	jian shen ti yan ke	9200
+鸡蛋液	ji dan ye	9400
+轻食碗	qing shi wan	9200
+熟食柜	shu shi gui	9400
+沥水筐	li shui kuang	9200
+切丝器	qie si qi	9200
+散养蛋	san yang dan	9400
+冷藏保鲜	leng cang bao xian	9400
+提前解冻	ti qian jie dong	9400
+一周菜谱	yi zhou cai pu	9400
+净菜配送	jing cai pei song	9400
+送菜到家	song cai dao jia	9400
+每日鲜奶	mei ri xian nai	9200
+不粘炒锅	bu zhan chao guo	9400
+水果拼盘	shui guo pin pan	9400
+一次性手套	yi ci xing shou tao	9600
+今晚吃什么	jin wan chi shen me	9600
+少放一点盐	shao fang yi dian yan	9400
+微波炉加热	wei bo lu jia re	9600
+冷藏保鲜袋	leng cang bao xian dai	9400
+油醋汁沙拉	you cu zhi sha la	9200

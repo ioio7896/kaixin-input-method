@@ -2,7 +2,7 @@
 //! Supports 5 distinct UI design styles with Style 5 (Tactile Industrial) as the default.
 
 use egui::{epaint::Shadow, vec2, Color32, FontId, Frame, Margin, RichText, Stroke, TextStyle, Ui};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU8, Ordering};
 
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;
@@ -63,11 +63,11 @@ impl UiDesignStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::TactileIndustrial => "风格 5 · 复古精密工业硬件风（默认）",
-            Self::Win11Mica => "风格 1 · Win11 Fluent 云母原生风",
-            Self::MacosBento => "风格 2 · Apple Bento 模块便当盒风",
-            Self::LinearDark => "风格 3 · Linear 极客暗黑生产力风",
-            Self::OrientalInk => "风格 4 · 东方宣纸水墨雅致人文风",
+            Self::TactileIndustrial => "工业硬件风（默认）",
+            Self::Win11Mica => "Win11 云母风",
+            Self::MacosBento => "Apple Bento 便当盒",
+            Self::LinearDark => "Linear 极客暗黑",
+            Self::OrientalInk => "东方宣纸水墨",
         }
     }
 
@@ -111,6 +111,48 @@ impl UiDesignStyle {
         }
     }
 
+    pub fn badge_radius(self) -> f32 {
+        match self {
+            Self::MacosBento => FLOATING_RADIUS,
+            Self::Win11Mica | Self::LinearDark => 4.0,
+            Self::TactileIndustrial | Self::OrientalInk => 2.0,
+        }
+    }
+
+    pub fn matched_candidate_skin(self, dark_mode: bool) -> &'static str {
+        match self {
+            Self::TactileIndustrial => {
+                if dark_mode {
+                    "copper-night"
+                } else {
+                    "sunlit-amber"
+                }
+            }
+            Self::Win11Mica => {
+                if dark_mode {
+                    "dark"
+                } else {
+                    "light"
+                }
+            }
+            Self::MacosBento => {
+                if dark_mode {
+                    "midnight-tide"
+                } else {
+                    "silver-cloud"
+                }
+            }
+            Self::LinearDark => "neon-night",
+            Self::OrientalInk => {
+                if dark_mode {
+                    "moon-ink"
+                } else {
+                    "paper-latte"
+                }
+            }
+        }
+    }
+
     pub fn border_width(self) -> f32 {
         match self {
             Self::TactileIndustrial => 1.4,
@@ -142,12 +184,497 @@ pub fn save_design_style(style: UiDesignStyle) {
     let _ = crate::tool_prefs::set_ui_design_style(style.as_config());
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum UiLayoutDensity {
+    #[default]
+    Auto = 3,
+    Compact = 0,
+    Standard = 1,
+    Relaxed = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiLayoutMetrics {
+    pub nav_width: f32,
+    pub nav_item_height: f32,
+    pub nav_item_gap: f32,
+    pub nav_group_gap: f32,
+    pub row_height: f32,
+    pub row_pad_y: f32,
+    pub row_title_desc_gap: f32,
+    pub card_margin_x: f32,
+    pub card_margin_y: f32,
+    pub card_gap: f32,
+    pub content_margin_x: f32,
+    pub content_margin_y: f32,
+    pub content_max_width: f32,
+    pub two_column_threshold: f32,
+    pub item_spacing_x: f32,
+    pub item_spacing_y: f32,
+    pub button_pad_x: f32,
+    pub button_pad_y: f32,
+    pub section_gap: f32,
+}
+
+static ACTIVE_LAYOUT_DENSITY: AtomicU8 = AtomicU8::new(UiLayoutDensity::Auto as u8);
+static REFERENCE_LOGICAL_HEIGHT: AtomicU16 = AtomicU16::new(760);
+
+impl UiLayoutDensity {
+    pub const ALL: [Self; 4] = [Self::Auto, Self::Compact, Self::Standard, Self::Relaxed];
+
+    pub fn from_config(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "compact" | "tight" | "dense" | "紧凑" => Self::Compact,
+            "standard" | "normal" | "标准" => Self::Standard,
+            "relaxed" | "comfortable" | "spacious" | "loose" | "宽松" | "舒适" => Self::Relaxed,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_config(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Compact => "compact",
+            Self::Standard => "standard",
+            Self::Relaxed => "relaxed",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "自动",
+            Self::Compact => "紧凑",
+            Self::Standard => "标准",
+            Self::Relaxed => "宽松",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Auto => "按当前屏幕逻辑高度自动切换紧凑、标准或宽松",
+            Self::Compact => "更小行高与留白，一屏展示更多设置项",
+            Self::Standard => "信息密度与视觉呼吸感均衡",
+            Self::Relaxed => "更大行高与卡片留白，宽屏浏览更舒展",
+        }
+    }
+
+    pub fn resolve_for_height(self, logical_height: f32) -> Self {
+        match self {
+            Self::Auto => {
+                if logical_height <= 680.0 {
+                    Self::Compact
+                } else if logical_height >= 900.0 {
+                    Self::Relaxed
+                } else {
+                    Self::Standard
+                }
+            }
+            other => other,
+        }
+    }
+
+    pub fn resolved(self) -> Self {
+        let height = REFERENCE_LOGICAL_HEIGHT.load(Ordering::Acquire) as f32;
+        self.resolve_for_height(height)
+    }
+
+    pub fn metrics(self) -> UiLayoutMetrics {
+        match self.resolved() {
+            Self::Compact => UiLayoutMetrics {
+                nav_width: 164.0,
+                nav_item_height: 26.0,
+                nav_item_gap: 1.0,
+                nav_group_gap: 6.0,
+                row_height: 28.0,
+                row_pad_y: 2.0,
+                row_title_desc_gap: 1.5,
+                card_margin_x: 10.0,
+                card_margin_y: 8.0,
+                card_gap: 6.0,
+                content_margin_x: 12.0,
+                content_margin_y: 8.0,
+                content_max_width: 880.0,
+                two_column_threshold: 820.0,
+                item_spacing_x: 6.0,
+                item_spacing_y: 3.0,
+                button_pad_x: 7.0,
+                button_pad_y: 2.5,
+                section_gap: 4.0,
+            },
+            Self::Relaxed => UiLayoutMetrics {
+                nav_width: 192.0,
+                nav_item_height: 36.0,
+                nav_item_gap: 3.0,
+                nav_group_gap: 14.0,
+                row_height: 40.0,
+                row_pad_y: 6.0,
+                row_title_desc_gap: 3.5,
+                card_margin_x: 16.0,
+                card_margin_y: 15.0,
+                card_gap: 14.0,
+                content_margin_x: 22.0,
+                content_margin_y: 16.0,
+                content_max_width: 940.0,
+                two_column_threshold: 980.0,
+                item_spacing_x: 10.0,
+                item_spacing_y: 8.0,
+                button_pad_x: 11.0,
+                button_pad_y: 5.5,
+                section_gap: 12.0,
+            },
+            Self::Standard | Self::Auto => UiLayoutMetrics {
+                nav_width: 184.0,
+                nav_item_height: 31.0,
+                nav_item_gap: 2.0,
+                nav_group_gap: 10.0,
+                row_height: 34.0,
+                row_pad_y: 4.0,
+                row_title_desc_gap: 2.5,
+                card_margin_x: 12.0,
+                card_margin_y: 12.0,
+                card_gap: 10.0,
+                content_margin_x: 16.0,
+                content_margin_y: 12.0,
+                content_max_width: 900.0,
+                two_column_threshold: 900.0,
+                item_spacing_x: 8.0,
+                item_spacing_y: 5.0,
+                button_pad_x: 9.0,
+                button_pad_y: 4.0,
+                section_gap: 8.0,
+            },
+        }
+    }
+
+    fn from_u8(value: u8) -> Self {
+        match value {
+            0 => Self::Compact,
+            1 => Self::Standard,
+            2 => Self::Relaxed,
+            _ => Self::Auto,
+        }
+    }
+}
+
+pub fn set_reference_logical_height(height: f32) {
+    if height.is_finite() && height > 100.0 {
+        let clamped = height.round().clamp(240.0, 4096.0) as u16;
+        REFERENCE_LOGICAL_HEIGHT.store(clamped, Ordering::Release);
+    }
+}
+
+pub fn active_layout_density() -> UiLayoutDensity {
+    UiLayoutDensity::from_u8(ACTIVE_LAYOUT_DENSITY.load(Ordering::Acquire))
+}
+
+pub fn active_layout_metrics() -> UiLayoutMetrics {
+    active_layout_density().metrics()
+}
+
+pub fn set_active_layout_density(density: UiLayoutDensity) {
+    ACTIVE_LAYOUT_DENSITY.store(density as u8, Ordering::Release);
+}
+
+pub fn save_layout_density(density: UiLayoutDensity) {
+    set_active_layout_density(density);
+    let _ = crate::tool_prefs::set_ui_layout_density(density.as_config());
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum UiZoomScale {
+    Z90 = 0,
+    #[default]
+    Z100 = 1,
+    Z110 = 2,
+    Z125 = 3,
+}
+
+static ACTIVE_ZOOM_SCALE: AtomicU8 = AtomicU8::new(UiZoomScale::Z100 as u8);
+
+impl UiZoomScale {
+    pub const ALL: [Self; 4] = [Self::Z90, Self::Z100, Self::Z110, Self::Z125];
+
+    pub fn from_config(value: &str) -> Self {
+        match value.trim().trim_end_matches('%') {
+            "90" | "0.9" | "0.90" => Self::Z90,
+            "110" | "1.1" | "1.10" => Self::Z110,
+            "125" | "1.25" => Self::Z125,
+            _ => Self::Z100,
+        }
+    }
+
+    pub fn as_config(self) -> &'static str {
+        match self {
+            Self::Z90 => "90",
+            Self::Z100 => "100",
+            Self::Z110 => "110",
+            Self::Z125 => "125",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Z90 => "90%",
+            Self::Z100 => "100%",
+            Self::Z110 => "110%",
+            Self::Z125 => "125%",
+        }
+    }
+
+    pub fn factor(self) -> f32 {
+        match self {
+            Self::Z90 => 0.90,
+            Self::Z100 => 1.00,
+            Self::Z110 => 1.10,
+            Self::Z125 => 1.25,
+        }
+    }
+
+    fn from_u8(value: u8) -> Self {
+        match value {
+            0 => Self::Z90,
+            2 => Self::Z110,
+            3 => Self::Z125,
+            _ => Self::Z100,
+        }
+    }
+}
+
+pub fn active_zoom_scale() -> UiZoomScale {
+    UiZoomScale::from_u8(ACTIVE_ZOOM_SCALE.load(Ordering::Acquire))
+}
+
+pub fn set_active_zoom_scale(scale: UiZoomScale) {
+    ACTIVE_ZOOM_SCALE.store(scale as u8, Ordering::Release);
+}
+
+pub fn save_zoom_scale(scale: UiZoomScale) {
+    set_active_zoom_scale(scale);
+    let _ = crate::tool_prefs::set_ui_zoom_scale(scale.as_config());
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowPlacement {
+    pub inner_size: [f32; 2],
+    pub min_inner_size: [f32; 2],
+    pub position: Option<egui::Pos2>,
+    pub work_logical_height: f32,
+}
+
+pub fn compute_window_placement(
+    work_area_px: egui::Rect,
+    chrome_size_px: [f32; 2],
+    dpi_scale: f32,
+    default_size: [f32; 2],
+    min_size: [f32; 2],
+) -> WindowPlacement {
+    let scale = dpi_scale.clamp(0.5, 8.0);
+    let work_left_px = work_area_px.left();
+    let work_top_px = work_area_px.top();
+    let work_width_px = work_area_px.width().max(1.0);
+    let work_height_px = work_area_px.height().max(1.0);
+    let chrome_width_px = chrome_size_px[0].max(0.0);
+    let chrome_height_px = chrome_size_px[1].max(0.0);
+    let work_width = (work_width_px / scale).max(1.0);
+    let work_height = (work_height_px / scale).max(1.0);
+    let max_inner_w = ((work_width_px - chrome_width_px).max(1.0) / scale - 24.0)
+        .max(240.0)
+        .min(work_width);
+    let max_inner_h = ((work_height_px - chrome_height_px).max(1.0) / scale - 16.0)
+        .max(200.0)
+        .min(work_height);
+    let width = default_size[0].min(max_inner_w);
+    let height = default_size[1].min(max_inner_h);
+    let min_width = min_size[0].min(width);
+    let min_height = min_size[1].min(height);
+    let outer_w = width * scale + chrome_width_px;
+    let outer_h = height * scale + chrome_height_px;
+    let x_px = work_left_px + ((work_width_px - outer_w) * 0.5).max(0.0);
+    let y_px = work_top_px + ((work_height_px - outer_h) * 0.5).max(0.0);
+    WindowPlacement {
+        inner_size: [width, height],
+        min_inner_size: [min_width, min_height],
+        position: Some(egui::pos2(x_px / scale, y_px / scale)),
+        work_logical_height: work_height,
+    }
+}
+
+#[cfg(windows)]
+pub fn cursor_monitor_dpi() -> u32 {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetDC, GetDeviceCaps, MonitorFromPoint, MonitorFromWindow, ReleaseDC, LOGPIXELSX,
+        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut pt = POINT { x: 0, y: 0 };
+    let monitor = if unsafe { GetCursorPos(&mut pt) } != 0 {
+        unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }
+    } else {
+        unsafe { MonitorFromWindow(0, MONITOR_DEFAULTTOPRIMARY) }
+    };
+    if monitor != 0 {
+        let mut dpi_x = 0u32;
+        let mut dpi_y = 0u32;
+        if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0
+            && dpi_x >= 72
+        {
+            return dpi_x;
+        }
+    }
+    let dc = unsafe { GetDC(0) };
+    if dc != 0 {
+        let dpi = unsafe { GetDeviceCaps(dc, LOGPIXELSX as i32) };
+        unsafe {
+            ReleaseDC(0, dc);
+        }
+        if dpi >= 72 {
+            return dpi as u32;
+        }
+    }
+    96
+}
+
+#[cfg(not(windows))]
+pub fn cursor_monitor_dpi() -> u32 {
+    96
+}
+
+pub fn window_placement_for_cursor(default_size: [f32; 2], min_size: [f32; 2]) -> WindowPlacement {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{POINT, RECT};
+        use windows_sys::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO,
+            MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+        };
+        use windows_sys::Win32::UI::HiDpi::{
+            AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            AdjustWindowRectEx, GetCursorPos, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
+        };
+
+        let mut pt = POINT { x: 0, y: 0 };
+        let monitor = if unsafe { GetCursorPos(&mut pt) } != 0 {
+            unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }
+        } else {
+            unsafe { MonitorFromWindow(0, MONITOR_DEFAULTTOPRIMARY) }
+        };
+        if monitor != 0 {
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                rcMonitor: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                rcWork: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                dwFlags: 0,
+            };
+            if unsafe { GetMonitorInfoW(monitor, &mut info) } != 0 {
+                let work_w = (info.rcWork.right - info.rcWork.left) as f32;
+                let work_h = (info.rcWork.bottom - info.rcWork.top) as f32;
+                if work_w > 0.0 && work_h > 0.0 {
+                    let mut dpi_x = 0u32;
+                    let mut dpi_y = 0u32;
+                    let dpi = if unsafe {
+                        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y)
+                    } == 0
+                        && dpi_x >= 72
+                    {
+                        dpi_x
+                    } else {
+                        cursor_monitor_dpi()
+                    };
+                    let dpi_scale = (dpi as f32 / 96.0).max(0.5);
+                    let mut chrome_rect = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    let adjusted = unsafe {
+                        AdjustWindowRectExForDpi(
+                            &mut chrome_rect,
+                            WS_OVERLAPPEDWINDOW,
+                            0,
+                            WS_EX_APPWINDOW,
+                            dpi,
+                        )
+                    } != 0
+                        || unsafe {
+                            AdjustWindowRectEx(
+                                &mut chrome_rect,
+                                WS_OVERLAPPEDWINDOW,
+                                0,
+                                WS_EX_APPWINDOW,
+                            )
+                        } != 0;
+                    let (chrome_w, chrome_h) = if adjusted {
+                        (
+                            (chrome_rect.right - chrome_rect.left).max(0) as f32,
+                            (chrome_rect.bottom - chrome_rect.top).max(0) as f32,
+                        )
+                    } else {
+                        (16.0 * dpi_scale, 38.0 * dpi_scale)
+                    };
+                    let work_area = egui::Rect::from_min_size(
+                        egui::pos2(info.rcWork.left as f32, info.rcWork.top as f32),
+                        vec2(work_w, work_h),
+                    );
+                    let placement = compute_window_placement(
+                        work_area,
+                        [chrome_w, chrome_h],
+                        dpi_scale,
+                        default_size,
+                        min_size,
+                    );
+                    set_reference_logical_height(placement.work_logical_height);
+                    return placement;
+                }
+            }
+        }
+    }
+
+    WindowPlacement {
+        inner_size: default_size,
+        min_inner_size: min_size,
+        position: None,
+        work_logical_height: 760.0,
+    }
+}
+
+pub fn apply_window_placement(
+    mut viewport: egui::ViewportBuilder,
+    placement: WindowPlacement,
+) -> egui::ViewportBuilder {
+    viewport = viewport
+        .with_inner_size(placement.inner_size)
+        .with_min_inner_size(placement.min_inner_size);
+    if let Some(pos) = placement.position {
+        viewport = viewport.with_position(pos);
+    }
+    viewport
+}
+
 #[derive(Clone, Copy)]
 pub struct UiPalette {
     pub style: UiDesignStyle,
     pub dark_mode: bool,
     pub control_radius: f32,
     pub card_radius: f32,
+    pub badge_radius: f32,
     pub border_width: f32,
     pub app_bg: Color32,
     pub nav_bg: Color32,
@@ -191,6 +718,7 @@ impl UiPalette {
     pub fn for_style(style: UiDesignStyle, dark_mode: bool) -> Self {
         let control_radius = style.control_radius();
         let card_radius = style.card_radius();
+        let badge_radius = style.badge_radius();
         let border_width = style.border_width();
         match style {
             UiDesignStyle::Win11Mica => {
@@ -200,6 +728,7 @@ impl UiPalette {
                         dark_mode: true,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(30, 32, 36),
                         nav_bg: Color32::from_rgb(25, 27, 31),
@@ -240,6 +769,7 @@ impl UiPalette {
                         dark_mode: false,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(240, 242, 245),
                         nav_bg: Color32::from_rgb(231, 234, 239),
@@ -283,6 +813,7 @@ impl UiPalette {
                         dark_mode: true,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(26, 27, 32),
                         nav_bg: Color32::from_rgb(33, 35, 42),
@@ -323,6 +854,7 @@ impl UiPalette {
                         dark_mode: false,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(242, 243, 247),
                         nav_bg: Color32::from_rgb(233, 235, 241),
@@ -367,6 +899,7 @@ impl UiPalette {
                     dark_mode: true,
                     control_radius,
                     card_radius,
+                    badge_radius,
                     border_width,
                     app_bg: Color32::from_rgb(13, 15, 19),
                     nav_bg: Color32::from_rgb(10, 12, 16),
@@ -410,6 +943,7 @@ impl UiPalette {
                         dark_mode: true,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(26, 26, 24),
                         nav_bg: Color32::from_rgb(22, 22, 20),
@@ -451,6 +985,7 @@ impl UiPalette {
                         dark_mode: false,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(246, 242, 233),
                         nav_bg: Color32::from_rgb(238, 233, 221),
@@ -495,6 +1030,7 @@ impl UiPalette {
                         dark_mode: true,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(28, 30, 31),
                         nav_bg: Color32::from_rgb(22, 24, 25),
@@ -536,6 +1072,7 @@ impl UiPalette {
                         dark_mode: false,
                         control_radius,
                         card_radius,
+                        badge_radius,
                         border_width,
                         app_bg: Color32::from_rgb(232, 229, 221),
                         nav_bg: Color32::from_rgb(221, 217, 208),
@@ -607,6 +1144,11 @@ pub fn theme_preference_as_config(pref: egui::ThemePreference) -> &'static str {
 pub fn sync_theme_from_prefs(ctx: &egui::Context) -> egui::ThemePreference {
     let style = UiDesignStyle::from_config(&crate::tool_prefs::ui_design_style());
     set_active_design_style(style);
+    let density = UiLayoutDensity::from_config(&crate::tool_prefs::ui_layout_density());
+    set_active_layout_density(density);
+    let zoom = UiZoomScale::from_config(&crate::tool_prefs::ui_zoom_scale());
+    set_active_zoom_scale(zoom);
+    ctx.set_zoom_factor(zoom.factor());
     let pref = effective_theme_preference(style);
     ctx.set_theme(pref);
     pref
@@ -726,7 +1268,7 @@ pub fn status_pill(ui: &mut Ui, text: &str, danger: bool) {
     };
     Frame::none()
         .fill(fill)
-        .rounding(FLOATING_RADIUS)
+        .rounding(palette.badge_radius)
         .inner_margin(Margin::symmetric(10.0, SPACE_XS))
         .show(ui, |ui| {
             ui.label(RichText::new(text).small().color(color));
@@ -780,5 +1322,92 @@ mod tests {
         assert_ne!(s2.card_radius, s5.card_radius);
         assert_ne!(s3.app_bg, s4.app_bg);
         assert_ne!(s4.accent, s5.accent);
+        assert_eq!(s2.badge_radius, FLOATING_RADIUS);
+        assert!(s1.badge_radius <= 6.0);
+        assert!(s3.badge_radius <= 6.0);
+        assert!(s4.badge_radius <= 4.0);
+        assert!(s5.badge_radius <= 4.0);
+        for style in UiDesignStyle::ALL {
+            assert!(!style.label().contains("风格 "));
+            assert!(!style.matched_candidate_skin(false).is_empty());
+            assert!(!style.matched_candidate_skin(true).is_empty());
+        }
+    }
+
+    #[test]
+    fn layout_density_roundtrips_and_scales_monotonically() {
+        assert_eq!(UiLayoutDensity::default(), UiLayoutDensity::Auto);
+        assert_eq!(UiLayoutDensity::from_config(""), UiLayoutDensity::Auto);
+        for density in UiLayoutDensity::ALL {
+            assert_eq!(UiLayoutDensity::from_config(density.as_config()), density);
+        }
+        assert_eq!(
+            UiLayoutDensity::Auto.resolve_for_height(680.0),
+            UiLayoutDensity::Compact
+        );
+        assert_eq!(
+            UiLayoutDensity::Auto.resolve_for_height(760.0),
+            UiLayoutDensity::Standard
+        );
+        assert_eq!(
+            UiLayoutDensity::Auto.resolve_for_height(1040.0),
+            UiLayoutDensity::Relaxed
+        );
+        let compact = UiLayoutDensity::Compact.metrics();
+        let standard = UiLayoutDensity::Standard.metrics();
+        let relaxed = UiLayoutDensity::Relaxed.metrics();
+        assert!(compact.nav_width < standard.nav_width);
+        assert!(compact.nav_item_height < standard.nav_item_height);
+        assert!(standard.nav_item_height < relaxed.nav_item_height);
+        assert!(compact.row_height < standard.row_height);
+        assert!(standard.row_height < relaxed.row_height);
+        assert!(compact.card_gap < standard.card_gap);
+        assert!(standard.card_gap < relaxed.card_gap);
+        assert!(compact.two_column_threshold < standard.two_column_threshold);
+        assert!(standard.two_column_threshold < relaxed.two_column_threshold);
+    }
+
+    #[test]
+    fn zoom_scale_roundtrips() {
+        assert_eq!(UiZoomScale::default(), UiZoomScale::Z100);
+        for zoom in UiZoomScale::ALL {
+            assert_eq!(UiZoomScale::from_config(zoom.as_config()), zoom);
+        }
+        assert!(UiZoomScale::Z90.factor() < UiZoomScale::Z100.factor());
+        assert!(UiZoomScale::Z100.factor() < UiZoomScale::Z110.factor());
+        assert!(UiZoomScale::Z110.factor() < UiZoomScale::Z125.factor());
+    }
+
+    #[test]
+    fn window_placement_fits_and_centers_across_windows_dpi_matrix() {
+        let cases = [
+            // (work_w_px, work_h_px, dpi_scale)
+            (1366.0, 728.0, 1.0),
+            (1920.0, 1040.0, 1.0),
+            (1920.0, 1020.0, 1.5),
+            (2560.0, 1390.0, 1.25),
+            (3840.0, 2080.0, 2.0),
+        ];
+        for (work_w, work_h, scale) in cases {
+            let placement = compute_window_placement(
+                egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(work_w, work_h)),
+                [16.0 * scale, 38.0 * scale],
+                scale,
+                [960.0, 860.0],
+                [780.0, 680.0],
+            );
+            assert!(
+                placement.inner_size[1] <= 860.0,
+                "height must not stretch past default 860 on {work_w}x{work_h}@{scale}"
+            );
+            assert!(
+                placement.inner_size[1] * scale + 38.0 * scale <= work_h + 1.0,
+                "outer window must fit work height on {work_w}x{work_h}@{scale}"
+            );
+            assert!(placement.min_inner_size[0] <= placement.inner_size[0]);
+            assert!(placement.min_inner_size[1] <= placement.inner_size[1]);
+            let pos = placement.position.unwrap();
+            assert!(pos.x >= 0.0 && pos.y >= 0.0);
+        }
     }
 }

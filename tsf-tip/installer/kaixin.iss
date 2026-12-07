@@ -38,6 +38,7 @@ SetupIconFile=..\..\assets\kaixin-input.ico
 DefaultDirName={commonpf32}\kaixin
 DefaultGroupName={#KXBaseAppName}
 DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist
 OutputBaseFilename={#KXOutputBaseFilename}
@@ -60,58 +61,25 @@ Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 [Files]
 Source: "{#KXPackageDir}\srf_ime_setup.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "{#KXPackageDir}\*"; DestDir: "{app}"; Excludes: "srf_ime_setup.exe,runtime\*,RapidOCRLite\*,models\*,component_manifest.ini"; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete solidbreak
-Source: "{#KXPackageDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion onlyifdoesntexist recursesubdirs createallsubdirs uninsrestartdelete solidbreak
+Source: "{#KXPackageDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion restartreplace recursesubdirs createallsubdirs uninsrestartdelete solidbreak
 Source: "{#KXPackageDir}\RapidOCRLite\*"; DestDir: "{app}\RapidOCRLite"; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete skipifsourcedoesntexist solidbreak; Check: ShouldInstallRapidOcrPayload
 Source: "{#KXPackageDir}\component_manifest.ini"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete solidbreak
 
 [InstallDelete]
-#include "retired_lexicons.generated.iss"
-Type: filesandordirs; Name: "{app}\ShareX"
 Type: filesandordirs; Name: "{app}\RapidOCRLite"; Check: ShouldInstallRapidOcrPayload
-Type: filesandordirs; Name: "{app}\models\translate"
-Type: filesandordirs; Name: "{app}\ShareX-Source"
 Type: files; Name: "{group}\开心输入法 OCR.lnk"; Check: not OcrIncluded
-Type: files; Name: "{app}\srf_ime_settings.exe"
-Type: files; Name: "{app}\srf_ime_tray.exe"
-Type: files; Name: "{app}\srf_ime_clipboard.exe"
-Type: files; Name: "{app}\srf_ime_handwrite.exe"
-Type: files; Name: "{app}\srf_ime_symbols.exe"
-Type: files; Name: "{app}\srf_ime_keyboard.exe"
-Type: files; Name: "{app}\srf_ime_ocr.exe"
-Type: files; Name: "{app}\srf_ime_settings.exe.manifest"
-Type: files; Name: "{app}\srf_ime_tray.exe.manifest"
 Type: filesandordirs; Name: "{app}\RapidOCRLite"; Check: not OcrIncluded
-Type: files; Name: "{group}\开心输入法中英翻译.lnk"
-Type: files; Name: "{app}\srf_ime_translate.exe"
-; Clean up the retired Python components when upgrading an existing installation.
-Type: filesandordirs; Name: "{app}\.python-runtime"
-Type: filesandordirs; Name: "{app}\.python-packages"
-Type: filesandordirs; Name: "{app}\.venv-rapidocr"
-Type: filesandordirs; Name: "{app}\.venv-translate"
-Type: files; Name: "{app}\tools\kaixin_ocr_engine.py"
-Type: files; Name: "{app}\tools\kaixin_ocr_engine.cmd"
-Type: files; Name: "{app}\tools\kaixin_ocr_policy.py"
-Type: files; Name: "{app}\tools\kaixin_cv_crop.py"
-Type: files; Name: "{app}\tools\kaixin_translate_engine.py"
-Type: files; Name: "{app}\tools\kaixin_translate_engine.cmd"
-Type: dirifempty; Name: "{app}\tools"
-Type: files; Name: "{app}\lexicon\translate\cedict_ts.u8"
-Type: files; Name: "{app}\lexicon\translate\stardict_slim.db"
-Type: dirifempty; Name: "{app}\lexicon\translate"
-Type: dirifempty; Name: "{app}\models"
-Type: files; Name: "{app}\install_dev.ps1"
-Type: files; Name: "{app}\install_current_user.ps1"
-Type: files; Name: "{app}\install_common.ps1"
-Type: files; Name: "{app}\config_defaults.generated.ps1"
-Type: files; Name: "{app}\invoke_registration.ps1"
-Type: files; Name: "{app}\repair_install.ps1"
-Type: files; Name: "{app}\uninstall_dev.ps1"
-Type: files; Name: "{app}\uninstall_current_user.ps1"
 
 [UninstallDelete]
 Type: files; Name: "{app}\install_machine.log"
 Type: files; Name: "{app}\tip_registration.log"
 Type: files; Name: "{app}\tip_registration_user.log"
+
+[Registry]
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Active Setup\Installed Components\{{E6A8F4D2-3B19-4C7A-9E51-82D4A6F1C90B}"; ValueType: string; ValueName: ""; ValueData: "{#KXBaseAppName}"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Active Setup\Installed Components\{{E6A8F4D2-3B19-4C7A-9E51-82D4A6F1C90B}"; ValueType: dword; ValueName: "IsInstalled"; ValueData: "1"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Active Setup\Installed Components\{{E6A8F4D2-3B19-4C7A-9E51-82D4A6F1C90B}"; ValueType: string; ValueName: "StubPath"; ValueData: """{app}\srf_ime_setup.exe"" install-user --use-machine-registration --root ""{app}"" --skip-verify --skip-acl --skip-runtime-cleanup"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Active Setup\Installed Components\{{E6A8F4D2-3B19-4C7A-9E51-82D4A6F1C90B}"; ValueType: string; ValueName: "Version"; ValueData: "{code:ActiveSetupVersion}"; Flags: uninsdeletekey
 
 [Icons]
 Name: "{group}\开心输入法设置"; Filename: "{app}\srf_ime_desktop.exe"; Parameters: "--tool=settings"; IconFilename: "{app}\assets\kaixin-input.ico"
@@ -165,12 +133,19 @@ begin
 end;
 
 function BuildFinishedSummary(): string;
+var
+  Headline: string;
 begin
+  if SetupHealthCheckFailed or (not CurrentUserHealthy) then
+    Headline := '{#KXAppName} 文件与系统注册已完成，但当前用户输入法自检未通过，需要排查或修复。'
+  else
+    Headline := '{#KXAppName} 已安装完成。';
+
   Result :=
-    '{#KXAppName} 已安装完成。' + #13#10 + #13#10 +
+    Headline + #13#10 + #13#10 +
     'TSF 注册：' + StatusText(MachineRegistrationSucceeded) + #13#10 +
     '用户环境自检：' + StatusText(CurrentUserHealthy) + #13#10 +
-    '托盘启动：成功' + #13#10;
+    '托盘启动：' + StatusText(CurrentUserHealthy) + #13#10;
   if OcrIncluded() then
     Result := Result + 'OCR 扩展：已安装' + #13#10
   else
@@ -180,8 +155,11 @@ begin
   else
     Result := Result + '外部翻译联动：未启用' + #13#10;
   Result := Result + #13#10 +
-    '桌面用户日志：%LOCALAPPDATA%\kaixin' + #13#10 +
-    '按 Win + 空格选择开心输入法。升级后，已打开的软件可在重新打开后使用新版。';
+    '桌面用户日志：%LOCALAPPDATA%\kaixin' + #13#10;
+  if SetupHealthCheckFailed or (not CurrentUserHealthy) then
+    Result := Result + '请查看上述目录中的 install_user.log，或从开始菜单运行「修复开心输入法」。'
+  else
+    Result := Result + '按 Win + 空格选择开心输入法。升级后，已打开的软件可在重新打开后使用新版。';
 end;
 
 function InitializeSetup(): Boolean;
@@ -223,7 +201,7 @@ begin
     RunSetupHelper(GetInstallMachineParams(), '正在校验核心文件并注册 64 位和 32 位输入服务…', False);
     MachineRegistrationSucceeded := True;
     SetInstallMaintenance(False);
-    CurrentUserHealthy := RunSetupHelper(GetInstallUserParams(), '正在为桌面用户启用输入法并检查引擎…', True) = 0;
+    CurrentUserHealthy := (RunSetupHelper(GetInstallUserParams(), '正在为桌面用户启用输入法并检查引擎…', True) = 0) and (not SetupHealthCheckFailed);
   end;
 end;
 

@@ -173,7 +173,7 @@ pub(super) fn data_location_row(
         let field_width = path_field_width(ui, 2);
         let mut readonly_path = path.display().to_string();
         ui.add_sized(
-            [field_width, SETTINGS_ROW_HEIGHT],
+            [field_width, settings_row_height()],
             text_field(
                 TextEdit::singleline(&mut readonly_path)
                     .desired_width((field_width - 8.0).max(1.0))
@@ -211,7 +211,7 @@ pub(super) fn folder_path_row(
     setting_path_row(ui, title, description, |ui| {
         let field_width = path_field_width(ui, 1);
         ui.add_sized(
-            [field_width, SETTINGS_ROW_HEIGHT],
+            [field_width, settings_row_height()],
             text_field(
                 TextEdit::singleline(value)
                     .desired_width((field_width - 8.0).max(1.0))
@@ -237,7 +237,7 @@ pub(super) fn executable_path_row(
         let buttons = if value.is_empty() { 1 } else { 2 };
         let field_width = path_field_width(ui, buttons);
         ui.add_sized(
-            [field_width, SETTINGS_ROW_HEIGHT],
+            [field_width, settings_row_height()],
             text_field(
                 TextEdit::singleline(value)
                     .desired_width((field_width - 8.0).max(1.0))
@@ -269,7 +269,7 @@ pub(super) fn filename_pattern_row(
         ui.add_sized(
             [
                 bounded_control_width(ui, SETTINGS_CONTROL_WIDTH),
-                SETTINGS_ROW_HEIGHT,
+                settings_row_height(),
             ],
             text_field(
                 TextEdit::singleline(value)

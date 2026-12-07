@@ -63,8 +63,9 @@ class CSrfCandidateListUIElement : public ITfCandidateListUIElementBehavior,
   BOOL m_showWindow = TRUE;
   BOOL m_hostRequestedShow = TRUE;
   CCandidateWindow m_window;
-  DWORD m_updatedFlags = TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT | TF_CLUIE_SELECTION |
-                         TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
+  static constexpr DWORD kAllCandidateFlags = TF_CLUIE_DOCUMENTMGR | TF_CLUIE_COUNT |
+      TF_CLUIE_SELECTION | TF_CLUIE_STRING | TF_CLUIE_PAGEINDEX | TF_CLUIE_CURRENTPAGE;
+  DWORD m_updatedFlags = kAllCandidateFlags;
 
   bool m_layoutCacheValid = false;
   CandidatePageLayoutMetrics m_cachedLayout = {};
