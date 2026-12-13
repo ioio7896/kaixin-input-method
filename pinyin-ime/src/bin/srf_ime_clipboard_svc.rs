@@ -370,7 +370,7 @@ fn refresh_data(force: bool, last_modified: Option<&str>) -> Result<serde_json::
         "privacy_enabled": privacy_enabled,
         "max_text_utf16_units": max_text_utf16_units,
         "capture_notice": capture_notice,
-        "snapshot": snapshot,
+        "snapshot": changed.then_some(snapshot),
     }))
 }
 
@@ -384,20 +384,15 @@ fn execute_request(request: &Request) -> Result<serde_json::Value, String> {
         }
         "copy" => {
             copy_to_system_clipboard(&request.text)?;
-            if let Err(err) = clipboard_store::record_text_and_mark_seen(&request.text) {
-                runtime_log::log_clipboard(
-                    RuntimeLogLevel::Error,
-                    "clipboard_manager_record",
-                    format!(
-                        "status=failed phase=copy units={} reason={err}",
-                        request.text.encode_utf16().count()
-                    ),
-                );
+            if clipboard_store::record_text_and_mark_seen(&request.text).is_err() {
+                return Err("已复制到系统剪贴板，但保存历史失败。请查看剪贴板诊断。".into());
             }
             Ok(message_data("已复制到剪贴板。"))
         }
         "pin" => {
-            clipboard_store::pin_text(&request.text)?;
+            if !clipboard_store::pin_text(&request.text)? {
+                return Err("未置顶，请检查文本长度和历史容量。".into());
+            }
             Ok(message_data("已置顶。"))
         }
         "unpin" => {

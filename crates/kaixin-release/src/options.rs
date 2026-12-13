@@ -1,7 +1,7 @@
 use crate::Result;
 
 pub const HELP: &str = "\
-cargo xtask release [--sign|--sign-required] [--user-installer] [--skip-tests]
+cargo xtask release [--sign|--sign-required] [--skip-tests]
 cargo xtask build [--debug] [--no-inno] [--package-variants all|ime|ocr]
                   [--quick|--skip-cargo|--skip-cmake] [--clean]
                   [--portable-zip] [--perf-smoke] [--verify|--no-verify]
@@ -15,8 +15,8 @@ cargo xtask check-sources [--utf8] [--shared-rules] [--architecture]
 cargo xtask verify [source|rust|native|all] [--architecture x64|Win32] [--build-dir <path>]
 cargo xtask stage [--output-root <path>] [--include-ocr 0|1] [--profile Release|Debug] [--zip]
 cargo xtask check-skins | collect-logs | set-version [--check | <version>]
-The default build publishes two timestamped installers and a source ZIP.
-Debug, --no-inno, --quick, component skips, and single variants stage only.
+The default build publishes one timestamped administrator installer with OCR and a source ZIP.
+Debug, --no-inno, --quick, component skips, and single variants of the build command stage only.
 Quick staging reuses artifacts verified by a previous build at the same version.
 ";
 
@@ -48,7 +48,6 @@ pub struct Options {
     pub rebuild_corpus: bool,
     pub sign: bool,
     pub sign_required: bool,
-    pub user_installer: bool,
     pub portable: bool,
     pub dry_run: bool,
     pub quiet: bool,
@@ -97,7 +96,6 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
             "--no-skin-check" => options.check_skins = false,
             "--sign" | "-Sign" => options.sign = true,
             "--sign-required" | "-SignRequired" => options.sign_required = true,
-            "--user-installer" | "-UserInstaller" => options.user_installer = true,
             "--portable-zip" | "--zip" => options.portable = true,
             "--dry-run" => options.dry_run = true,
             "--quiet" | "-q" => options.quiet = true,
@@ -120,18 +118,19 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
     }
     options.skip_cargo |= options.quick;
     options.skip_cmake |= options.quick;
-    stage_only |=
-        options.debug || options.skip_cargo || options.skip_cmake || options.variants.len() != 2;
+    let staging_variant = options.variants.len() == 1
+        && (command != "release" || options.variants[0] != Variant::Ocr);
+    stage_only |= options.debug || options.skip_cargo || options.skip_cmake || staging_variant;
     options.release = !options.check && !stage_only;
+    if options.release {
+        options.variants = vec![Variant::Ocr];
+    }
     options.verify = options.check || (!skip_tests && verify.unwrap_or(options.release));
     options.smoke = !skip_tests && !skip_runtime && smoke.unwrap_or(options.release);
 
     if !options.help {
         if command == "release" && stage_only {
-            return Err(
-                "release requires a full build of both variants; use cargo xtask build for staging"
-                    .into(),
-            );
+            return Err("release requires a full build; use cargo xtask build for staging".into());
         }
         if options.clean && (options.skip_cargo || options.skip_cmake) {
             return Err(
@@ -197,7 +196,7 @@ mod tests {
         for command in ["build", "release"] {
             let release = options(command, &[]).unwrap();
             assert!(release.release && release.verify && release.smoke);
-            assert_eq!(release.variants.len(), 2);
+            assert!(release.variants == [Variant::Ocr]);
         }
         let release = options("release", &["-SkipTests"]).unwrap();
         assert!(release.release && !release.verify && !release.smoke);
@@ -211,6 +210,8 @@ mod tests {
             "--include-translation",
             "--no-translation",
             "--no-version",
+            "--user-installer",
+            "--both-scopes",
         ] {
             assert!(options("build", &[flag]).is_err());
         }

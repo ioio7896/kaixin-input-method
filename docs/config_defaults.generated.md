@@ -6,7 +6,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 |---|---|---|---|---|
 | diagnostics | log_level | error | string |  |
 | style | candidate_horizontal | 1 | bool |  |
-| style | candidate_density | standard | string | compact, standard, comfortable |
+| style | candidate_density | compact | string | compact, standard, comfortable |
 | style | candidate_vertical_layout_variant | compact | string |  |
 | style | candidate_horizontal_layout_variant | classic | string |  |
 | compatibility | fullscreen_detection | 1 | bool |  |
@@ -21,7 +21,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | clipboard | background_enabled | 0 | bool |  |
 | clipboard | max_history_items | 60 | integer |  |
 | clipboard | max_pinned_items | 24 | integer |  |
-| clipboard | max_text_utf16_units | 20000 | integer |  |
+| clipboard | max_text_utf16_units | 1000000 | integer |  |
 | clipboard | max_age_days | 0 | bool |  |
 | screenshot | hotkey | off | string |  |
 | screenshot | auto_save | 1 | bool |  |
@@ -89,7 +89,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | style | paging_on_scroll | 1 | bool |  |
 | style | candidate_page_size | 9 | integer |  |
 | style | candidate_horizontal_count | 5 | integer |  |
-| style | candidate_horizontal_compact | 0 | bool |  |
+| style | candidate_horizontal_compact | 1 | bool |  |
 | style | candidate_font_size | 16 | integer |  |
 | style | candidate_opacity | 100 | integer |  |
 | style | candidate_reduce_motion | 0 | bool |  |
@@ -117,13 +117,17 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | clipboard | record_source_app | 0 | bool |  |
 | clipboard | pinned_respects_max_age | 1 | bool |  |
 | general | show_notifications_time | 1200 | integer |  |
-| style | theme | auto | string | auto, light, dark, high_contrast |
+| style | theme | light | string | auto, light, dark, high_contrast |
 | style | candidate_material | auto | string | auto, solid, gradient, mist |
 | engine | final_lookup_cache_capacity | 128 | integer |  |
 | engine | learning_sensitivity | standard | string |  |
 | engine | long_lookup_min_first_batch_candidates | 6 | integer |  |
 | engine | prefix_cache_capacity | 384 | integer |  |
 | engine | short_lookup_cache_capacity | 192 | integer |  |
+| engine | beam_size_short | 24 | integer |  |
+| engine | beam_size_medium | 56 | integer |  |
+| engine | beam_size_long | 80 | integer |  |
+| engine | incremental_cache_capacity | 48 | integer |  |
 | engine | user_hotword_boost | standard | string |  |
 | general | show_notifications | true | string |  |
 | input | cn_en_hotkey | none | string |  |
@@ -137,7 +141,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | rank | w_single_lm | 0.820 | string |  |
 | screenshot | conflict_strategy | increment | string |  |
 | style | candidate_font_file | Microsoft YaHei | string |  |
-| style | candidate_skin_file |  | string |  |
+| style | candidate_skin_file | raycast-light | string |  |
 | style | highlight_typo_candidates | 1 | bool |  |
 | style | show_candidate_source | 0 | bool |  |
 | tools | ocr_result_action | show | string |  |

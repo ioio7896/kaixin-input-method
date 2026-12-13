@@ -1412,6 +1412,7 @@ pub fn check_installer_sources(repo: &Path) -> Result<()> {
         "export_diagnostics.ps1",
         "kaixin.iss",
         "kaixin-user.iss",
+        "kaixin-payload.iss",
         "kaixin-common-code.iss",
         "srf_ime_desktop.exe.manifest",
     ];
@@ -1444,15 +1445,14 @@ pub fn check_installer_sources(repo: &Path) -> Result<()> {
         assert_path_contains(&win_system, needle)?;
     }
 
-    for iss in ["kaixin.iss", "kaixin-user.iss"] {
-        let iss_path = installer.join(iss);
-        for needle in [
-            "ArchitecturesAllowed=x64os",
-            "RemoveCurrentUserData()",
-            "srf_ime_setup.exe",
-        ] {
-            assert_path_contains(&iss_path, needle)?;
-        }
+    let iss_path = installer.join("kaixin.iss");
+    for needle in [
+        "PrivilegesRequired=admin",
+        "ArchitecturesAllowed=x64os",
+        "RemoveCurrentUserData()",
+        "srf_ime_setup.exe",
+    ] {
+        assert_path_contains(&iss_path, needle)?;
     }
 
     let manifest_text = read_utf8(&installer.join("srf_ime_desktop.exe.manifest"))?;

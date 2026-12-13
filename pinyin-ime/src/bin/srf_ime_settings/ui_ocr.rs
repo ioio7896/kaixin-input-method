@@ -19,12 +19,12 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 "已自定义档位"
             },
         );
-        setting_row(
+        setting_path_row(
             ui,
             "截图 OCR",
             "截取屏幕区域后由本地 RapidOCR 识别文字。",
             |ui| {
-                if outline_button(ui, "打开").clicked() {
+                if ui.add(button("打开", ButtonKind::Primary)).clicked() {
                     open_ocr = true;
                 }
                 if outline_button(ui, "识别后翻译").clicked() {
@@ -42,6 +42,8 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 "RapidOCR 环境未找到，OCR 暂不可用。点“检测”可查看缺失项。",
             );
         }
+    });
+    section_panel(ui, "识别与处理", |ui| {
         setting_combo_row(
             ui,
             "识别语言",
@@ -117,6 +119,8 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             "方便校对截图预览和识别文字。",
             &mut app.model.ocr_translate_keep_window,
         );
+    });
+    section_panel(ui, "原图保存", |ui| {
         setting_toggle(
             ui,
             "OCR 截图自动保存",

@@ -61,6 +61,8 @@ CSrfTip::CSrfTip() {
 }
 
 CSrfTip::~CSrfTip() {
+  CancelInline();
+  m_inlineLanguage.clear();
   _UnadviseSinks();
   if (m_deferredTimerHwnd) {
     DestroyWindow(m_deferredTimerHwnd);
@@ -840,6 +842,8 @@ void CSrfTip::ReleaseCompositionObjects() {
 }
 
 void CSrfTip::ReleaseCompositionState() {
+  CancelInline();
+  m_inlineLanguage.clear();
   if (!m_endingInputSession && !m_cancellingComposition && !ShouldForceAsciiForCompatibility() &&
       !m_compositionState.reading.empty()) {
     ResetRuntimeAsciiFallbackFailures();

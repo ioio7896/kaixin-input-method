@@ -78,7 +78,28 @@ const VV_COMMAND_HELP: &[(&str, &str, &str)] = &[
     ("vvu", "剪贴板管理器", "vvu"),
 ];
 
+#[derive(Default)]
+struct HyPanel {
+    prefs: Option<external_translation::TranslationPrefs>,
+    live: String,
+    updated: Option<Instant>,
+    live_rx: Option<mpsc::Receiver<String>>,
+    term_rx: Option<mpsc::Receiver<Result<Vec<external_translation::Term>, String>>>,
+    terms: Vec<external_translation::Term>,
+    term: String,
+    search: String,
+}
+#[derive(Default)]
+struct ClipboardPanel {
+    show_diagnostics: bool,
+    pending: Option<mpsc::Receiver<Result<pinyin_ime::clipboard_store::ClipboardDiagnostics, String>>>,
+    requested: Option<Instant>,
+    result: Option<Result<pinyin_ime::clipboard_store::ClipboardDiagnostics, String>>,
+}
+
 struct SettingsApp {
+    clipboard_panel: ClipboardPanel,
+    hy: HyPanel,
     model: SettingsModel,
     config: IniDoc,
     config_path: PathBuf,
@@ -125,6 +146,7 @@ struct SettingsApp {
     pending_design_style: Option<pinyin_ime::ui_theme::UiDesignStyle>,
     pending_theme_preference: Option<egui::ThemePreference>,
     pending_layout_density: Option<pinyin_ime::ui_theme::UiLayoutDensity>,
+    last_auto_density: Option<pinyin_ime::ui_theme::UiLayoutDensity>,
     pending_zoom_scale: Option<pinyin_ime::ui_theme::UiZoomScale>,
     appearance_config_writer: Option<AppearanceConfigWriter>,
     pending_style_settle_frames: u8,
@@ -249,6 +271,7 @@ impl SettingsApp {
             appearance_page: AppearanceSettingsPage::Theme,
             lexicon_page: LexiconSettingsPage::Learning,
             tool_page: ToolSettingsPage::Clipboard,
+            clipboard_panel: Default::default(),
             system_page: SystemSettingsPage::General,
             settings_search: String::new(),
             search_focus_target: None,
@@ -261,10 +284,12 @@ impl SettingsApp {
             diagnostics_rx: None,
             performance_export_rx: None,
             translation_check_rx: None,
+            hy: Default::default(),
             applied_style_key: None,
             pending_design_style: None,
             pending_theme_preference: None,
             pending_layout_density: None,
+            last_auto_density: None,
             pending_zoom_scale: None,
             appearance_config_writer: None,
             pending_style_settle_frames: 0,
@@ -319,9 +344,7 @@ impl SettingsApp {
             pinyin_ime::ui_theme::set_active_design_style(style);
             self.config
                 .set("style", "ui_design_style", style.as_config());
-            let next_pref = if style == pinyin_ime::ui_theme::UiDesignStyle::LinearDark {
-                egui::ThemePreference::Dark
-            } else {
+            let next_pref = {
                 let stored = self
                     .config
                     .get("style", "ui_theme_preference")
@@ -338,11 +361,7 @@ impl SettingsApp {
         if let Some(preference) = theme_preference {
             let value = pinyin_ime::ui_theme::theme_preference_as_config(preference);
             self.config.set("style", "ui_theme_preference", value);
-            if pinyin_ime::ui_theme::active_design_style()
-                != pinyin_ime::ui_theme::UiDesignStyle::LinearDark
-            {
-                ctx.set_theme(preference);
-            }
+            ctx.set_theme(preference);
         }
         if let Some(density) = layout_density {
             pinyin_ime::ui_theme::set_active_layout_density(density);
@@ -2678,15 +2697,29 @@ fn sync_window_dwm_chrome(frame: &eframe::Frame, palette: pinyin_ime::ui_theme::
 #[cfg(not(windows))]
 fn sync_window_dwm_chrome(_frame: &eframe::Frame, _palette: pinyin_ime::ui_theme::UiPalette) {}
 
-fn settings_viewport() -> egui::ViewportBuilder {
-    let placement = pinyin_ime::ui_theme::window_placement_for_cursor(
-        SETTINGS_WINDOW_SIZE,
-        SETTINGS_MIN_WINDOW_SIZE,
-    );
-    pinyin_ime::ui_theme::apply_window_placement(
-        egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
-        placement,
-    )
+#[cfg(windows)]
+fn place_settings_window(cc: &eframe::CreationContext<'_>, bounds: egui::Rect) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::Win32(window) = handle.as_raw() {
+        // eframe initially converts viewport points using the primary monitor's DPI.
+        // Use the target monitor's physical bounds before the first frame is shown.
+        unsafe {
+            SetWindowPos(
+                window.hwnd.get(),
+                0,
+                bounds.left() as i32,
+                bounds.top() as i32,
+                bounds.width().round() as i32,
+                bounds.height().round() as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -2762,13 +2795,28 @@ pub(super) fn run() -> eframe::Result<()> {
     let Some(_instance_guard) = acquire_settings_instance() else {
         return Ok(());
     };
+    let (placement, outer_bounds) = pinyin_ime::ui_theme::full_height_window_for_cursor(
+        SETTINGS_WINDOW_SIZE,
+        SETTINGS_MIN_WINDOW_SIZE,
+    );
     let options = eframe::NativeOptions {
-        viewport: settings_viewport(),
+        viewport: pinyin_ime::ui_theme::apply_window_placement(
+            egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+            placement,
+        ),
+        centered: outer_bounds.is_none(),
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native(
         WINDOW_TITLE,
         options,
-        Box::new(|cc| Ok(Box::new(SettingsApp::new(cc)))),
+        Box::new(move |cc| {
+            #[cfg(windows)]
+            if let Some(bounds) = outer_bounds {
+                place_settings_window(cc, bounds);
+            }
+            Ok(Box::new(SettingsApp::new(cc)))
+        }),
     )
 }

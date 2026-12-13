@@ -239,7 +239,142 @@ fn hotkey_setting_toggle(ui: &mut egui::Ui, title: &str, description: &str, valu
     });
 }
 
+fn clipboard_diagnostics_ui(ui: &mut egui::Ui, panel: &mut ClipboardPanel) {
+    use mpsc::TryRecvError;
+    use pinyin_ime::clipboard_store::capture_diagnostics;
+
+    let interval = Duration::from_secs(2);
+    ui.ctx().request_repaint_after(interval);
+    if let Some(rx) = &panel.pending {
+        match rx.try_recv() {
+            Err(TryRecvError::Empty) => {}
+            result => {
+                panel.pending = None;
+                panel.result = Some(result.unwrap_or_else(|_| Err(String::new())));
+            }
+        }
+    }
+    if panel.pending.is_none() && panel.requested.is_none_or(|t| t.elapsed() >= interval) {
+        let (tx, rx) = mpsc::channel();
+        panel.requested = Some(Instant::now());
+        let ctx = ui.ctx().clone();
+        let worker = thread::Builder::new()
+            .name("clipboard-status".into())
+            .spawn(move || {
+                let _ = tx.send(capture_diagnostics());
+                ctx.request_repaint();
+            });
+        if worker.is_ok() {
+            panel.pending = Some(rx);
+        } else {
+            panel.result = Some(Err(String::new()));
+        }
+    }
+    let timed_out = panel.pending.is_some()
+        && panel
+            .requested
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(5));
+    section_panel(ui, "剪贴板诊断", |ui| {
+        let stats = match &panel.result {
+            Some(Ok(stats)) if !timed_out => stats,
+            None if !timed_out => {
+                ui.label("正在读取运行状态…");
+                return;
+            }
+            _ => {
+                inline_notice(
+                    ui,
+                    StatusTone::Warning,
+                    "无法连接记录服务。请重新启用后台保存，若仍无响应，请重启输入法。",
+                );
+                return;
+            }
+        };
+        let (label, tone) = if stats.private {
+            ("隐私模式已暂停记录", StatusTone::Info)
+        } else if !stats.enabled {
+            ("后台保存已关闭", StatusTone::Info)
+        } else if stats.history_disabled {
+            ("历史上限为 0，暂停保存", StatusTone::Warning)
+        } else if stats.retrying {
+            ("读写异常", StatusTone::Warning)
+        } else if !stats.running {
+            ("等待后台响应", StatusTone::Warning)
+        } else if !stats.event_mode {
+            ("轮询运行中", StatusTone::Warning)
+        } else {
+            ("正常运行", StatusTone::Success)
+        };
+        setting_row(
+            ui,
+            "功能状态",
+            "按已保存的配置显示，每 2 秒刷新。",
+            |ui| {
+                status_badge(ui, tone, label);
+            },
+        );
+        if let Some(notice) = &stats.notice {
+            inline_notice(ui, StatusTone::Warning, notice);
+        }
+        if stats.enabled && !stats.private && (!stats.running || !stats.event_mode) {
+            inline_notice(
+                ui,
+                StatusTone::Warning,
+                "若长时间未恢复，请在“历史设置”中关闭后台保存并保存设置，再重新启用。",
+            );
+        }
+        let seconds = stats.uptime_secs;
+        egui::Grid::new("clipboard-diagnostic-counters")
+            .num_columns(2)
+            .spacing([48.0, 10.0])
+            .show(ui, |ui| {
+                ui.label("运行时长");
+                ui.strong(format!(
+                    "{} 小时 {} 分 {} 秒",
+                    seconds / 3600,
+                    seconds / 60 % 60,
+                    seconds % 60
+                ));
+                ui.end_row();
+                for (name, value) in [
+                    ("成功保存", stats.saved),
+                    ("读取失败", stats.read_failures),
+                    ("去重过滤", stats.duplicates),
+                    ("其他跳过", stats.filtered),
+                    ("保存失败", stats.save_failures),
+                ] {
+                    ui.label(name);
+                    ui.strong(format!("{value} 次"));
+                    ui.end_row();
+                }
+                ui.label("等待写入");
+                ui.strong(format!("{} 条", stats.pending));
+                ui.end_row();
+                ui.label("最近异常");
+                ui.label(stats.last_error.as_deref().unwrap_or("无"));
+                ui.end_row();
+            });
+        ui.add_space(10.0);
+        ui.label(
+            "统计本次引擎运行期间的操作，包含手动刷新。成功以写入完成为准，失败按尝试次数计。",
+        );
+        ui.label(
+            "其他跳过包括非文本、敏感内容和超限记录。诊断仅在内存中统计状态，不保存剪贴板正文。",
+        );
+    });
+}
+
 pub(super) fn clipboard_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
+    app.reset_section_scroll |= sub_page_tabs(
+        ui,
+        &mut app.clipboard_panel.show_diagnostics,
+        &[(false, "历史设置"), (true, "剪贴板诊断")],
+    );
+    ui.add_space(10.0);
+    if app.clipboard_panel.show_diagnostics {
+        clipboard_diagnostics_ui(ui, &mut app.clipboard_panel);
+        return;
+    }
     section_panel(ui, "历史记录", |ui| {
         setting_toggle(
             ui,
@@ -265,10 +400,15 @@ pub(super) fn clipboard_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             setting_slider_usize(
                 ui,
                 "单条文本上限",
-                "单条文本最多保存的 UTF-16 单元数；超限会提示并跳过，原文本不会被截断。",
+                "按 UTF-16 单元计数，最多 1,000,000。保留原始换行和缩进，超限整条跳过并提示。",
                 &mut app.model.clipboard_max_text_utf16_units,
                 20..=1_000_000,
             );
+            if app.model.clipboard_max_text_utf16_units < 1_000_000
+                && outline_button(ui, "将单条上限提高到 1,000,000").clicked()
+            {
+                app.model.clipboard_max_text_utf16_units = 1_000_000;
+            }
             setting_toggle(
                 ui,
                 "候选栏显示剪贴板片段",

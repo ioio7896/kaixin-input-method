@@ -3,8 +3,8 @@ use super::fonts;
 use chrono::{Local, TimeZone};
 use eframe::egui::{self, Align, Frame, Key, Layout, RichText, ScrollArea, Sense, Stroke};
 use pinyin_ime::ui_theme::{
-    apply_tool_style, empty_state, status_pill, UiPalette, CARD_RADIUS, SPACE_LG, SPACE_MD,
-    SPACE_SM, SPACE_XS,
+    active_design_style, apply_tool_style, empty_state, set_active_design_style, status_pill,
+    sync_theme_from_prefs, UiDesignStyle, UiPalette, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -55,12 +55,16 @@ const WINDOW_DEFAULT_SIZE: [f64; 2] = [860.0, 640.0];
 const WINDOW_MIN_SIZE: [f64; 2] = [620.0, 440.0];
 const WINDOW_WORK_AREA_MARGIN_PX: i32 = 12;
 
+fn shared_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Arc<str>, D::Error> {
+    String::deserialize(d).map(Arc::from)
+}
+
 #[derive(Clone, Deserialize)]
 struct ClipboardEntry {
     #[serde(default)]
     id: String,
-    #[serde(default)]
-    text: String,
+    #[serde(default, deserialize_with = "shared_text")]
+    text: Arc<str>,
     #[serde(default)]
     captured_at: u64,
     #[serde(default)]
@@ -482,7 +486,7 @@ impl PipeConnection {
         let mut header = [0u8; 4];
         read_exact_timeout(self.0.as_raw(), &mut header, timeout_ms, stopping)?;
         let length = u32::from_le_bytes(header) as usize;
-        if length == 0 || length > MAX_FRAME_BYTES {
+        if length == 0 || length > 128 * 1024 * 1024 {
             return Err(format!("剪贴板响应大小非法：{length}"));
         }
         let mut response = vec![0u8; length];
@@ -689,7 +693,7 @@ struct ClipboardApp {
     client: AsyncServiceClient,
     pending: HashMap<u64, PendingKind>,
     snapshot: Snapshot,
-    pinned_texts: HashSet<String>,
+    pinned_texts: HashSet<Arc<str>>,
     tab: Tab,
     search: String,
     filter: String,
@@ -706,6 +710,8 @@ struct ClipboardApp {
     hovered: Option<usize>,
     confirm_clear: Option<ClearKind>,
     dark: bool,
+    base_style: UiDesignStyle,
+    applied_dark: Option<bool>,
     dense: bool,
     quick_paste: bool,
     refresh_pending: bool,
@@ -727,7 +733,9 @@ struct ClipboardApp {
 impl ClipboardApp {
     fn new(cc: &eframe::CreationContext<'_>, target_hwnd: isize) -> Self {
         let _ = fonts::install_cjk_fonts(&cc.egui_ctx);
+        sync_theme_from_prefs(&cc.egui_ctx);
         let mut app = Self::with_client(AsyncServiceClient::new(cc.egui_ctx.clone()), target_hwnd);
+        app.dark = cc.egui_ctx.style().visuals.dark_mode;
         app.request_refresh(true);
         let prefs = app.client.call("get_prefs", |request| {
             request.keys = Some(vec![
@@ -764,6 +772,8 @@ impl ClipboardApp {
             hovered: None,
             confirm_clear: None,
             dark: false,
+            base_style: active_design_style(),
+            applied_dark: None,
             dense: false,
             quick_paste: true,
             refresh_pending: false,
@@ -798,7 +808,7 @@ impl ClipboardApp {
         self.last_refresh = Instant::now();
     }
 
-    fn apply_refresh(&mut self, data: Value) -> Result<(), String> {
+    fn apply_refresh(&mut self, mut data: Value) -> Result<(), String> {
         self.background_enabled = data
             .get("background_enabled")
             .and_then(Value::as_bool)
@@ -831,7 +841,7 @@ impl ClipboardApp {
             .unwrap_or(30);
         if data.get("changed").and_then(Value::as_bool).unwrap_or(true) {
             let snapshot: Snapshot =
-                serde_json::from_value(data.get("snapshot").cloned().unwrap_or_else(|| json!({})))
+                serde_json::from_value(data.get_mut("snapshot").map(Value::take).unwrap_or_else(|| json!({})))
                     .map_err(|err| format!("解析剪贴板记录失败：{err}"))?;
             self.snapshot = snapshot;
             let latest = self
@@ -994,7 +1004,7 @@ impl ClipboardApp {
                 continue;
             };
             match key {
-                "theme_mode" => self.dark = value == "dark",
+                "theme_mode" if matches!(value, "dark" | "light") => self.dark = value == "dark",
                 "dense_rows" => self.dense = value == "1",
                 "quick_paste" => self.quick_paste = value != "0",
                 _ => {}
@@ -1069,7 +1079,7 @@ impl ClipboardApp {
     }
 
     fn apply_action(&mut self, action: Action, entry: ClipboardEntry, _ctx: &egui::Context) {
-        let text = entry.text.clone();
+        let text = entry.text.to_string();
         match action {
             Action::Paste => {
                 let target = self.target_hwnd as i64;
@@ -1087,7 +1097,7 @@ impl ClipboardApp {
                 self.mutate("copy", |request| request.text = Some(text), None, false);
             }
             Action::TogglePin => {
-                let pinned = self.pinned_texts.contains(&text);
+                let pinned = self.pinned_texts.contains(text.as_str());
                 self.mutate(
                     if pinned { "unpin" } else { "pin" },
                     |request| request.text = Some(text),
@@ -1096,7 +1106,7 @@ impl ClipboardApp {
                 );
             }
             Action::Remove => {
-                let pinned = self.pinned_texts.contains(&text);
+                let pinned = self.pinned_texts.contains(text.as_str());
                 let request_text = text.clone();
                 self.mutate(
                     "remove",
@@ -1463,16 +1473,12 @@ impl ClipboardApp {
                                 }
                             });
                         });
-                        let preview = display_text(&entry.text);
                         let preview_limit = if self.dense { 100 } else { 180 };
-                        let preview = if preview.chars().count() > preview_limit {
-                            format!(
-                                "{}…",
-                                preview.chars().take(preview_limit).collect::<String>()
-                            )
-                        } else {
-                            preview
-                        };
+                        let mut chars = entry.text.chars();
+                        let mut preview = display_text(&chars.by_ref().take(preview_limit).collect::<String>());
+                        if chars.next().is_some() {
+                            preview.push('…');
+                        }
                         let text = if looks_like_code(&entry.text) || looks_like_path(&entry.text) {
                             RichText::new(preview).monospace()
                         } else {
@@ -1533,7 +1539,7 @@ impl ClipboardApp {
                 ScrollArea::both().max_height(380.0).show(ui, |ui| {
                     // &str TextBuffer is read-only while retaining native text
                     // selection and Ctrl+C, including newlines and tabs.
-                    let mut text = entry.text.as_str();
+                    let mut text = entry.text.as_ref();
                     let is_code = looks_like_code(text) || looks_like_path(text);
                     let mut editor = egui::TextEdit::multiline(&mut text)
                         .desired_width(f32::INFINITY)
@@ -1646,12 +1652,17 @@ impl ClipboardApp {
 impl eframe::App for ClipboardApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_completions(ctx);
-        if self.dark {
-            ctx.set_visuals(egui::Visuals::dark());
-        } else {
-            ctx.set_visuals(egui::Visuals::light());
+        if self.applied_dark != Some(self.dark) {
+            set_active_design_style(self.base_style);
+            ctx.set_theme(if self.dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            });
+            apply_tool_style(ctx);
+            self.applied_dark = Some(self.dark);
         }
-        apply_tool_style(ctx);
+        let palette = UiPalette::from_visuals(&ctx.style().visuals);
         if self.last_refresh.elapsed() >= REFRESH_INTERVAL {
             self.request_refresh(false);
         }
@@ -1665,7 +1676,11 @@ impl eframe::App for ClipboardApp {
         }
         let compact = ctx.screen_rect().width() < 720.0;
         egui::TopBottomPanel::top("top")
-            .frame(Frame::side_top_panel(&ctx.style()).inner_margin(12.0))
+            .frame(
+                Frame::side_top_panel(&ctx.style())
+                    .fill(palette.command_bar)
+                    .inner_margin(12.0),
+            )
             .show(ctx, |ui| self.top_bar(ui, compact));
         let show_notice = self.status_error
             || self
@@ -1704,7 +1719,11 @@ impl eframe::App for ClipboardApp {
         if !compact {
             egui::SidePanel::left("sidebar")
                 .resizable(false)
-                .frame(Frame::side_top_panel(&ctx.style()).inner_margin(12.0))
+                .frame(
+                    Frame::side_top_panel(&ctx.style())
+                        .fill(palette.nav_bg)
+                        .inner_margin(12.0),
+                )
                 .show(ctx, |ui| self.sidebar(ui));
         }
         egui::CentralPanel::default().show(ctx, |ui| self.list(ui, ctx));
@@ -1767,7 +1786,7 @@ fn clipboard_card(
                 palette.border_subtle
             },
         ))
-        .rounding(CARD_RADIUS)
+        .rounding(palette.card_radius)
         .inner_margin(egui::Margin::symmetric(
             SPACE_MD,
             if dense { SPACE_XS } else { 10.0 },
@@ -1775,8 +1794,8 @@ fn clipboard_card(
         .show(ui, add);
     if selected {
         let stripe = egui::Rect::from_min_max(
-            frame.response.rect.left_top() + egui::vec2(1.0, CARD_RADIUS),
-            frame.response.rect.left_bottom() + egui::vec2(4.0, -CARD_RADIUS),
+            frame.response.rect.left_top() + egui::vec2(1.0, palette.card_radius),
+            frame.response.rect.left_bottom() + egui::vec2(4.0, -palette.card_radius),
         );
         ui.painter().rect_filled(stripe, 2.0, palette.accent);
     }

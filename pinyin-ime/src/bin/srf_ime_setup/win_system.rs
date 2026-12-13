@@ -181,7 +181,7 @@ pub fn current_session_id() -> u32 {
     }
 }
 
-fn process_image_name(pid: u32) -> Option<String> {
+fn process_image_path(pid: u32) -> Option<PathBuf> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if handle == 0 {
@@ -195,10 +195,7 @@ fn process_image_name(pid: u32) -> Option<String> {
             return None;
         }
         let full = String::from_utf16_lossy(&buf[..len as usize]);
-        Path::new(&full)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| s.to_string())
+        Some(PathBuf::from(full))
     }
 }
 
@@ -229,8 +226,8 @@ pub fn find_session_pids(target_names: &[&str]) -> Vec<u32> {
                 continue;
             }
         }
-        if let Some(name) = process_image_name(pid) {
-            if target_names.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+        if let Some(image) = process_image_path(pid) {
+            if image.file_name().is_some_and(|name| target_names.iter().any(|t| name.eq_ignore_ascii_case(t))) {
                 matched.push(pid);
             }
         }
@@ -277,7 +274,10 @@ fn wait_handles_bounded(handles: &[HANDLE], timeout_ms: u32) {
 }
 
 pub fn stop_session_processes(target_names: &[&str], graceful_ms: u32) -> usize {
-    let pids = find_session_pids(target_names);
+    stop_identified_processes(find_session_pids(target_names), graceful_ms)
+}
+
+fn stop_identified_processes(pids: Vec<u32>, graceful_ms: u32) -> usize {
     if pids.is_empty() {
         return 0;
     }
@@ -328,6 +328,172 @@ pub fn stop_session_processes(target_names: &[&str], graceful_ms: u32) -> usize 
 
 pub fn stop_running_helpers() -> usize {
     stop_session_processes(HELPER_PROCESS_NAMES, 600)
+}
+
+pub enum UpgradeStop {
+    Ready,
+    EngineBusy(Vec<u32>, String),
+}
+
+// Keep a handle to each process across pipe authentication to prevent PID reuse.
+fn upgrade_processes(
+    root: &Path,
+    names: &[&str],
+    user_sid: &str,
+) -> Result<Vec<(u32, pinyin_ime::win_handle::OwnedWinHandle)>, String> {
+    use pinyin_ime::win_handle::OwnedWinHandle;
+    let mut processes = Vec::new();
+    for pid in find_session_pids(names) {
+        let Ok(process) = (unsafe {
+            OwnedWinHandle::from_raw(OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                FALSE,
+                pid,
+            ))
+        }) else {
+            continue;
+        };
+        let Some(image) = process_image_path(pid) else {
+            continue;
+        };
+        if !path_within_root(root, &image) {
+            continue;
+        }
+        let mut raw_token = 0;
+        if unsafe { OpenProcessToken(process.as_raw(), TOKEN_QUERY, &mut raw_token) } == 0 {
+            return Err(format!("cannot verify user of installed helper PID {pid}"));
+        }
+        let token = unsafe { OwnedWinHandle::from_raw(raw_token) }.map_err(|e| e.to_string())?;
+        let owner = token_user_sid_string(token.as_raw())
+            .ok_or_else(|| format!("missing user for PID {pid}"))?;
+        if owner == user_sid {
+            processes.push((pid, process));
+        }
+    }
+    Ok(processes)
+}
+
+fn installed_engine_pipes(root: &Path) -> Vec<String> {
+    use kaixin_common::shared_rules::{
+        engine_instance_suffix_for_install_root, normalize_install_root, ENGINE_PIPE_BASE,
+    };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FindClose, FindFirstFileW, FindNextFileW, WIN32_FIND_DATAW,
+    };
+    let suffix = engine_instance_suffix_for_install_root(&normalize_install_root(root));
+    let mut pipes = Vec::new();
+    // Prefer the installed version even if several generations are still resident.
+    if let Ok(version) = fs::read_to_string(root.join("VERSION")) {
+        let v = version.trim();
+        if !v.is_empty()
+            && v.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        {
+            pipes.push(format!("{ENGINE_PIPE_BASE}_{v}_{suffix}"));
+            pipes.push(format!("{ENGINE_PIPE_BASE}_{v}"));
+        }
+    }
+    // Some earlier packages had no VERSION, and a previous partial update may have
+    // replaced it. Enumerate the local pipe family and verify the server PID on connect.
+    let pattern = to_wide(&format!("{ENGINE_PIPE_BASE}*"));
+    unsafe {
+        let mut data: WIN32_FIND_DATAW = std::mem::zeroed();
+        let search = FindFirstFileW(pattern.as_ptr(), &mut data);
+        if search != INVALID_HANDLE_VALUE {
+            loop {
+                let name = from_wide_nul(&data.cFileName);
+                let full = format!(r"\\.\pipe\{name}");
+                if let Some(tail) = full.strip_prefix(ENGINE_PIPE_BASE) {
+                    let legacy_or_plain_version = tail
+                        .trim_start_matches('_')
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || b == b'.');
+                    if (legacy_or_plain_version || tail.ends_with(&format!("_{suffix}")))
+                        && !pipes.contains(&full)
+                    {
+                        pipes.push(full);
+                    }
+                }
+                if FindNextFileW(search, &mut data) == 0 {
+                    break;
+                }
+            }
+            FindClose(search);
+        }
+    }
+    pipes
+}
+
+pub fn stop_helpers_for_upgrade(root: &Path) -> Result<UpgradeStop, String> {
+    use pinyin_ime::ipc_service::EnginePipeClient;
+    assert_trusted_install_root(root)?;
+    let sid = current_user_sid_string().ok_or("could not identify desktop user for upgrade")?;
+    let engine_name = ["srf_ime_engine.exe"];
+    let helpers = [
+        "srf_ime_desktop.exe",
+        "srf_ime_clipboard_svc.exe",
+        "srf_ime_overlay.exe",
+    ];
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let mut acknowledged = std::collections::HashSet::<u32>::new();
+    let mut reason = String::from("no matching engine pipe");
+    loop {
+        let engines = upgrade_processes(root, &engine_name, &sid)?;
+        if engines.is_empty() {
+            let owned = upgrade_processes(root, &helpers, &sid)?;
+            stop_identified_processes(owned.iter().map(|(pid, _)| *pid).collect(), 1800);
+            if upgrade_processes(root, &engine_name, &sid)?.is_empty() {
+                return Ok(UpgradeStop::Ready);
+            }
+            continue;
+        }
+        let ids: Vec<_> = engines.iter().map(|(pid, _)| *pid).collect();
+        if Instant::now() >= deadline {
+            if ids.iter().all(|id| acknowledged.contains(id)) {
+                reason = "shutdown acknowledged; process has not exited".into();
+            }
+            return Ok(UpgradeStop::EngineBusy(ids, reason));
+        }
+        let mut pending: Vec<_> = ids
+            .into_iter()
+            .filter(|id| !acknowledged.contains(id))
+            .collect();
+        if pending.is_empty() {
+            thread::sleep(Duration::from_millis(120));
+            continue;
+        }
+        let pipes = installed_engine_pipes(root);
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut accepted = Vec::new();
+            let mut failures = std::collections::BTreeSet::new();
+            for pipe in pipes {
+                match EnginePipeClient::shutdown_installed_engine(&pipe, &pending) {
+                    Ok(id) => {
+                        accepted.push(id);
+                        pending.retain(|pid| *pid != id);
+                        if pending.is_empty() { break; }
+                    }
+                    Err(err) => { failures.insert(err); }
+                }
+            }
+            drop(engines);
+            let _ = done.send((accepted, failures));
+        });
+        // Bound an unresponsive old server. A positive pipe reply can precede the
+        // old engine's flush, so only process exit permits an installation to proceed.
+        match finished.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((accepted, failures)) => {
+                acknowledged.extend(accepted);
+                if !failures.is_empty() {
+                    reason = failures.into_iter().collect::<Vec<_>>().join("; ");
+                }
+            }
+            Err(_) => reason = "engine pipe did not finish the shutdown request in time".into(),
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn system_root_dir() -> PathBuf {
@@ -1054,7 +1220,7 @@ fn reg_delete_tree(root: HKEY, subkey: &str, extra_flags: u32) -> bool {
     let leaf_w = to_wide(leaf);
     unsafe {
         let mut hkey: HKEY = 0;
-        if RegOpenKeyExW(root, parent_w.as_ptr(), 0, KEY_WRITE | extra_flags, &mut hkey)
+        if RegOpenKeyExW(root, parent_w.as_ptr(), 0, KEY_WRITE | KEY_READ | windows_sys::Win32::Storage::FileSystem::DELETE | extra_flags, &mut hkey)
             != ERROR_SUCCESS
         {
             return false;
@@ -1065,15 +1231,125 @@ fn reg_delete_tree(root: HKEY, subkey: &str, extra_flags: u32) -> bool {
     }
 }
 
-pub fn remove_user_com_overrides(log: &mut dyn FnMut(&str)) {
-    let subkey = format!("Software\\Classes\\CLSID\\{TEXT_SERVICE_CLSID}");
-    for (label, flag) in [("x64", KEY_WOW64_64KEY), ("x86", KEY_WOW64_32KEY)] {
-        if reg_key_exists(HKEY_CURRENT_USER, &subkey, flag)
-            && reg_delete_tree(HKEY_CURRENT_USER, &subkey, flag)
+const USER_UNINSTALL_BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+const USER_UNINSTALL_ID: &str = "{2B91F956-7D55-4D85-B3A6-456A4A5DBB84}-User_is1";
+const PARKED_USER_CLSID: &str = "{E5A91C40-7B2D-4F8A-9C11-8F3E6D2A1B00}.BeforeMachineInstall";
+const USER_COM_BASE: &str = r"Software\Classes\CLSID";
+
+pub fn legacy_user_install_present(root: &Path) -> bool {
+    for (arch, view) in [("x64", KEY_WOW64_64KEY), ("x86", KEY_WOW64_32KEY)] {
+        if registered_tip_dll(false, arch).is_some_and(|p| path_within_root(root, &p))
+            || reg_key_exists(
+                HKEY_CURRENT_USER,
+                &format!(r"{USER_COM_BASE}\{PARKED_USER_CLSID}"),
+                view,
+            )
         {
-            log(&format!(
-                "OK: removed per-user COM override ({label}) for machine install"
-            ));
+            return true;
+        }
+        for id in [USER_UNINSTALL_ID, APP_DISPLAY_NAME] {
+            if reg_key_exists(
+                HKEY_CURRENT_USER,
+                &format!(r"{USER_UNINSTALL_BASE}\{id}"),
+                view,
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn rename_user_class(view: u32, from: &str, to: &str) -> Result<(), String> {
+    use windows_sys::Win32::Storage::FileSystem::DELETE;
+    use windows_sys::Win32::System::Registry::RegRenameKey;
+    let path = to_wide(&format!(r"{USER_COM_BASE}\{from}"));
+    let name = to_wide(to);
+    let mut key = 0;
+    unsafe {
+        let rc = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            path.as_ptr(),
+            0,
+            KEY_READ | KEY_WRITE | DELETE | view,
+            &mut key,
+        );
+        if rc != ERROR_SUCCESS {
+            return Err(format!("open previous user COM class: win32={rc}"));
+        }
+        let rc = RegRenameKey(key, null(), name.as_ptr());
+        RegCloseKey(key);
+        if rc != ERROR_SUCCESS {
+            return Err(format!("rename previous user COM class: win32={rc}"));
+        }
+    }
+    Ok(())
+}
+
+// Leave the HKCU class intact under a sibling name until the machine TIP and the
+// interactive user's engine are healthy. This also preserves historical DLL paths.
+pub fn switch_user_classes(to_machine: bool) -> Result<(), String> {
+    let (from, to) = if to_machine {
+        (TEXT_SERVICE_CLSID, PARKED_USER_CLSID)
+    } else {
+        (PARKED_USER_CLSID, TEXT_SERVICE_CLSID)
+    };
+    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+        if reg_key_exists(HKEY_CURRENT_USER, &format!(r"{USER_COM_BASE}\{from}"), view) {
+            rename_user_class(view, from, to)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn finish_user_class_switch(log: &mut dyn FnMut(&str)) {
+    let parked = format!(r"{USER_COM_BASE}\{PARKED_USER_CLSID}");
+    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+        if reg_key_exists(HKEY_CURRENT_USER, &parked, view)
+            && !reg_delete_tree(HKEY_CURRENT_USER, &parked, view)
+        {
+            log("WARN: deferred cleanup of previous user COM registration");
+        }
+    }
+}
+
+pub fn retire_user_install_listing(log: &mut dyn FnMut(&str)) {
+    for id in [USER_UNINSTALL_ID, APP_DISPLAY_NAME] {
+        let key = format!(r"{USER_UNINSTALL_BASE}\{id}");
+        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            if reg_key_exists(HKEY_CURRENT_USER, &key, view)
+                && !reg_delete_tree(HKEY_CURRENT_USER, &key, view)
+            {
+                log("WARN: could not remove superseded per-user uninstall entry");
+            }
+        }
+    }
+    // Remove only installer-created per-user links that could shadow the machine
+    // shortcuts. The binaries, loaded TIPs, personal data and custom files stay in place.
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        let group = PathBuf::from(roaming)
+            .join(r"Microsoft\Windows\Start Menu\Programs")
+            .join(APP_DISPLAY_NAME);
+        if group.is_dir() && !group.ancestors().any(is_reparse_point) {
+            for name in [
+                "开心输入法设置",
+                "开心输入法剪贴板",
+                "开心输入法手写查字",
+                "开心输入法符号大全",
+                "开心输入法屏幕键盘",
+                "开心输入法 OCR",
+                "修复开心输入法",
+                "开心输入法日志",
+                "导出开心输入法诊断包",
+                "卸载开心输入法",
+            ] {
+                let link = group.join(format!("{name}.lnk"));
+                if link.is_file() && !is_reparse_point(&link) {
+                    if let Err(e) = fs::remove_file(&link) {
+                        log(&format!("WARN: retire legacy shortcut {name}: {e}"));
+                    }
+                }
+            }
         }
     }
 }
@@ -1112,6 +1388,25 @@ pub fn check_com_registration(dll_x64: &Path, dll_x86: &Path, machine_scope: boo
     } else {
         failures.join("+")
     }
+}
+
+pub fn registered_tip_dll(machine: bool, arch: &str) -> Option<PathBuf> {
+    let hive = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+    let view = if arch == "x64" { KEY_WOW64_64KEY } else { KEY_WOW64_32KEY };
+    let key = format!(r"Software\Classes\CLSID\{TEXT_SERVICE_CLSID}\InprocServer32");
+    reg_read_sz(hive, &key, None, view)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| PathBuf::from(s.trim()))
+}
+
+pub fn clear_tip_com_view(machine: bool, arch: &str) -> Result<(), String> {
+    let hive = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+    let view = if arch == "x64" { KEY_WOW64_64KEY } else { KEY_WOW64_32KEY };
+    let key = format!(r"Software\Classes\CLSID\{TEXT_SERVICE_CLSID}");
+    if reg_key_exists(hive, &key, view) && !reg_delete_tree(hive, &key, view) {
+        return Err(format!("could not remove partial {arch} COM registration"));
+    }
+    Ok(())
 }
 
 pub fn check_profile_registry(machine_scope: bool) -> String {
@@ -1358,7 +1653,7 @@ fn find_chinese_user_profile_tag() -> String {
     "zh-Hans-CN".to_string()
 }
 
-fn is_tip_registered_in_hklm() -> bool {
+pub fn machine_tip_profile_exists() -> bool {
     let subkey = format!(
         "SOFTWARE\\Microsoft\\CTF\\TIP\\{TEXT_SERVICE_CLSID}\\LanguageProfile\\0x00000804\\{PROFILE_GUID}"
     );
@@ -1388,7 +1683,7 @@ pub fn is_tip_in_user_language_list(tip: &str) -> bool {
     if is_tip_in_enum_enabled(tip) {
         return true;
     }
-    if tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) && !is_tip_registered_in_hklm() {
+    if tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) && !machine_tip_profile_exists() {
         return false;
     }
     is_tip_in_user_profile_registry(tip)
@@ -1489,7 +1784,7 @@ pub fn add_tip_to_current_user_language_list(
 
     let install_res = call_input_dll_install(tip, 0);
     let hklm_registered =
-        !tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) || is_tip_registered_in_hklm();
+        !tip.eq_ignore_ascii_case(SIMPLIFIED_CHINESE_TIP) || machine_tip_profile_exists();
 
     if let Err(ref err) = install_res {
         if is_tip_in_enum_enabled(tip) {
@@ -2093,7 +2388,7 @@ pub fn cleanup_old_runtime_payloads(
     log: &mut dyn FnMut(&str),
 ) {
     let runtime_root = normalize_lexical(&install_root.join(RUNTIME_PAYLOAD_ROOT_NAME));
-    if !runtime_root.is_dir() {
+    if !runtime_root.is_dir() || runtime_root.ancestors().any(is_reparse_point) {
         return;
     }
     let current = normalize_lexical(current_payload_root);
@@ -2127,16 +2422,28 @@ pub fn cleanup_old_runtime_payloads(
         if !path_within_root(&runtime_root, &path) {
             continue;
         }
+        // Acquire write access to every member before changing a single filename.
+        // Windows denies this for mapped executables, even after the loader closed its file.
+        let mut handles = Vec::new();
+        if let Err(err) = reserve_idle_payload(&path, &mut handles) {
+            preserved += 1;
+            log(&format!("OK: deferring busy runtime payload {name}: {err}"));
+            continue;
+        }
+        if handles.iter().any(|(file, _guard)| fs::remove_file(file).is_err()) {
+            preserved += 1;
+            continue;
+        }
+        drop(handles);
         match remove_tree_no_follow(&path) {
             Ok(()) => {
                 removed += 1;
                 log(&format!("OK: removed old runtime payload {name}"));
             }
             Err(_) => {
-                // Still loaded by a running host process; leave intact so the host does not crash.
                 preserved += 1;
                 log(&format!(
-                    "OK: preserving runtime payload still in use by a host process: {name}"
+                    "OK: deferred cleanup of retired runtime payload: {name}"
                 ));
             }
         }
@@ -2144,6 +2451,24 @@ pub fn cleanup_old_runtime_payloads(
     log(&format!(
         "OK: runtime payload cleanup complete; removed={removed} preserved={preserved}"
     ));
+}
+
+fn reserve_idle_payload(path: &Path, handles: &mut Vec<(PathBuf, fs::File)>) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE;
+
+    if is_reparse_point(path) {
+        return Err(std::io::Error::other("unexpected reparse point"));
+    }
+    if path.is_dir() {
+        for entry in fs::read_dir(path)? {
+            reserve_idle_payload(&entry?.path(), handles)?;
+        }
+    } else {
+        let file = OpenOptions::new().write(true).share_mode(FILE_SHARE_DELETE).open(path)?;
+        handles.push((path.to_path_buf(), file));
+    }
+    Ok(())
 }
 
 pub struct EngineProbeResult {

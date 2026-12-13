@@ -1,4 +1,4 @@
-﻿#ifndef KXAppVersion
+#ifndef KXAppVersion
 #error The release build must pass /DKXAppVersion=<version>
 #endif
 #ifndef KXPackageDir
@@ -35,7 +35,7 @@ AppPublisher={#KXBaseAppName}
 UninstallDisplayName={#KXBaseAppName}
 VersionInfoDescription={#KXAppName} 安装程序
 SetupIconFile=..\..\assets\kaixin-input.ico
-DefaultDirName={commonpf32}\kaixin
+DefaultDirName={code:PreferredInstallDir}
 DefaultGroupName={#KXBaseAppName}
 DisableDirPage=yes
 UsePreviousAppDir=no
@@ -59,18 +59,14 @@ RestartIfNeededByRun=no
 Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 
 [Files]
-Source: "{#KXPackageDir}\srf_ime_setup.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
-Source: "{#KXPackageDir}\*"; DestDir: "{app}"; Excludes: "srf_ime_setup.exe,runtime\*,RapidOCRLite\*,models\*,component_manifest.ini"; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete solidbreak
-Source: "{#KXPackageDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion restartreplace recursesubdirs createallsubdirs uninsrestartdelete solidbreak
-Source: "{#KXPackageDir}\RapidOCRLite\*"; DestDir: "{app}\RapidOCRLite"; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace uninsrestartdelete skipifsourcedoesntexist solidbreak; Check: ShouldInstallRapidOcrPayload
-Source: "{#KXPackageDir}\component_manifest.ini"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete solidbreak
+#include "kaixin-payload.iss"
 
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\RapidOCRLite"; Check: ShouldInstallRapidOcrPayload
 Type: files; Name: "{group}\开心输入法 OCR.lnk"; Check: not OcrIncluded
 Type: filesandordirs; Name: "{app}\RapidOCRLite"; Check: not OcrIncluded
 
 [UninstallDelete]
+Type: files; Name: "{app}\current_runtime_payload.txt"
 Type: files; Name: "{app}\install_machine.log"
 Type: files; Name: "{app}\tip_registration.log"
 Type: files; Name: "{app}\tip_registration_user.log"
@@ -94,7 +90,7 @@ Name: "{group}\导出开心输入法诊断包"; Filename: "{sys}\WindowsPowerShe
 Name: "{group}\卸载开心输入法"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\kaixin-input.ico"
 
 [Run]
-Filename: "{sys}\shutdown.exe"; Parameters: "/r /t 0"; Description: "安装完成后立即重启电脑"; Flags: postinstall unchecked skipifsilent runhidden nowait
+Filename: "{code:NativePowerShell}"; Parameters: "{code:GetStaleHostsParams}"; Description: "查看仍在使用旧版的应用"; Flags: postinstall unchecked skipifsilent runhidden runasoriginaluser nowait; Check: OfferStaleHosts
 
 [Code]
 const
@@ -103,63 +99,22 @@ const
   KaixinInstallMaintenanceTickValue = 'InstallMaintenanceTick';
 
 var
-  MachineRegistrationSucceeded: Boolean;
   CurrentUserHealthy: Boolean;
+  RestartPage: Integer;
+  RestartChoice: TNewCheckBox;
+  DeferredFinish: Boolean;
 
 #include "kaixin-common-code.iss"
-
-function TranslationIncluded(): Boolean;
-begin
-  Result := '{#KXIncludeTranslation}' = '1';
-end;
 
 function OcrIncluded(): Boolean;
 begin
   Result := '{#KXIncludeOcr}' = '1';
 end;
 
-function ShouldInstallRapidOcrPayload(): Boolean;
+function ShouldInstallRapidOcrPayload(const RelativeName: string): Boolean;
 begin
   InitializeComponentChecks();
-  Result := OcrIncluded() and InstallRapidOcrPayloadComponent;
-end;
-
-function StatusText(const Ok: Boolean): string;
-begin
-  if Ok then
-    Result := '成功'
-  else
-    Result := '请查看日志';
-end;
-
-function BuildFinishedSummary(): string;
-var
-  Headline: string;
-begin
-  if SetupHealthCheckFailed or (not CurrentUserHealthy) then
-    Headline := '{#KXAppName} 文件与系统注册已完成，但当前用户输入法自检未通过，需要排查或修复。'
-  else
-    Headline := '{#KXAppName} 已安装完成。';
-
-  Result :=
-    Headline + #13#10 + #13#10 +
-    'TSF 注册：' + StatusText(MachineRegistrationSucceeded) + #13#10 +
-    '用户环境自检：' + StatusText(CurrentUserHealthy) + #13#10 +
-    '托盘启动：' + StatusText(CurrentUserHealthy) + #13#10;
-  if OcrIncluded() then
-    Result := Result + 'OCR 扩展：已安装' + #13#10
-  else
-    Result := Result + 'OCR 扩展：未安装' + #13#10;
-  if TranslationIncluded() then
-    Result := Result + '外部翻译联动：已启用（需另行安装 HY-MT2 翻译机或 WinTranslator）' + #13#10
-  else
-    Result := Result + '外部翻译联动：未启用' + #13#10;
-  Result := Result + #13#10 +
-    '桌面用户日志：%LOCALAPPDATA%\kaixin' + #13#10;
-  if SetupHealthCheckFailed or (not CurrentUserHealthy) then
-    Result := Result + '请查看上述目录中的 install_user.log，或从开始菜单运行「修复开心输入法」。'
-  else
-    Result := Result + '按 Win + 空格选择开心输入法。升级后，已打开的软件可在重新打开后使用新版。';
+  Result := OcrIncluded() and InstallRapidOcrPayloadComponent and ShouldCopyFile(RelativeName);
 end;
 
 function InitializeSetup(): Boolean;
@@ -177,7 +132,7 @@ var
   AppDir: string;
 begin
   AppDir := ExpandConstant('{app}');
-  Result := 'install-machine --root "' + AppDir + '" --verify-core-only';
+  Result := 'install-machine --root "' + AppDir + '" --staged-runtime --verify-core-only';
 end;
 
 function GetInstallUserParams(): string;
@@ -189,19 +144,87 @@ begin
     '--skip-verify --skip-acl --skip-runtime-cleanup';
 end;
 
+procedure ShowRestartChoice(Page: Integer; YesOption, NoOption: TNewRadioButton);
+var
+  I: Integer;
+begin
+  RestartPage := Page;
+  NoOption.Checked := True;
+  YesOption.Visible := False;
+  NoOption.Visible := False;
+  if WizardSilent then exit;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NORESTART') = 0 then exit;
+  if RestartChoice = nil then RestartChoice := TNewCheckBox.Create(WizardForm);
+  RestartChoice.Parent := YesOption.Parent;
+  RestartChoice.SetBounds(YesOption.Left, YesOption.Top, YesOption.Width, YesOption.Height);
+  RestartChoice.Checked := False;
+  RestartChoice.Caption := '点击「完成」后立即重启电脑';
+  RestartChoice.Visible := True;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpFinished) and not WizardForm.YesRadio.Visible then
-    LayoutFinishedPage(BuildFinishedSummary());
+  if RestartChoice <> nil then RestartChoice.Visible := False;
+  RestartPage := 0;
+  if (CurPageID = wpPreparing) and WizardForm.PreparingYesRadio.Visible and
+      not WizardForm.PreparingMemo.Visible then begin
+    WizardForm.PreparingLabel.Caption := 'Windows 正在等待重启，以完成上次安装留下的文件操作。' + #13#10 + #13#10 +
+      '请保存工作，重启后重新打开本安装包。';
+    ShowRestartChoice(CurPageID, WizardForm.PreparingYesRadio, WizardForm.PreparingNoRadio);
+  end else if CurPageID = wpFinished then begin
+    if WizardForm.YesRadio.Visible then begin
+      WizardForm.FinishedLabel.Caption := 'Windows 需要重启以完成待处理的安装操作。请先保存工作。';
+      ShowRestartChoice(CurPageID, WizardForm.YesRadio, WizardForm.NoRadio);
+    end else
+      LayoutFinishedPage(BuildFinishedSummary());
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Selected: Boolean;
+begin
+  Result := True;
+  if (RestartPage = 0) or (CurPageID <> RestartPage) then exit;
+  if WizardSilent then begin
+    { Inno's very-silent Finish ignores the radio buttons and restarts
+      unconditionally. A blocked pre-install click aborts the silent run. }
+    Result := False;
+    Log('Restart deferred by unattended setup.');
+    if CurPageID = wpFinished then begin
+      DeferredFinish := True;
+      FinishScopeUpgrade();
+      { End the message loop just as Setup's own TerminateApp does. This lets
+        DeinitializeSetup and temporary-file cleanup run without calling Finish. }
+      PostMessage(0, $0012, 0, 0);
+    end;
+    exit;
+  end;
+  Selected := False;
+  if RestartChoice <> nil then Selected := RestartChoice.Visible and RestartChoice.Checked;
+  if CurPageID = wpPreparing then
+    WizardForm.PreparingYesRadio.Checked := Selected
+  else
+    WizardForm.YesRadio.Checked := Selected;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssDone then FinishScopeUpgrade();
   if CurStep = ssPostInstall then begin
     RunSetupHelper(GetInstallMachineParams(), '正在校验核心文件并注册 64 位和 32 位输入服务…', False);
-    MachineRegistrationSucceeded := True;
     SetInstallMaintenance(False);
-    CurrentUserHealthy := (RunSetupHelper(GetInstallUserParams(), '正在为桌面用户启用输入法并检查引擎…', True) = 0) and (not SetupHealthCheckFailed);
+    try
+      CurrentUserHealthy := RunSetupHelper(GetInstallUserParams(), '正在为桌面用户启用输入法并检查引擎…', True) = 0;
+    except
+      RunSetupHelper('rollback-machine --root "' + ExpandConstant('{app}') + '"', '正在恢复旧版输入法注册…', False);
+      RaiseException(GetExceptionMessage());
+    end;
+    if SetupHealthCheckFailed then
+      RunSetupHelper('rollback-machine --root "' + ExpandConstant('{app}') + '"', '正在恢复旧版输入法注册…', False)
+    else if CurrentUserHealthy or WaitingForLogin then
+      RunSetupHelper('finish-machine --root "' + ExpandConstant('{app}') + '"', '正在清理已退出应用的旧版文件…', False);
   end;
 end;
 

@@ -120,6 +120,7 @@ pub(super) fn lexicon_list_row(
     let gap = ui.spacing().item_spacing.x.max(8.0);
     let count_width = 90.0;
     let details_width = 54.0;
+    let row_height = settings_row_height();
     let name_width = width - count_width - details_width - gap * 2.0;
     let help = format!("{description}\n来源：{source}");
     let response = ui
@@ -136,7 +137,7 @@ pub(super) fn lexicon_list_row(
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(
-                        egui::vec2(name_width, 28.0),
+                        egui::vec2(name_width, row_height),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.set_width(name_width);
@@ -144,12 +145,12 @@ pub(super) fn lexicon_list_row(
                         },
                     );
                     ui.allocate_ui_with_layout(
-                        egui::vec2(count_width, 28.0),
+                        egui::vec2(count_width, row_height),
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| lexicon_count(ui, count),
                     );
                     ui.allocate_ui_with_layout(
-                        egui::vec2(details_width, 28.0),
+                        egui::vec2(details_width, row_height),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| lexicon_details(ui, description, source),
                     );

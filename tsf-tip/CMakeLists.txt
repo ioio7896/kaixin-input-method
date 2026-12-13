@@ -21,16 +21,16 @@ endif()
 find_program(SRF_CARGO cargo REQUIRED)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(SRF_RUST_TARGET x86_64-pc-windows-msvc)
-  set(SRF_RUST_TARGET_ENV CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS)
 else()
   set(SRF_RUST_TARGET i686-pc-windows-msvc)
-  set(SRF_RUST_TARGET_ENV CARGO_TARGET_I686_PC_WINDOWS_MSVC_RUSTFLAGS)
 endif()
 set(SRF_TIP_FFI_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/rust-tip-ffi-target")
 set(SRF_TIP_FFI_LIB "${SRF_TIP_FFI_TARGET_DIR}/${SRF_RUST_TARGET}/tip-ffi/kaixin_tip_ffi.lib")
 file(GLOB_RECURSE SRF_TIP_FFI_RUST_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-tip-ffi/src/*.rs"
   "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-common/src/*.rs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-platform/src/*.rs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../crates/kaixin-translate/src/*.rs"
 )
 set(SRF_TIP_FFI_DEPENDS
   ${SRF_TIP_FFI_RUST_SOURCES}
@@ -45,7 +45,6 @@ add_custom_command(OUTPUT "${SRF_TIP_FFI_LIB}"
   COMMAND "${CMAKE_COMMAND}"
           "-DCARGO=${SRF_CARGO}"
           "-DTARGET=${SRF_RUST_TARGET}"
-          "-DTARGET_ENV=${SRF_RUST_TARGET_ENV}"
           "-DTARGET_DIR=${SRF_TIP_FFI_TARGET_DIR}"
           "-DWORK_DIR=${CMAKE_CURRENT_SOURCE_DIR}/.."
           -P "${CMAKE_CURRENT_SOURCE_DIR}/build_tip_ffi.cmake"

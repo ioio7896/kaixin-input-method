@@ -49,7 +49,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
                                          const std::wstring* snapshotCommitted,
                                          const CandidateMetaParts* snapshotMeta,
                                          const std::vector<std::wstring>* snapshotSkippedCandidates,
-                                         bool explicitSelection) {
+                                         bool explicitSelection, bool translated) {
   const ULONGLONG commitStart = GetTickCount64();
   m_pendingGameSelection.Cancel();
   const SrfGameCommitScope gameCommit(m_gameChat.chatPhase, m_gameChat.chatActive);
@@ -70,7 +70,9 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   if (committed.empty()) return S_OK;
 
   CandidateMetaParts committedMeta;
-  if (!commitReading && snapshotMeta) {
+  if (translated) {
+    committedMeta.noLearn = true;
+  } else if (!commitReading && snapshotMeta) {
     committedMeta = *snapshotMeta;
   } else if (!commitReading && idx < m_candidateView.candidateMeta.size()) {
     committedMeta = m_candidateView.candidateMeta[idx];
@@ -142,7 +144,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     // their separate priority.
     SrfTip_RecordClipboardText(committed);
   }
-  if (!commitReading && committed.rfind(L"translate://", 0) == 0) {
+  if (!translated && !commitReading && committed.rfind(L"translate://", 0) == 0) {
     if (m_candidateUi) m_candidateUi->End();
     const bool blocked = m_sensitiveInputActive || m_config.privacy.enabled;
     if (!blocked) {
@@ -178,7 +180,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   ITfContext* pic = m_compositionState.pCompositionContext
                         ? m_compositionState.pCompositionContext
                         : (requestContext ? requestContext : m_pFocusContext);
-  if (!commitReading && !committedMeta.clipboardQuick && !m_sensitiveInputActive &&
+  if (!translated && !commitReading && !committedMeta.clipboardQuick && !m_sensitiveInputActive &&
       !m_config.privacy.enabled && reading.rfind(L"vv", 0) != 0 && committed.size() >= 2 &&
       IsContinuousTranslateFlagPresent()) {
     bool hasCjk = false;
@@ -201,7 +203,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
       if (!anchorPtr && m_anchor.hasLastCandidateRect) anchorPtr = &m_anchor.lastCandidateRect;
       const HWND targetHwnd = GetForegroundWindow();
       if (LaunchCandidateTranslation(committed, targetHwnd, m_compositionGeneration, anchorPtr,
-                                     nullptr, L"kaixin-ime-candidate",
+                                     nullptr, L"kaixin-ime-continuous",
                                      ShouldSuppressClipboardForPrivacy())) {
         if (m_candidateUi) m_candidateUi->End();
         if (m_compositionState.pComposition) {
@@ -217,7 +219,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   }
   UINT readingFunctionVk = 0;
   UINT committedFunctionVk = 0;
-  const bool commitAsFunctionKey = TryParseFunctionKeyToken(reading, &readingFunctionVk) &&
+  const bool commitAsFunctionKey = !translated && TryParseFunctionKeyToken(reading, &readingFunctionVk) &&
                                    TryParseFunctionKeyToken(committed, &committedFunctionVk) &&
                                    readingFunctionVk == committedFunctionVk;
 
@@ -226,7 +228,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
                                          transport == SrfCommitTransport::ClipboardPaste &&
                                          !ShouldSuppressClipboardForPrivacy();
   if (!clipboardGameContinuation) m_gameChat.pendingPaste.clear();
-  if (!commitReading && committed.size() == 1 && pic && !commitAsFunctionKey) {
+  if (!translated && !commitReading && committed.size() == 1 && pic && !commitAsFunctionKey) {
     auto continueSingleCharCommit = [&](std::wstring restReading,
                                         const std::wstring* learnReading) -> HRESULT {
       if (m_candidateUi) m_candidateUi->End();
@@ -653,6 +655,17 @@ void CSrfTip::ApplyCandidateMenuCommand(size_t idx, int command) {
     case kSrfCandidateWindowMenuUnpin:
       ApplyCandidatePinChoice(idx, false);
       return;
+    case kSrfCandidateWindowMenuTerm: {
+      if (m_sensitiveInputActive || m_config.privacy.enabled || ShouldSuppressClipboardForPrivacy() ||
+          m_compositionState.reading.rfind(L"vv", 0) == 0 ||
+          m_candidateView.candidates[idx].find(L"://") != std::wstring::npos) return;
+      CancelInline();
+      if (!LaunchCandidateTranslation(m_candidateView.candidates[idx], GetForegroundWindow(),
+                                     m_compositionGeneration, m_anchor.hasLastCandidateRect ?
+                                     &m_anchor.lastCandidateRect : nullptr, nullptr,
+                                     L"kaixin-ime-term", true)) MessageBeep(MB_ICONWARNING);
+      return;
+    }
     case kSrfCandidateWindowMenuSource: {
       if (m_config.ShouldShowNotification(SrfNotificationKind::AppOptions)) {
         ShowNotification(SrfNotificationKind::AppOptions, CandidateSourceDescription(idx));

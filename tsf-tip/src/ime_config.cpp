@@ -653,8 +653,9 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
                      ReadIniString(path, L"style", L"candidate_chip_font_weight", L"500"),
                      static_cast<UINT>(std::max(1, config.style.candidateChipFontWeight)))),
                  350, 700);
-  config.style.candidateSkinFile =
-      Trim(ReadIniStringLong(path, L"style", L"candidate_skin_file", L""));
+  config.style.candidateSkinFile = Trim(ReadIniStringLong(
+      path, SrfConfigSchema::section::kStyle, SrfConfigSchema::key::kCandidateSkinFile,
+      SrfConfigSchema::defaults::kCandidateSkinFile));
   const auto horizontal = ReadStyleValueUtf8(path, L"candidate_horizontal");
   const auto pageSize = ReadStyleValueUtf8(path, L"candidate_page_size");
   config.style.candidateHorizontal = srf_candidate_horizontal(
@@ -857,9 +858,9 @@ void LoadClipboard(const std::filesystem::path& path, SrfConfig& config) {
                            config.clipboard.maxPinnedItems),
                  0u, 100u);
   config.clipboard.maxTextUtf16Units =
-      std::clamp(ParseUInt(ReadIniString(path, L"clipboard", L"max_text_utf16_units", L"20000"),
+      std::clamp(ParseUInt(ReadIniString(path, L"clipboard", L"max_text_utf16_units", L"1000000"),
                            config.clipboard.maxTextUtf16Units),
-                 20u, 20000u);
+                 20u, 1000000u);
 }
 
 void LoadPrivacy(const std::filesystem::path& path, SrfConfig& config) {
@@ -1174,7 +1175,12 @@ void LoadAppOptions(const std::filesystem::path& path, SrfConfig& config) {
 SrfConfig LoadSrfConfigFromPathInternal(const std::filesystem::path& path) {
   SrfConfig config = {};
   std::error_code ec;
-  if (path.empty() || !std::filesystem::exists(path, ec) || ec) return config;
+  if (path.empty() || !std::filesystem::exists(path, ec) || ec) {
+    // The first composition can precede creation of the user's INI file.
+    config.style.candidateSkinFile = SrfConfigSchema::defaults::kCandidateSkinFile;
+    LoadSkinFileFromConfigDir(config, path.parent_path());
+    return config;
+  }
 
   ActiveIniDocumentScope activeIni(path);
   LoadGeneral(path, config);

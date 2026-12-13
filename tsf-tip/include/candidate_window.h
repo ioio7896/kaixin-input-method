@@ -30,6 +30,7 @@ enum SrfCandidateWindowMenuCommand : int {
   kSrfCandidateWindowMenuRemoveUserPhrase = 3,
   kSrfCandidateWindowMenuBlockPhrase = 4,
   kSrfCandidateWindowMenuSource = 5,
+  kSrfCandidateWindowMenuTerm = 6,
 };
 
 /// 剪贴板候选注释的拆分结果（详情 / 类型芯片），在候选变更时一次性拆分缓存，
@@ -167,6 +168,7 @@ class CCandidateWindow {
   mutable RECT m_pinMenuRemoveRect = {};
   mutable RECT m_pinMenuBlockRect = {};
   mutable RECT m_pinMenuSourceRect = {};
+  mutable RECT m_pinMenuTermRect = {};
   RECT m_anchorRect = {};
   bool m_hasAnchorRect = false;
   UINT m_dpi = 96;
@@ -295,9 +297,11 @@ class CCandidateWindow {
                             float badgeRadiusPx, float alpha);
   void PaintVerticalHeaderD2D(HDC measureDc, const RECT& cardRect, float cardRadiusPx,
                               float strokePx, float badgeRadiusPx);
+  std::wstring_view SelectionIndicator() const;
+  RECT SelectionBarRect(const RECT& rect, std::wstring_view indicator) const;
   void PaintSelectionIndicatorD2D(const RECT& rect, std::wstring_view indicator,
-                                  int accentWidthPx, float itemRadiusPx, float strokePx,
-                                  COLORREF accentColor, float alpha);
+                                  float itemRadiusPx, float strokePx, COLORREF accentColor,
+                                  float alpha);
   void PaintPinMenuD2D(float strokePx, float itemRadiusPx);
   void ReleasePaintBuffer();
   bool EnsurePaintBuffer(int w, int h);

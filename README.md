@@ -12,7 +12,7 @@ TSF（Text Services Framework）接入系统输入法，Rust 进程负责拼音�
 - **行为可控**：学习、剪贴板采集、功能热键、应用排除和诊断级别均可配置。
 - **可验证**：词库来源、构建流程、候选质量、IPC 和候选窗均有检查。
 
-当前版本为 **2026.1207.1820**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
+当前版本为 **2026.1213.1033**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
 TSF/辅助组件，以适配不同位数的宿主程序。
 
 当前支持 Windows 10 和 Windows 11。Windows Server、Windows on ARM、Wine
@@ -101,19 +101,17 @@ SHA-256 清单选择并只读映射数据。二元语言模型直接在映射上
 
 ## 安装
 
-完整构建会在 `dist/` 生成两类安装包：
+正式发布提供一个含本地 OCR 的管理员安装包，文件名如下。
 
 ```text
-kaixin-setup-ime-<version>-<timestamp>.exe   纯输入法
-kaixin-setup-ocr-<version>-<timestamp>.exe   输入法 + 本地 OCR
+kaixin-setup-ocr-<version>-<timestamp>.exe
 ```
 
-运行所需安装包，完成后从 Windows 输入法切换面板选择“开心输入法”。如果输入法没有
-立即出现在列表中，可注销并重新登录，或在 Windows 语言设置中检查
-“中文（简体，中国）”下的键盘。
-
-默认生成机器范围安装包。开发者也可使用 `cargo xtask release --user-installer` 生成
-当前用户安装包。
+运行安装包并允许管理员权限请求。安装成功后按 `Win + 空格` 选择“开心输入法”。
+旧管理员版和旧用户版均可直接运行此包升级，保留个人词库和设置。仍加载旧版输入法的应用
+可以继续使用，保存工作并重新打开该应用后即可加载新版。
+通常无需重启电脑。若安装向导提示必须重启才能继续安装或使安装生效，可保存工作后勾选重启选项；
+默认不勾选，可自行安排重启。若提示旧引擎尚未保存学习词，请从托盘退出开心输入法后重试。
 
 安装向导会显示《开心输入法安装与使用条款》，选择同意后才能继续。安装目录中可再次查阅条款、隐私说明及第三方声明。
 无人值守部署请先阅读协议并在静默安装时传入 `/ACCEPTTERMS=1`。交互式卸载在清理前提示备份并请求确认；静默卸载须显式传入 `/CONFIRMDATAREMOVAL=1` 确认清除数据。
@@ -201,7 +199,8 @@ kaixin-setup-ocr-<version>-<timestamp>.exe   输入法 + 本地 OCR
 剪贴板后台采集默认关闭。启用后：
 
 - 默认最多保留 60 条普通记录和 24 条置顶记录。
-- 单条文本最多 20,000 个 UTF-16 单元。
+- 单条文本默认上限为 1,000,000 个 UTF-16 单元。已有配置保留原上限，可在“剪贴板 → 历史设置”中提高。换行、空行、制表符和首尾空格原样保存，超限会提示并跳过整条。
+- 在“剪贴板 → 剪贴板诊断”查看运行时长、写入、读取失败、过滤及最近异常。诊断统计保存在内存中，重启引擎后清零，不包含剪贴板正文。
 - 默认不按时间自动过期。
 - 默认不记录来源进程，也不在候选元数据中展示内容预览。
 
@@ -212,7 +211,7 @@ kaixin-setup-ocr-<version>-<timestamp>.exe   输入法 + 本地 OCR
 
 智能框选后的快捷操作包括复制、另存、OCR、画图标注和固定。“完成”按钮会根据截图
 设置提示默认动作。截图结果窗口保留当前图片，可连续执行这些操作；另存取消或某项
-操作失败后仍可继续操作。关闭结果窗口会释放该窗口持有的图片。纯输入法版不包含 OCR，
+操作失败后仍可继续操作。关闭结果窗口会释放该窗口持有的图片。若本机缺少 OCR 组件，
 截图工具栏会提示 OCR 未安装。
 在“截图设置”中可以关闭结果窗口；取消另存或后续处理失败时仍会打开结果窗口以保留截图。
 框选工具栏和结果窗口随屏幕缩放调整字体和按钮，窄窗口会自动换行。
@@ -335,25 +334,25 @@ log_level=error
 - Visual Studio C++/MSVC 构建工具
 - Windows PowerShell 5.1
 - Inno Setup 6（生成安装包时）
-- OCR 变体所需的本地 RapidOCRLite 原生库及模型
+- 本地 RapidOCRLite 原生库及模型
 
-正式发布直接运行以下命令，无需安装 Python：
+按项目约定跳过代码测试并生成正式发布包，运行以下命令。
 
 ```powershell
-cargo xtask release
+cargo xtask release --skip-tests
 ```
 
-也可运行 `build_latest_installers.cmd` 或 `scripts/release.ps1`，两者均转发到同一构建工具。发布入口生成上海时间戳版本，检查源码和词库，运行
-Rust 全目标、x64/x86 原生测试和暂存包冒烟测试，产出两个安装器、项目根目录的源码 ZIP，
-以及包含安装器版本、大小和 SHA-256 的 `dist/release-<版本>.json`。
+也可运行 `build_latest_installers.cmd --skip-tests`。发布入口使用上海时间生成版本号，
+在 `dist/` 输出含 OCR 的管理员安装器和记录文件大小、SHA-256 的 `release-<版本>.json`，
+并将 `kaixin-source-<版本>.zip` 源码备份写入项目根目录。
 自动化调用前设置 `KX_BUILD_NO_PAUSE=1` 可关闭结束暂停。
 
-`cargo xtask check` 可单独检查源码、语料生成和词库。`--user-installer` 生成当前用户范围的两个安装器。
+`cargo xtask check` 可单独检查源码、语料生成和词库。
 传入 `--skip-tests` 会跳过代码测试和冒烟检查，并在发布报告中记录。词库、安装器版本及包体哈希仍会校验。
 Python 3.12+ 用于开发暂存时的皮肤检查、离线词库维护和其他可选开发检查。
 
-安装包先在临时目录全部生成并完成配置的签名步骤，再发布到 `dist/`。
-被替换变体的旧安装包保存在 `dist/previous-installers/`，其他变体保持原位置。
+安装包在临时目录生成并完成配置的签名步骤，再发布到 `dist/`。
+被替换的旧安装包保存在 `dist/previous-installers/`。
 归档不自动删除，可按需手动清理；构建或签名失败不会提前删除旧安装包。
 
 开发时可单独暂存纯输入法包：
@@ -368,7 +367,6 @@ cargo xtask build --package-variants ime
 cargo xtask build --debug --package-variants ime
 cargo xtask build --clean --no-inno
 cargo xtask build --no-inno
-cargo xtask release --user-installer
 cargo xtask build --package-variants ime
 cargo xtask build --package-variants ocr
 cargo xtask build --no-inno --portable-zip
@@ -381,7 +379,7 @@ cargo xtask build --dry-run
 
 ```powershell
 $env:KX_SIGN_CERT_SHA1 = '<certificate thumbprint>'
-cargo xtask release --sign-required
+cargo xtask release --skip-tests --sign-required
 ```
 
 也可通过 `KX_SIGN_PFX` 和相关密码环境变量使用 PFX；执行
@@ -390,11 +388,10 @@ cargo xtask release --sign-required
 主要产物：
 
 ```text
-dist/kaixin-setup-ime-<version>-<timestamp>.exe
 dist/kaixin-setup-ocr-<version>-<timestamp>.exe
-dist/kaixin-package-ime/
+dist/release-<version>.json
+kaixin-source-<version>.zip
 dist/kaixin-package-ocr/
-dist/kaixin-package-*.zip
 ```
 
 ## 验证
@@ -482,7 +479,7 @@ pinyin-ime/      Rust 引擎、GUI 工具和评测程序
 scripts/         验证、词库生成和安装检查脚本
 skins/           候选窗主题
 tsf-tip/         C++ TSF 前端、候选覆盖层和安装器
-crates/kaixin-release/  开发构建、验证、暂存和双安装器发布
+crates/kaixin-release/  开发构建、验证、暂存和管理员安装器发布
 ```
 
 ## 相关文档
@@ -551,7 +548,7 @@ crates/kaixin-release/  开发构建、验证、暂存和双安装器发布
 
 另行安装 HY-MT2 翻译机后，输入法自动查找 `%LOCALAPPDATA%\Programs\Hy-MT2\hy-mt2-desktop.exe`。开发或自定义目录可在“设置 → 工具 → 中英翻译”选择 `hy-mt2-desktop.exe`，保存后点击“检测”启动服务并验证协议；也可通过 `HYMT_TRANSLATOR_EXE` 指定程序。旧配置键 `tools.wintranslator_path` 保留兼容，并可保存 HY-MT2 程序路径；明确配置的路径优先于自动发现。
 
-候选、选区和 OCR 翻译使用独立结果卡片，不覆盖翻译机中正在编辑的文本。结果动作可选择显示、复制或粘贴，后两种通过后台结果回调执行。翻译期间剪贴板变化时保留用户的新内容；自动粘贴还检查前台窗口、进程、最近输入时间、焦点及光标，无法确认安全时显示结果卡片，支持手动插入原窗口。两个输入法安装包均不携带 HY-MT2 模型或推理运行时。
+候选、选区和 OCR 翻译使用独立结果卡片，不覆盖翻译机中正在编辑的文本。结果动作可选择显示、复制或粘贴，后两种通过后台结果回调执行。翻译期间剪贴板变化时保留用户的新内容；自动粘贴还检查前台窗口、进程、最近输入时间、焦点及光标，无法确认安全时显示结果卡片，支持手动插入原窗口。HY-MT2 模型和推理运行时由独立翻译机提供。
 
 HY-MT2 使用独立的 `\\.\pipe\HyMT2.IME.Request`，不会占用旧 `WinTranslator.Request`。请求采用协议 v2、换行分隔 UTF-8 JSON，后台结果通过当前用户的 `Kaixin.Translate.Result.*` 命名管道返回。支持分块回传、结果查询补取和终态确认，同一会话的新请求取消旧请求；候选译文经用户确认后插入原窗口，不自动替换 TSF composition。
 

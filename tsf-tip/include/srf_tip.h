@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <atomic>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -147,6 +148,11 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool m_ignoreImeToggleUntilModifiersReleased = false;
   /// 每次请求失焦取消时递增；异步 EditSession 完成时若与当前值不一致则丢弃（避免乱序重复取消）。
   uint64_t m_focusCancelSequence = 0;
+  struct InlineJob;
+  std::shared_ptr<InlineJob> m_inline;
+  std::wstring m_inlineLanguage;
+  void CancelInline();
+  std::wstring InlineCaption();
   uint64_t m_compositionGeneration = 0;
   SrfPendingGameSelection m_pendingGameSelection;
   SrfFocusSnapshot m_pendingGameSelectionFocus;
@@ -370,7 +376,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
                                   const std::wstring* snapshotCommitted,
                                   const CandidateMetaParts* snapshotMeta,
                                   const std::vector<std::wstring>* snapshotSkippedCandidates,
-                                  bool explicitSelection);
+                                  bool explicitSelection, bool translated = false);
   HRESULT RequestCommitCandidate(size_t idx);
   HRESULT RequestCommitReadingText(bool toggleImeAfterCommit = false);
   std::wstring TranslateDirectKey(UINT vk, LPARAM lParam, bool shiftDown) const;

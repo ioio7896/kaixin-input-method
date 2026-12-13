@@ -25,27 +25,29 @@ mod win_system {
 mod cli {
     use crate::config_migrate::migrate_user_config;
     use crate::manifest::{
-        normalize_lexical, path_within_root, relative_to_root, resolve_runtime_payload_arch_root,
-        resolve_runtime_payload_root, resolve_successful_runtime_payload_root, sha256_file_hex,
-        verify_package_hash_manifest, write_runtime_payload_markers, RUNTIME_PAYLOAD_MANIFEST_NAME,
-        RUNTIME_PAYLOAD_ROOT_NAME,
+        install_payload_paths, normalize_lexical, path_within_root, relative_to_root,
+        resolve_runtime_payload_arch_root, resolve_runtime_payload_root, sha256_file_hex,
+        verify_install_manifest, verify_package_hash_manifest, write_atomic,
+        write_runtime_payload_markers, RUNTIME_PAYLOAD_MANIFEST_NAME, RUNTIME_PAYLOAD_ROOT_NAME,
+        RUNTIME_SUCCESS_MANIFEST_NAME,
     };
     use crate::win_acl::set_install_directory_access;
     use crate::win_system::{
         add_tip_to_current_user_language_list, assert_trusted_install_root, check_com_registration,
         check_profile_registry, cleanup_old_runtime_payloads, clear_stale_input_method_override,
-        clear_transient_user_state, current_session_id, current_user_sid_string,
-        default_user_install_root, ensure_ctfmon_running, find_desktop_user_sid,
-        format_health_value, invoke_desktop_user_task, is_current_process_elevated,
-        is_machine_install_root, is_reparse_point, is_tip_in_user_language_list,
+        clear_tip_com_view, clear_transient_user_state, current_session_id,
+        current_user_sid_string, default_user_install_root, ensure_ctfmon_running,
+        find_desktop_user_sid, finish_user_class_switch, format_health_value,
+        invoke_desktop_user_task, is_current_process_elevated, is_machine_install_root,
+        is_reparse_point, is_tip_in_user_language_list, legacy_user_install_present,
         machine_install_root, probe_engine_health, register_hkcu_runonce_cleanup,
-        remove_kaixin_user_data, remove_machine_state_root, remove_tip_from_loaded_user_registry,
-        remove_tray_run_entries, remove_tree_no_follow, remove_uninstall_registry_entry,
-        remove_user_com_overrides, restore_microsoft_pinyin, run_regsvr32,
-        schedule_pending_delete_tree, schedule_self_deferred_dir_delete, start_tray_helper,
-        stop_running_helpers, update_text_input_services, user_state_root,
-        write_install_maintenance_flag, write_tray_run_entry, DesktopTaskOutcome, RegsvrMode,
-        SIMPLIFIED_CHINESE_TIP,
+        registered_tip_dll, remove_kaixin_user_data, remove_machine_state_root,
+        remove_tip_from_loaded_user_registry, remove_tray_run_entries, remove_tree_no_follow,
+        remove_uninstall_registry_entry, restore_microsoft_pinyin, retire_user_install_listing,
+        run_regsvr32, schedule_pending_delete_tree, schedule_self_deferred_dir_delete,
+        start_tray_helper, stop_helpers_for_upgrade, stop_running_helpers, switch_user_classes,
+        update_text_input_services, user_state_root, write_install_maintenance_flag,
+        write_tray_run_entry, DesktopTaskOutcome, RegsvrMode, UpgradeStop, SIMPLIFIED_CHINESE_TIP,
     };
     use chrono::Local;
     use std::fs::{self, OpenOptions};
@@ -281,14 +283,12 @@ mod cli {
             return Ok(());
         }
         assert_trusted_install_root(&dst)?;
-        stop_running_helpers();
-        if dst.is_dir() {
-            if let Ok(entries) = fs::read_dir(&dst) {
-                for entry in entries.flatten() {
-                    let _ = remove_tree_no_follow(&entry.path());
-                }
-            }
+        if let UpgradeStop::EngineBusy(pids, reason) = stop_helpers_for_upgrade(&dst)? {
+            return Err(format!(
+                "Old engine remains active (PID {pids:?}): {reason}"
+            ));
         }
+        // Loaded TIPs and their private dependencies remain usable until their host exits.
         fs::create_dir_all(&dst)
             .map_err(|e| format!("create install root {}: {e}", dst.display()))?;
         copy_dir_recursive(&src, &dst)?;
@@ -296,55 +296,131 @@ mod cli {
         Ok(())
     }
 
-    fn try_rollback_runtime(
-        install_root: &Path,
-        previous_payload: Option<&Path>,
-        machine: bool,
-        reg_log: &Path,
-        logger: &mut Logger,
-    ) {
-        let Some(prev) = previous_payload else {
-            logger.log("WARN: no previous successful runtime payload available for rollback");
-            return;
+    const ROLLBACK_FILE: &str = "previous_machine_registration.json";
+
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct PreviousRegistration {
+        dlls: [Option<PathBuf>; 2],
+        current: Option<Vec<u8>>,
+        successful: Option<Vec<u8>>,
+    }
+
+    fn read_optional_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("read {}: {e}", path.display())),
+        }
+    }
+
+    impl PreviousRegistration {
+        fn capture(root: &Path, machine: bool) -> Result<Self, String> {
+            Ok(Self {
+                dlls: [
+                    registered_tip_dll(machine, "x64"),
+                    registered_tip_dll(machine, "x86"),
+                ],
+                current: read_optional_file(&root.join(RUNTIME_PAYLOAD_MANIFEST_NAME))?,
+                successful: read_optional_file(&root.join(RUNTIME_SUCCESS_MANIFEST_NAME))?,
+            })
+        }
+
+        fn has_old_dll(&self) -> bool {
+            self.dlls.iter().any(Option::is_some)
+        }
+
+        fn restore(&self, root: &Path, machine: bool, log: &mut Logger) -> Result<(), String> {
+            if !self.has_old_dll() {
+                return Ok(());
+            }
+            let reg_log = if machine {
+                root.join("tip_registration.log")
+            } else {
+                user_state_root()?.join("tip_registration_user.log")
+            };
+            let mut errors = Vec::new();
+            for (arch, dll) in ["x64", "x86"].into_iter().zip(&self.dlls) {
+                let result = match dll {
+                    Some(path) => {
+                        // Never execute an elevated rollback DLL from an untrusted location.
+                        let within_install = path.ancestors().any(|ancestor| {
+                            if machine {
+                                is_machine_install_root(ancestor)
+                            } else {
+                                ancestor == root || is_machine_install_root(ancestor)
+                            }
+                        });
+                        if !path.is_absolute()
+                            || !within_install
+                            || !path
+                                .file_name()
+                                .is_some_and(|n| n.eq_ignore_ascii_case("srf_tsf_tip.dll"))
+                            || path
+                                .components()
+                                .any(|c| matches!(c, std::path::Component::ParentDir))
+                            || path.ancestors().any(is_reparse_point)
+                        {
+                            Err(format!(
+                                "Untrusted previous {arch} TIP path {}",
+                                path.display()
+                            ))
+                        } else {
+                            run_regsvr32(
+                                arch,
+                                path,
+                                RegsvrMode::Register { machine },
+                                Some(&reg_log),
+                            )
+                        }
+                    }
+                    None => clear_tip_com_view(machine, arch),
+                };
+                if let Err(e) = result {
+                    errors.push(e);
+                }
+            }
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            for (name, bytes) in [
+                (RUNTIME_SUCCESS_MANIFEST_NAME, &self.successful),
+                (RUNTIME_PAYLOAD_MANIFEST_NAME, &self.current),
+            ] {
+                let path = root.join(name);
+                match bytes {
+                    Some(data) => write_atomic(&path, data)?,
+                    None if path.exists() => fs::remove_file(&path)
+                        .map_err(|e| format!("remove {}: {e}", path.display()))?,
+                    None => {}
+                }
+            }
+            log.log("OK: restored previous TIP registration and runtime markers");
+            Ok(())
+        }
+    }
+
+    fn finish_machine_upgrade(args: &[String], rollback: bool) -> Result<i32, String> {
+        if args.len() != 2 || args[0] != "--root" {
+            return Err("expected --root <machine install directory>".into());
+        }
+        let root = normalize_lexical(Path::new(&args[1]));
+        if !is_machine_install_root(&root) || root.ancestors().any(is_reparse_point) {
+            return Err("expected trusted machine installation directory".into());
+        }
+        let snapshot = root.join(ROLLBACK_FILE);
+        let Some(bytes) = read_optional_file(&snapshot)? else {
+            return Ok(0);
         };
-        if !prev.is_dir() {
-            logger.log("WARN: previous successful runtime payload directory missing for rollback");
-            return;
+        let previous: PreviousRegistration = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("read machine upgrade checkpoint: {e}"))?;
+        let mut log = Logger::new(Some(root.join("install_machine.log")), false);
+        if rollback {
+            previous.restore(&root, true, &mut log)?;
+        } else if let Some(active) = resolve_runtime_payload_root(&root, true)? {
+            cleanup_old_runtime_payloads(&root, &active, &mut |m| log.log(m));
         }
-        let x64_dir = if prev.join("x64").is_dir() {
-            prev.join("x64")
-        } else {
-            prev.to_path_buf()
-        };
-        let dll_x64 = x64_dir.join("srf_tsf_tip.dll");
-        let dll_x86 = prev.join("x86").join("srf_tsf_tip.dll");
-        if !dll_x64.is_file() || !dll_x86.is_file() {
-            logger.log("WARN: previous runtime payload missing x64/x86 DLL for rollback");
-            return;
-        }
-        let _ = write_runtime_payload_markers(install_root, prev);
-        let r1 = run_regsvr32(
-            "x64",
-            &dll_x64,
-            RegsvrMode::Register { machine },
-            Some(reg_log),
-        );
-        let r2 = run_regsvr32(
-            "x86",
-            &dll_x86,
-            RegsvrMode::Register { machine },
-            Some(reg_log),
-        );
-        if r1.is_ok() && r2.is_ok() {
-            logger.log(&format!(
-                "OK: rolled back to previous runtime payload {}",
-                prev.display()
-            ));
-        } else {
-            logger.log(&format!(
-                "FAIL: runtime payload rollback failed: x64={r1:?} x86={r2:?}"
-            ));
-        }
+        fs::remove_file(snapshot).map_err(|e| format!("remove machine upgrade checkpoint: {e}"))?;
+        Ok(0)
     }
 
     fn log_runtime_payload_hashes(
@@ -434,22 +510,67 @@ mod cli {
     fn cmd_stop_processes(args: &[String]) -> Result<i32, String> {
         let mut set_maintenance = false;
         let mut clear_maintenance = false;
-        for arg in args {
-            match arg.as_str() {
+        let mut for_upgrade = false;
+        let mut include_user_install = false;
+        let mut root = None;
+        let mut i = 0;
+        while i < args.len() {
+            match args[i].as_str() {
                 "--set-maintenance" => set_maintenance = true,
                 "--clear-maintenance" => clear_maintenance = true,
-                _ => {}
+                "--for-upgrade" => for_upgrade = true,
+                "--include-legacy-user" => include_user_install = true,
+                "--root" => root = Some(PathBuf::from(take_flag_value(args, &mut i, "--root")?)),
+                other => return Err(format!("unknown stop-processes flag: {other}")),
             }
+            i += 1;
         }
         if set_maintenance {
             write_install_maintenance_flag(true);
         }
-        let stopped = stop_running_helpers();
+        let result = if for_upgrade {
+            let root = root.unwrap_or_else(exe_dir);
+            let mut logger =
+                Logger::new(Some(user_state_root()?.join("upgrade_helpers.log")), true);
+            let outcome = (|| {
+                if include_user_install {
+                    let user_root = default_user_install_root()?;
+                    if legacy_user_install_present(&user_root) {
+                        if let UpgradeStop::EngineBusy(pids, reason) =
+                            stop_helpers_for_upgrade(&user_root)?
+                        {
+                            return Ok(UpgradeStop::EngineBusy(
+                                pids,
+                                format!("previous user install {}: {reason}", user_root.display()),
+                            ));
+                        }
+                    }
+                }
+                stop_helpers_for_upgrade(&root)
+            })()
+            .inspect_err(|err| logger.log(&format!("Upgrade preparation failed: {err}")))?;
+            match outcome {
+                UpgradeStop::Ready => {
+                    logger.log("OK: previous engine process has exited");
+                    0
+                }
+                UpgradeStop::EngineBusy(pids, reason) => {
+                    logger.log(&format!(
+                        "Old engine remains active, PID {pids:?}, reason={reason}, install root {}",
+                        root.display()
+                    ));
+                    12
+                }
+            }
+        } else {
+            let stopped = stop_running_helpers();
+            println!("OK: stopped {stopped} helper process(es)");
+            0
+        };
         if clear_maintenance {
             write_install_maintenance_flag(false);
         }
-        println!("OK: stopped {stopped} helper process(es)");
-        Ok(0)
+        Ok(result)
     }
 
     fn cmd_install_machine(args: &[String]) -> Result<i32, String> {
@@ -460,6 +581,7 @@ mod cli {
         let mut skip_acl = false;
         let mut skip_registration = false;
         let mut skip_runtime_cleanup = false;
+        let mut staged_runtime = false;
 
         let mut i = 0;
         while i < args.len() {
@@ -473,6 +595,7 @@ mod cli {
                 "--skip-acl" => skip_acl = true,
                 "--skip-registration" => skip_registration = true,
                 "--skip-runtime-cleanup" => skip_runtime_cleanup = true,
+                "--staged-runtime" => staged_runtime = true,
                 other => return Err(format!("unknown install-machine flag: {other}")),
             }
             i += 1;
@@ -480,6 +603,10 @@ mod cli {
 
         let install_root = normalize_lexical(&root.unwrap_or_else(machine_install_root));
         assert_trusted_install_root(&install_root)?;
+        if !is_machine_install_root(&install_root) || install_root.ancestors().any(is_reparse_point)
+        {
+            return Err("expected trusted machine installation directory".into());
+        }
         let mut logger = Logger::new(Some(install_root.join("install_machine.log")), false);
         logger.log("event=install_session_start");
         logger.log(&format!(
@@ -490,18 +617,13 @@ mod cli {
         ));
 
         let result = (|| -> Result<(), String> {
+            let previous = PreviousRegistration::capture(&install_root, true)?;
             if let Some(ref src) = source {
                 copy_package_to_install_root(src, &install_root, &mut logger)?;
             }
 
-            let payload_root = resolve_runtime_payload_root(&install_root, false)?
-                .ok_or_else(|| "missing runtime payload".to_string())?;
-            let x64_root = resolve_runtime_payload_arch_root(&install_root, "x64", false)?
-                .ok_or_else(|| "missing x64 runtime payload".to_string())?;
-            let x86_root = resolve_runtime_payload_arch_root(&install_root, "x86", false)?
-                .ok_or_else(|| "missing x86 runtime payload".to_string())?;
-            let dll_x64 = x64_root.join("srf_tsf_tip.dll");
-            let dll_x86 = x86_root.join("srf_tsf_tip.dll");
+            let (payload_root, dll_x64, dll_x86) =
+                install_payload_paths(&install_root, staged_runtime)?;
             if !dll_x64.is_file() {
                 return Err(format!("Missing required file: {}", dll_x64.display()));
             }
@@ -518,11 +640,12 @@ mod cli {
                     None
                 };
                 let mut stop_fn = || {
-                    let _ = stop_running_helpers();
+                    let _ = stop_helpers_for_upgrade(&install_root);
                 };
-                verify_package_hash_manifest(
+                verify_install_manifest(
                     &install_root,
                     core.as_deref(),
+                    staged_runtime,
                     &mut stop_fn,
                     &mut |m| logger.log(m),
                 )?;
@@ -534,7 +657,10 @@ mod cli {
                 logger.log("OK: verified machine install directory ACL");
             }
 
-            let previous_payload = resolve_successful_runtime_payload_root(&install_root);
+            if staged_runtime {
+                let snapshot = serde_json::to_vec(&previous).map_err(|e| e.to_string())?;
+                write_atomic(&install_root.join(ROLLBACK_FILE), &snapshot)?;
+            }
             log_runtime_payload_hashes(
                 &install_root,
                 &payload_root,
@@ -558,7 +684,11 @@ mod cli {
                         RegsvrMode::Register { machine: true },
                         Some(&reg_log),
                     )?;
-                    Ok(())
+                    let status = check_com_registration(&dll_x64, &dll_x86, true);
+                    if status != "ok" {
+                        return Err(format!("machine COM registration: {status}"));
+                    }
+                    write_runtime_payload_markers(&install_root, &payload_root)
                 })();
                 if let Err(err) = reg_res {
                     let msg = format!(
@@ -566,24 +696,20 @@ mod cli {
                         reg_log.display()
                     );
                     logger.log(&format!("FAIL: {msg}"));
-                    try_rollback_runtime(
-                        &install_root,
-                        previous_payload.as_deref(),
-                        true,
-                        &reg_log,
-                        &mut logger,
-                    );
+                    previous
+                        .restore(&install_root, true, &mut logger)
+                        .map_err(|restore| format!("{msg}; rollback: {restore}"))?;
                     return Err(msg);
                 }
                 logger.log(&format!(
                     "OK: completed TIP registration; detail log: {}",
                     reg_log.display()
                 ));
+            } else {
+                write_runtime_payload_markers(&install_root, &payload_root)?;
             }
 
-            write_runtime_payload_markers(&install_root, &payload_root)?;
-
-            if skip_runtime_cleanup {
+            if skip_runtime_cleanup || staged_runtime {
                 logger.log("SKIP: runtime payload cleanup suppressed by caller");
             } else {
                 cleanup_old_runtime_payloads(&install_root, &payload_root, &mut |m| logger.log(m));
@@ -617,6 +743,7 @@ mod cli {
         let mut skip_text_service_restart = false;
         let mut skip_health_check = false;
         let mut skip_runtime_cleanup = false;
+        let mut staged_runtime = false;
         let mut report_setup_status = false;
         let mut status_file: Option<PathBuf> = None;
 
@@ -638,6 +765,7 @@ mod cli {
                 "--skip-text-service-restart" => skip_text_service_restart = true,
                 "--skip-health-check" => skip_health_check = true,
                 "--skip-runtime-cleanup" => skip_runtime_cleanup = true,
+                "--staged-runtime" => staged_runtime = true,
                 "--report-setup-status" => report_setup_status = true,
                 "--status-file" => {
                     status_file = Some(PathBuf::from(take_flag_value(
@@ -675,7 +803,7 @@ mod cli {
                     current_session_id()
                 ));
                 if let Some(ref sf) = status_file {
-                    if let Err(err) = fs::write(sf, "0") {
+                    if let Err(err) = fs::write(sf, if report_setup_status { "11" } else { "0" }) {
                         machine_logger.log(&format!(
                             "FAIL: could not write setup status file {}: {err}",
                             sf.display()
@@ -686,7 +814,7 @@ mod cli {
                         );
                     }
                 }
-                return Ok(0);
+                return Ok(if report_setup_status { 11 } else { 0 });
             };
             let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
             let mut forwarded = vec![
@@ -760,20 +888,19 @@ mod cli {
             eprintln!("{note}");
         }
 
+        let mut previous_registration = None;
+        let mut user_classes_parked = false;
+        let legacy_user_root = default_user_install_root()?;
+        let migrating_user_install =
+            use_machine && !skip_registration && legacy_user_install_present(&legacy_user_root);
         let outcome = (|| -> Result<i32, String> {
             if let Some(ref src) = source {
                 assert_trusted_install_root(&install_root)?;
                 copy_package_to_install_root(src, &install_root, &mut logger)?;
             }
 
-            let payload_root = resolve_runtime_payload_root(&install_root, false)?
-                .ok_or_else(|| "missing runtime payload".to_string())?;
-            let x64_root = resolve_runtime_payload_arch_root(&install_root, "x64", false)?
-                .ok_or_else(|| "missing x64 runtime payload".to_string())?;
-            let x86_root = resolve_runtime_payload_arch_root(&install_root, "x86", false)?
-                .ok_or_else(|| "missing x86 runtime payload".to_string())?;
-            let dll_x64 = x64_root.join("srf_tsf_tip.dll");
-            let dll_x86 = x86_root.join("srf_tsf_tip.dll");
+            let (payload_root, dll_x64, dll_x86) =
+                install_payload_paths(&install_root, staged_runtime)?;
             if !dll_x64.is_file() {
                 return Err(format!("Missing required file: {}", dll_x64.display()));
             }
@@ -790,11 +917,12 @@ mod cli {
                     None
                 };
                 let mut stop_fn = || {
-                    let _ = stop_running_helpers();
+                    let _ = stop_helpers_for_upgrade(&install_root);
                 };
-                verify_package_hash_manifest(
+                verify_install_manifest(
                     &install_root,
                     core.as_deref(),
+                    staged_runtime,
                     &mut stop_fn,
                     &mut |m| logger.log(m),
                 )?;
@@ -806,6 +934,17 @@ mod cli {
                 logger.log("OK: verified user install directory ACL");
             }
 
+            if migrating_user_install {
+                write_install_maintenance_flag(true);
+                if let UpgradeStop::EngineBusy(pids, reason) =
+                    stop_helpers_for_upgrade(&legacy_user_root)?
+                {
+                    return Err(format!(
+                        "Previous per-user engine is still active (PID {pids:?}): {reason}"
+                    ));
+                }
+                logger.log("OK: previous per-user engine stopped; retaining original profile data");
+            }
             clear_transient_user_state(&mut |m| logger.log(m))?;
             logger.log("event=install_session_start");
             if let Some(ref note) = scheduler_fallback_note {
@@ -815,17 +954,6 @@ mod cli {
             let config_path = state_root.join("kaixin.ini");
             migrate_user_config(&config_path, &install_root, &mut |m| logger.log(m))?;
 
-            if skip_runtime_cleanup || use_machine {
-                logger.log("SKIP: runtime payload cleanup delegated or deferred");
-            } else {
-                cleanup_old_runtime_payloads(&install_root, &payload_root, &mut |m| logger.log(m));
-            }
-
-            let previous_payload = if use_machine {
-                None
-            } else {
-                resolve_successful_runtime_payload_root(&install_root)
-            };
             log_runtime_payload_hashes(
                 &install_root,
                 &payload_root,
@@ -844,10 +972,13 @@ mod cli {
                             "Machine COM registration needs repair: {com_status}"
                         ))
                     } else {
-                        remove_user_com_overrides(&mut |m| logger.log(m));
+                        user_classes_parked = true;
+                        switch_user_classes(true)?;
                         run_regsvr32("x64", &dll_x64, RegsvrMode::EnableProfile, Some(&reg_log))
                     }
                 } else {
+                    previous_registration =
+                        Some(PreviousRegistration::capture(&install_root, false)?);
                     (|| -> Result<(), String> {
                         run_regsvr32(
                             "x64",
@@ -869,19 +1000,14 @@ mod cli {
                         "Current-user TIP setup failed. Detail log: {}. {err}",
                         reg_log.display()
                     );
-                    if !use_machine {
-                        try_rollback_runtime(
-                            &install_root,
-                            previous_payload.as_deref(),
-                            false,
-                            &reg_log,
-                            &mut logger,
-                        );
+                    if !use_machine
+                        && report_setup_status
+                        && !crate::win_system::machine_tip_profile_exists()
+                    {
+                        logger.log(&msg);
+                        return Ok(10);
                     }
                     return Err(msg);
-                }
-                if !use_machine {
-                    write_runtime_payload_markers(&install_root, &payload_root)?;
                 }
                 logger.log(&format!(
                     "OK: completed current-user TIP setup; detail log: {}",
@@ -907,11 +1033,6 @@ mod cli {
             write_install_maintenance_flag(false);
             update_text_input_services(!skip_text_service_restart, &mut |m| logger.log(m));
 
-            if !skip_tray {
-                write_tray_run_entry(&install_root, &mut |m| logger.log(m))?;
-                start_tray_helper(&install_root, &mut |m| logger.log(m));
-            }
-
             let healthy = if skip_health_check {
                 logger.log("SKIP: current-user install health check suppressed by caller");
                 true
@@ -927,6 +1048,28 @@ mod cli {
                 )
             };
 
+            if !healthy && user_classes_parked {
+                return Ok(10);
+            }
+            if !skip_tray {
+                write_tray_run_entry(&install_root, &mut |m| logger.log(m))?;
+                start_tray_helper(&install_root, &mut |m| logger.log(m));
+            }
+            if healthy && !skip_registration && !use_machine {
+                write_runtime_payload_markers(&install_root, &payload_root)?;
+                if !skip_runtime_cleanup {
+                    cleanup_old_runtime_payloads(&install_root, &payload_root, &mut |m| {
+                        logger.log(m)
+                    });
+                }
+            }
+            if !healthy
+                && previous_registration
+                    .as_ref()
+                    .is_some_and(PreviousRegistration::has_old_dll)
+            {
+                return Ok(10);
+            }
             logger.log(&format!(
                 "OK: current-user setup complete for {}",
                 install_root.display()
@@ -938,6 +1081,36 @@ mod cli {
             }
         })();
 
+        let outcome = if user_classes_parked {
+            if matches!(&outcome, Ok(0)) {
+                finish_user_class_switch(&mut |m| logger.log(m));
+                if migrating_user_install {
+                    retire_user_install_listing(&mut |m| logger.log(m));
+                }
+                outcome
+            } else {
+                match switch_user_classes(false) {
+                    Ok(()) => outcome,
+                    Err(e) => Err(format!("machine activation failed ({outcome:?}); restore previous per-user registration: {e}")),
+                }
+            }
+        } else {
+            outcome
+        };
+        let outcome = if !matches!(&outcome, Ok(0)) {
+            if let Some(previous) = previous_registration {
+                match previous.restore(&install_root, false, &mut logger) {
+                    Ok(()) => outcome,
+                    Err(e) => Err(format!(
+                        "current-user upgrade failed ({outcome:?}); rollback: {e}"
+                    )),
+                }
+            } else {
+                outcome
+            }
+        } else {
+            outcome
+        };
         write_install_maintenance_flag(false);
 
         let final_code = match &outcome {
@@ -1263,6 +1436,19 @@ mod cli {
             i += 1;
         }
         let install_root = normalize_lexical(&root.unwrap_or_else(exe_dir));
+        if install_root.join(ROLLBACK_FILE).exists() {
+            return Ok(0);
+        }
+        if let Some(staged) =
+            read_optional_file(&install_root.join(crate::manifest::STAGED_RUNTIME_MANIFEST_NAME))?
+        {
+            if Some(staged)
+                != read_optional_file(&install_root.join(RUNTIME_PAYLOAD_MANIFEST_NAME))?
+            {
+                // The installer may be between staging the new payload and committing its registration.
+                return Ok(0);
+            }
+        }
         let Some(payload_root) = resolve_runtime_payload_root(&install_root, true)? else {
             return Ok(0);
         };
@@ -1325,6 +1511,8 @@ mod cli {
         let res = match sub {
             "stop-processes" => cmd_stop_processes(rest),
             "install-machine" => cmd_install_machine(rest),
+            "rollback-machine" => finish_machine_upgrade(rest, true),
+            "finish-machine" => finish_machine_upgrade(rest, false),
             "install-user" => cmd_install_user(rest),
             "uninstall-user" => cmd_uninstall_user(rest),
             "uninstall-machine" => cmd_uninstall_machine(rest),

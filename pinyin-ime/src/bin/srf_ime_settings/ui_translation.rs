@@ -3,6 +3,93 @@ use super::*;
 pub(super) fn translation_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
     let mut open_translate = false;
     let mut check_translate = false;
+    use external_translation as hy;
+    if let Some(Ok(value)) = app.hy.live_rx.as_ref().map(|rx| rx.try_recv()) {
+        app.hy.live = value;
+        app.hy.live_rx = None;
+    }
+    if app.hy.live_rx.is_none() && app.hy.updated.is_none_or(|t| t.elapsed().as_secs() >= 4) {
+        let (tx, rx) = mpsc::channel();
+        app.hy.live_rx = Some(rx);
+        app.hy.updated = Some(Instant::now());
+        let ctx = ui.ctx().clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(hy::live_status());
+            ctx.request_repaint();
+        });
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs(4));
+    section_panel(ui, "HY2 翻译联动", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(if app.hy.live.is_empty() {
+                "正在读取引擎状态…"
+            } else {
+                &app.hy.live
+            });
+            if outline_button(ui, "释放空闲模型").clicked() && app.translation_check_rx.is_none()
+            {
+                let (tx, rx) = mpsc::channel();
+                app.translation_check_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(hy::engine_command("release", "").unwrap_or_else(|e| e));
+                });
+            }
+        });
+        let prefs = app.hy.prefs.get_or_insert_with(hy::TranslationPrefs::load);
+        let old = prefs.clone();
+        setting_row(ui,"候选栏实时翻译","仅翻译选中的普通候选。空格按原方式上屏，Shift 加确认键插入双语，Ctrl 加确认键展开，Alt+1 至 5 切换英、中、日、韩、法。",|ui|{
+            controls::checkbox(ui,&mut prefs.inline,"启用");
+            egui::ComboBox::from_id_salt("hykey").selected_text(prefs.shortcut.clone()).show_ui(ui,|ui|{
+                for key in ["Tab","F8"]{ui.selectable_value(&mut prefs.shortcut,key.into(),key);}
+            });
+        });
+        if prefs.inline {
+            if prefs.shortcut == "Tab" {
+                ui.small("Tab 将替代原有的候选切换键。需要保留切换功能时请选择 F8。");
+            }
+            ui.add(
+                egui::Slider::new(&mut prefs.delay, 100..=1000)
+                    .step_by(50.)
+                    .text("停顿时间（毫秒）"),
+            );
+        }
+        setting_row(
+            ui,
+            "性能模式",
+            "节省内存时闲置释放，智能模式沿用 HY2 的空闲策略，极速模式随托盘启动预热并保留模型。",
+            |ui| {
+                for (k, v) in [("eco", "节省内存"), ("smart", "智能"), ("fast", "极速")] {
+                    ui.selectable_value(&mut prefs.performance, k.into(), v);
+                }
+            },
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.label("翻译风格");
+            for &(k, v) in hy::STYLES {
+                ui.selectable_value(&mut prefs.style, k.into(), v);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            controls::checkbox(ui, &mut prefs.compact, "紧凑预览");
+            controls::checkbox(ui, &mut prefs.bilingual, "确认时双语输出（优先于自动操作）");
+            controls::checkbox(ui, &mut prefs.history, "允许 HY2 保存预览历史");
+        });
+        ui.small("以上选项即时保存。候选栏实时翻译始终不写入历史。");
+        if old != *prefs {
+            if let Err(e) = prefs.save() {
+                app.status = e;
+                *prefs = old;
+            } else if old.performance != prefs.performance {
+                let mode = prefs.performance.clone();
+                let (tx, rx) = mpsc::channel();
+                app.translation_check_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(hy::engine_command("performance", &mode).unwrap_or_else(|e| e));
+                });
+            }
+        }
+    });
     section_panel(ui, "本地翻译（HY-MT2 联动）", |ui| {
         setting_row(
             ui,
@@ -111,50 +198,6 @@ pub(super) fn translation_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             StatusTone::Info,
             "建议分工：候选/选区/截图 OCR 翻译走开心输入法（内置 RapidOCR），网页整页与长文编辑走 HY-MT2。请注意不要与 HY-MT2 默认快捷键 Ctrl+Alt+T 冲突。",
         );
-    });
-
-    section_panel(ui, "按应用保存的翻译偏好", |ui| {
-        let app_prefs = external_translation::load_app_preferences();
-        if app_prefs.is_empty() {
-            ui.label(
-                "尚未保存特定应用的翻译偏好。在翻译预览中勾选「记住应用」并保存后会显示在此处。",
-            );
-        } else {
-            let mut remove_key: Option<String> = None;
-            let mut clear_all = false;
-            for (exe, pref) in &app_prefs {
-                let name = std::path::Path::new(exe)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(exe.as_str());
-                let lang = external_translation::language_label(&pref.language);
-                let act = translate_result_action_label(&pref.action);
-                setting_row(
-                    ui,
-                    name,
-                    &format!("目标语言：{lang} · 完成后：{act}（{exe}）"),
-                    |ui| {
-                        if outline_button(ui, "删除").clicked() {
-                            remove_key = Some(exe.clone());
-                        }
-                    },
-                );
-            }
-            if outline_button(ui, "清空全部应用偏好").clicked() {
-                clear_all = true;
-            }
-            if let Some(key) = remove_key {
-                app.status = match external_translation::save_app_preference(&key, None) {
-                    Ok(()) => "已删除该应用的翻译偏好。".into(),
-                    Err(err) => format!("删除应用偏好失败：{err}"),
-                };
-            } else if clear_all {
-                app.status = match external_translation::clear_app_preferences() {
-                    Ok(()) => "已清空全部应用翻译偏好。".into(),
-                    Err(err) => format!("清空应用偏好失败：{err}"),
-                };
-            }
-        }
     });
 
     if open_translate {

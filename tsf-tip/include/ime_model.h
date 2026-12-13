@@ -162,7 +162,7 @@ struct SrfUIStyle {
   UINT candidateHorizontalCount = 5;
   UINT candidateFieldWidthDip = 0;
   /// 横向候选是否启用“更紧凑”的间距/内边距（字体大小不变）。
-  bool candidateHorizontalCompact = false;
+  bool candidateHorizontalCompact = true;
   bool showCandidateReading = false;
   bool showCandidateScore = false;
   bool highlightTypoCandidates = true;
@@ -171,9 +171,9 @@ struct SrfUIStyle {
   bool candidateTopmost = true;
   bool candidateLeftClick = true;
   bool candidateRightClick = true;
-  SrfThemeMode themeMode = SrfThemeMode::Auto;
+  SrfThemeMode themeMode = SrfThemeMode::Light;
   SrfCandidateMaterial candidateMaterial = SrfCandidateMaterial::Auto;
-  SrfCandidateDensity candidateDensity = SrfCandidateDensity::Standard;
+  SrfCandidateDensity candidateDensity = SrfCandidateDensity::Compact;
   SrfCandidateLayoutVariant candidateLayoutVariant = SrfCandidateLayoutVariant::Classic;
   /// Per-application HUD scale, independent from monitor DPI.
   UINT candidateScalePercent = 100;
@@ -313,7 +313,7 @@ struct SrfClipboardOptions {
   bool backgroundEnabled = false;
   UINT maxHistoryItems = 60;
   UINT maxPinnedItems = 24;
-  UINT maxTextUtf16Units = 20000;
+  UINT maxTextUtf16Units = 1000000;
 };
 
 struct SrfPrivacyOptions {

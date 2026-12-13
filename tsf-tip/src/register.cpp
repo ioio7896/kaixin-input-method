@@ -109,9 +109,15 @@ HRESULT EnableProfileForCurrentUser(LANGID lang) {
                                 IID_ITfInputProcessorProfiles, reinterpret_cast<void**>(&profiles));
   if (FAILED(hr)) return hr;
   hr = profiles->EnableLanguageProfile(CLSID_SrfTsfTip, lang, GUID_PROFILE_SRF, TRUE);
-  profiles->Release();
   AppendRegisterLogHr(L"ITfInputProcessorProfiles::EnableLanguageProfile", hr);
-  if (FAILED(hr) && hr != TF_E_ALREADY_EXISTS) return hr;
+  if (SUCCEEDED(hr) || hr == TF_E_ALREADY_EXISTS) {
+    BOOL enabled = FALSE;
+    hr = profiles->IsEnabledLanguageProfile(CLSID_SrfTsfTip, lang, GUID_PROFILE_SRF, &enabled);
+    AppendRegisterLogHr(L"ITfInputProcessorProfiles::IsEnabledLanguageProfile", hr);
+    if (SUCCEEDED(hr) && !enabled) hr = E_FAIL;
+  }
+  profiles->Release();
+  if (FAILED(hr)) return hr;
 
   HRESULT bestHr = E_FAIL;
   HMODULE inputDll = LoadLibraryExW(L"input.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);

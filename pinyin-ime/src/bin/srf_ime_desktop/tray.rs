@@ -3469,6 +3469,7 @@ mod win {
 
     mod pinned_screenshot {
         use super::*;
+        use pinyin_ime::ui_theme::{UiDesignStyle, UiPalette};
         use screenshot_region_selector::RegionAction;
         use std::sync::mpsc::{self, Receiver, TryRecvError};
         use windows_sys::Win32::Graphics::Gdi::{
@@ -3476,7 +3477,13 @@ mod win {
             SetTextColor, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, COLOR_WINDOW,
             COLOR_WINDOWTEXT, DIB_RGB_COLORS, PAINTSTRUCT, SRCCOPY,
         };
+        use windows_sys::Win32::Graphics::Gdi::{
+            DrawTextW, FillRect, GetStockObject, RestoreDC, RoundRect, SaveDC, SelectObject,
+            SetBkMode, SetDCBrushColor, SetDCPenColor, DC_BRUSH, DC_PEN, DT_CENTER, DT_SINGLELINE,
+            DT_VCENTER, TRANSPARENT,
+        };
         use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+        use windows_sys::Win32::UI::Controls::{ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
         use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             EnableWindow, GetKeyState, VK_CONTROL,
@@ -3489,6 +3496,7 @@ mod win {
             WM_SETFONT, WM_SIZE, WNDCLASSW, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
             WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
         };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{BS_OWNERDRAW, WS_CLIPCHILDREN};
 
         const CLASS: &str = "KaixinPinnedScreenshot_v1";
         const ID_COPY: usize = 2101;
@@ -3546,6 +3554,7 @@ mod win {
             workers: Vec<thread::JoinHandle<()>>,
         }
         struct State {
+            theme: Option<UiPalette>,
             image: Arc<image::RgbaImage>,
             trace: ScreenshotTrace,
             pixels: Vec<u8>,
@@ -3655,7 +3664,11 @@ mod win {
                 ..unsafe { zeroed() }
             };
             unsafe { RegisterClassW(&wc) };
+            let style = UiDesignStyle::from_config(&pinyin_ime::tool_prefs::ui_design_style());
+            let theme = (style == UiDesignStyle::LinearDark && !unsafe { high_contrast_enabled() })
+                .then(|| UiPalette::for_style(style, pinyin_ime::tool_prefs::ui_theme_preference() == "dark"));
             let mut state = Box::new(State {
+                theme,
                 image,
                 trace,
                 pixels,
@@ -3678,7 +3691,7 @@ mod win {
                     },
                     class.as_ptr(),
                     title.as_ptr(),
-                    WS_OVERLAPPEDWINDOW,
+                    WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                     100,
                     100,
                     client_width.max(if is_result { 620 * dpi / 96 } else { 160 }) + 20,
@@ -3694,6 +3707,16 @@ mod win {
                 return Err("创建固定截图窗口失败".to_string());
             }
             unsafe {
+                if let Some(palette) = state.theme {
+                    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+                    for (attribute, color) in [
+                        (20, 1u32),
+                        (35, colorref(palette.nav_bg)),
+                        (36, colorref(palette.text)),
+                    ] {
+                        DwmSetWindowAttribute(hwnd, attribute, (&color as *const u32).cast(), 4);
+                    }
+                }
                 let show = if is_result && ACTIVE_SCREENSHOT.lock().unwrap().is_some() {
                     SW_SHOWNOACTIVATE
                 } else {
@@ -3890,6 +3913,89 @@ mod win {
             }
         }
 
+        fn colorref(color: egui::Color32) -> COLORREF {
+            rgb(color.r(), color.g(), color.b())
+        }
+
+        unsafe fn high_contrast_enabled() -> bool {
+            let mut contrast: HIGHCONTRASTW = zeroed();
+            contrast.cbSize = size_of::<HIGHCONTRASTW>() as u32;
+            SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                contrast.cbSize,
+                (&mut contrast as *mut HIGHCONTRASTW).cast(),
+                0,
+            ) != 0
+                && (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0
+        }
+
+        unsafe fn draw_result_button(item: &DRAWITEMSTRUCT, palette: UiPalette, font: isize) {
+            let dc = item.hDC;
+            let saved = SaveDC(dc);
+            if saved == 0 {
+                return;
+            }
+            let disabled = item.itemState & ODS_DISABLED != 0;
+            let primary = item.CtlID as usize == ID_COPY && !disabled;
+            let pressed = item.itemState & ODS_SELECTED != 0;
+            let fill = match (primary, pressed) {
+                (true, true) => palette.accent_pressed,
+                (true, false) => palette.accent,
+                (false, true) => palette.control_hover,
+                _ => palette.control_bg,
+            };
+            let border = if item.itemState & ODS_FOCUS != 0 {
+                palette.accent_hover
+            } else if primary {
+                fill
+            } else {
+                palette.border
+            };
+            let text = if disabled {
+                palette.muted
+            } else if primary {
+                palette.accent_text
+            } else {
+                palette.text
+            };
+            let mut rect = item.rcItem;
+            let brush = GetStockObject(DC_BRUSH);
+            SetDCBrushColor(dc, colorref(palette.command_bar));
+            FillRect(dc, &rect, brush);
+            SelectObject(dc, brush);
+            SelectObject(dc, GetStockObject(DC_PEN));
+            SetDCBrushColor(dc, colorref(fill));
+            SetDCPenColor(dc, colorref(border));
+            let diameter =
+                (2.0 * palette.control_radius * GetDpiForWindow(item.hwndItem).max(96) as f32
+                    / 96.0)
+                    .round() as i32;
+            RoundRect(
+                dc,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                diameter,
+                diameter,
+            );
+            if font != 0 {
+                SelectObject(dc, font);
+            }
+            SetBkMode(dc, TRANSPARENT as i32);
+            SetTextColor(dc, colorref(text));
+            let mut label = [0u16; 64];
+            let len = GetWindowTextW(item.hwndItem, label.as_mut_ptr(), label.len() as i32);
+            DrawTextW(
+                dc,
+                label.as_ptr(),
+                len,
+                &mut rect,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            RestoreDC(dc, saved);
+        }
+
         unsafe extern "system" fn window_proc(
             hwnd: HWND,
             message: u32,
@@ -3917,7 +4023,25 @@ mod win {
                     }
                     0
                 }
+                WM_DRAWITEM if (ID_COPY..=ID_CLOSE).contains(&wparam) && lparam != 0 => {
+                    if let Some(state) = ptr.as_ref() {
+                        if let (Some(theme), Some(actions)) = (state.theme, &state.actions) {
+                            draw_result_button(
+                                &*(lparam as *const DRAWITEMSTRUCT),
+                                theme,
+                                actions.button_font,
+                            );
+                            return 1;
+                        }
+                    }
+                    DefWindowProcW(hwnd, message, wparam, lparam)
+                }
                 WM_CREATE => {
+                    let button_style = if ptr.as_ref().is_some_and(|s| s.theme.is_some()) {
+                        BS_OWNERDRAW as u32
+                    } else {
+                        0
+                    };
                     if let Some(actions) = ptr.as_mut().and_then(|state| state.actions.as_mut()) {
                         actions.status_label = CreateWindowExW(
                             0,
@@ -3951,7 +4075,7 @@ mod win {
                                 0,
                                 wide("BUTTON").as_ptr(),
                                 title.as_ptr(),
-                                WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | button_style,
                                 0,
                                 0,
                                 1,
@@ -4051,15 +4175,21 @@ mod win {
                 WM_CTLCOLORSTATIC => {
                     if let Some(actions) = ptr.as_ref().and_then(|state| state.actions.as_ref()) {
                         if lparam as HWND == actions.status_label {
-                            let mut contrast: HIGHCONTRASTW = zeroed();
-                            contrast.cbSize = size_of::<HIGHCONTRASTW>() as u32;
-                            let high_contrast = SystemParametersInfoW(
-                                SPI_GETHIGHCONTRAST,
-                                contrast.cbSize,
-                                (&mut contrast as *mut HIGHCONTRASTW).cast(),
-                                0,
-                            ) != 0
-                                && (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+                            let high_contrast = high_contrast_enabled();
+                            if let Some(palette) = (*ptr).theme.filter(|_| !high_contrast) {
+                                let bg = colorref(palette.command_bar);
+                                SetTextColor(
+                                    wparam as isize,
+                                    colorref(if actions.status_failed {
+                                        palette.danger
+                                    } else {
+                                        palette.text
+                                    }),
+                                );
+                                SetBkColor(wparam as isize, bg);
+                                SetDCBrushColor(wparam as isize, bg);
+                                return GetStockObject(DC_BRUSH);
+                            }
                             let background = GetSysColor(COLOR_WINDOW);
                             let brightness = (background & 255)
                                 + ((background >> 8) & 255)
@@ -4097,6 +4227,19 @@ mod win {
                         } else {
                             rect.bottom.max(1)
                         };
+                        if let Some(palette) = state.theme {
+                            let brush = GetStockObject(DC_BRUSH);
+                            SetDCBrushColor(hdc, colorref(palette.app_bg));
+                            FillRect(hdc, &rect, brush);
+                            if state.actions.is_some() {
+                                let bar = RECT {
+                                    top: available_h,
+                                    ..rect
+                                };
+                                SetDCBrushColor(hdc, colorref(palette.command_bar));
+                                FillRect(hdc, &bar, brush);
+                            }
+                        }
                         let scale = (rect.right.max(1) as f64 / state.width as f64)
                             .min(available_h as f64 / state.height as f64);
                         let draw_width = (state.width as f64 * scale).round() as i32;
@@ -4245,5 +4388,12 @@ pub(super) fn run() {
         }
         return;
     }
+    std::thread::spawn(||{
+        use pinyin_ime::external_translation as hy;
+        let prefs=hy::TranslationPrefs::load();
+        if prefs.performance=="fast" {
+            let _=hy::engine_command("performance","fast");
+        } else if hy::continuous_translate_enabled(){hy::preload_translator_async();}
+    });
     win::run();
 }

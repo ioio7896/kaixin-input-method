@@ -5,9 +5,7 @@ use eframe::egui::{
     Stroke as EguiStroke,
 };
 use pinyin_ime::handwrite_lookup::{match_typed, Match as LookupMatch, Point, Stroke};
-use pinyin_ime::ui_theme::{
-    apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette, CARD_RADIUS, CONTROL_RADIUS,
-};
+use pinyin_ime::ui_theme::{apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette};
 use pinyin_ime::win_paste;
 
 const WINDOW_TITLE: &str = "开心输入法 手写查字";
@@ -188,10 +186,10 @@ impl HandwriteApp {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), Sense::drag());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, Rounding::same(CARD_RADIUS), palette.surface);
+        painter.rect_filled(rect, Rounding::same(palette.card_radius), palette.surface);
         painter.rect_stroke(
             rect,
-            Rounding::same(CARD_RADIUS),
+            Rounding::same(palette.card_radius),
             EguiStroke::new(1.0_f32, palette.border),
         );
 
@@ -392,7 +390,7 @@ fn candidate_row(
     let response = Frame::none()
         .fill(fill)
         .stroke(EguiStroke::new(1.0_f32, stroke))
-        .rounding(Rounding::same(CONTROL_RADIUS))
+        .rounding(Rounding::same(palette.control_radius))
         .inner_margin(Margin::symmetric(10.0, 8.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

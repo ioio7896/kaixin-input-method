@@ -1,4 +1,4 @@
-# 开心输入法原生词库：12500 条通用四字短语
+# 开心输入法原生词库：12474 条通用四字短语
 # Source: wordfreq 中文频率排序 + 高频现代固定搭配
 # 格式：词语<TAB>全拼<TAB>权重；拼音不标声调。；第三列统一为 1-10000 万分制排序分数。
 有限公司	you xian gong si	9998
@@ -6269,10 +6269,8 @@
 古已有之	gu yi you zhi	2472
 可以开始	ke yi kai shi	2472
 善男信女	shan nan xin nv	2472
-可以现在	ke yi xian zai	2471
 大吹大擂	da chui da lei	2471
 确切的说	que qie de shuo	2471
-因为现在	yin wei xian zai	2470
 大江东去	da jiang dong qu	2470
 大难不死	da nan bu si	2470
 奴颜婢膝	nu yan bi xi	2469
@@ -6340,7 +6338,6 @@
 覆盖范围	fu gai fan wei	2450
 不以为奇	bu yi wei qi	2449
 不即不离	bu ji bu li	2449
-可能现在	ke neng xian zai	2449
 不堪入目	bu kan ru mu	2448
 工作时间	gong zuo shi jian	2448
 以一当十	yi yi dang shi	2447
@@ -6579,7 +6576,6 @@
 我们一个	wo men yi ge	2365
 貌不惊人	mao bu jing ren	2365
 金匮要略	jin kui yao lve	2365
-所以现在	suo yi xian zai	2364
 顺顺当当	shun shun dang dang	2364
 风卷残云	feng juan can yun	2364
 意大利文	yi da li wen	2363
@@ -6770,7 +6766,6 @@
 不要出门	bu yao chu men	2301
 通用汽车	tong yong qi che	2301
 一箭之地	yi jian zhi di	2300
-不过现在	bu guo xian zai	2300
 不知深浅	bu zhi shen qian	2299
 两个中国	liang ge zhong guo	2299
 铭记在心	ming ji zai xin	2299
@@ -7008,7 +7003,6 @@
 从谏如流	cong jian ru liu	2216
 他们不是	ta men bu shi	2216
 以史为鉴	yi shi wei jian	2216
-他们现在	ta men xian zai	2215
 以弱胜强	yi ruo sheng qiang	2215
 休戚相关	xiu qi xiang guan	2215
 文化背景	wen hua bei jing	2215
@@ -7056,7 +7050,6 @@
 我们不是	wo men bu shi	2202
 格杀勿论	ge sha wu lun	2202
 忠于职守	zhong yu zhi shou	2201
-我们现在	wo men xian zai	2201
 急如星火	ji ru xing huo	2200
 所有作业	suo you zuo ye	2200
 植树造林	zhi shu zao lin	2200
@@ -7301,7 +7294,6 @@
 烂醉如泥	lan zui ru ni	2116
 中央苏区	zhong yang su qu	2115
 烟波浩渺	yan bo hao miao	2115
-怎么现在	zen me xian zai	2114
 磨拳擦掌	mo quan ca zhang	2114
 神乎其技	shen hu qi ji	2114
 主要职责	zhu yao zhi ze	2113
@@ -7552,7 +7544,6 @@
 搬弄是非	ban nong shi fei	2031
 故伎重演	gu ji chong yan	2031
 横空出世	heng kong chu shi	2031
-可能因为	ke neng yin wei	2030
 新来乍到	xin lai zha dao	2030
 无病呻吟	wu bing shen yin	2030
 可能就是	ke neng jiu shi	2029
@@ -7954,7 +7945,6 @@
 大放异彩	da fang yi cai	1891
 如果没有	ru guo mei you	1891
 若有所失	ruo you suo shi	1891
-如果现在	ru guo xian zai	1890
 虎虎生风	hu hu sheng feng	1890
 誓同生死	shi tong sheng si	1890
 天花乱坠	tian hua luan zhui	1889
@@ -8588,10 +8578,8 @@
 人人喊打	ren ren han da	1670
 但是可以	dan shi ke yi	1670
 人心向背	ren xin xiang bei	1669
-但是因为	dan shi yin wei	1669
 迥然不同	jiong ran bu tong	1669
 以德服人	yi de fu ren	1668
-但是如果	dan shi ru guo	1668
 众口一辞	zhong kou yi ci	1667
 众说不一	zhong shuo bu yi	1667
 但是就是	dan shi jiu shi	1667
@@ -8607,7 +8595,6 @@
 但是没有	dan shi mei you	1664
 决一雌雄	jue yi ci xiong	1664
 凄风苦雨	qi feng ku yu	1664
-但是现在	dan shi xian zai	1663
 刀山火海	dao shan huo hai	1663
 刻舟求剑	ke zhou qiu jian	1663
 金融监管	jin rong jian guan	1663
@@ -8637,7 +8624,6 @@
 领军人物	ling jun ren wu	1654
 其他计划	qi ta ji hua	1653
 声名鹊起	sheng ming que qi	1653
-其实现在	qi shi xian zai	1652
 夜郎自大	ye lang zi da	1652
 大梦初醒	da meng chu xing	1652
 马尔克斯	ma er ke si	1652
@@ -9017,7 +9003,6 @@
 自动识别	zi dong shi bie	1523
 贱买贵卖	jian mai gui mai	1523
 贼喊捉贼	zei han zhuo zei	1523
-主要现在	zhu yao xian zai	1522
 贼头贼脑	zei tou zei nao	1522
 什么地方	shen me di fang	1521
 自告奋勇	zi gao fen yong	1521
@@ -9052,7 +9037,6 @@
 七老八十	qi lao ba shi	1511
 你们可能	ni men ke neng	1511
 三回五次	san hui wu ci	1510
-你们如果	ni men ru guo	1510
 说老实话	shuo lao shi hua	1510
 不为已甚	bu wei yi shen	1509
 不在其位	bu zai qi wei	1509
@@ -9078,7 +9062,6 @@
 你们没有	ni men mei you	1502
 人面兽心	ren mian shou xin	1501
 从中作梗	cong zhong zuo geng	1501
-你们现在	ni men xian zai	1501
 阿德莱德	a de lai de	1501
 以夷制夷	yi yi zhi yi	1500
 你们睡觉	ni men shui jiao	1500
@@ -11971,7 +11954,6 @@
 德国故事	de guo gu shi	321
 司法考试	si fa kao shi	320
 必须回家	bi xu hui jia	320
-怎么一直	zen me yi zhi	319
 合法权利	he fa quan li	318
 怎么不行	zen me bu xing	318
 唯物史观	wei wu shi guan	316
@@ -11989,35 +11971,27 @@
 怎么表示	zen me biao shi	305
 成为朋友	cheng wei peng you	304
 大排长龙	da pai zhang long	303
-我们一直	wo men yi zhi	303
 我们不行	wo men bu xing	302
 大获全胜	da huo quan sheng	301
 我们两个	wo men liang ge	301
-我们作业	wo men zuo ye	300
 我们吃饭	wo men chi fan	299
 天上人间	tian shang ren jian	298
 我们同学	wo men tong xue	298
 我们回家	wo men hui jia	297
 孤陋寡闻	gu lou gua wen	296
-我们最后	wo men zui hou	296
 我们朋友	wo men peng you	295
 完全免费	wan quan mian fei	294
 宗教事务	zong jiao shi wu	294
-我们正在	wo men zheng zai	294
 我们没事	wo men mei shi	293
 小学老师	xiao xue lao shi	292
-我们目前	wo men mu qian	292
 我们等下	wo men deng xia	291
 工矿企业	gong kuang qi ye	290
 我们继续	wo men ji xu	290
-我们这是	wo men zhe shi	289
 常住人口	chang zhu ren kou	288
-我们马上	wo men ma shang	288
 我并不是	wo bing bu shi	287
 廉洁自律	lian jie zi lv	286
 我并没有	wo bing mei you	286
 我还需要	wo hai xu yao	285
-所以这是	suo yi zhe shi	284
 异国他乡	yi guo ta xiang	283
 所有资料	suo you zi liao	283
 技术不行	ji shu bu xing	282

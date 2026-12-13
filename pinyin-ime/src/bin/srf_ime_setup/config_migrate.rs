@@ -133,16 +133,17 @@ fn save_text_atomically(path: &Path, lines: &[String]) -> Result<(), String> {
     }
     fs::write(&temp_path, body.as_bytes())
         .map_err(|e| format!("write temp config {}: {e}", temp_path.display()))?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
     fs::rename(&temp_path, path).map_err(|e| format!("replace config {}: {e}", path.display()))?;
     Ok(())
 }
 
-fn backup_user_config(config_path: &Path, install_root: &Path, log: &mut dyn FnMut(&str)) {
+fn backup_user_config(
+    config_path: &Path,
+    install_root: &Path,
+    log: &mut dyn FnMut(&str),
+) -> Result<(), String> {
     if !config_path.is_file() {
-        return;
+        return Ok(());
     }
     let version = fs::read_to_string(install_root.join("VERSION"))
         .ok()
@@ -159,7 +160,7 @@ fn backup_user_config(config_path: &Path, install_root: &Path, log: &mut dyn FnM
             }
         })
         .collect();
-    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = Local::now().format("%Y%m%d-%H%M%S-%f");
     let backup_name = format!(
         "{}.backup.{}.{}",
         config_path
@@ -170,15 +171,13 @@ fn backup_user_config(config_path: &Path, install_root: &Path, log: &mut dyn FnM
         stamp
     );
     let backup_path = config_path.with_file_name(backup_name);
-    match fs::copy(config_path, &backup_path) {
-        Ok(_) => log(&format!(
-            "OK: backed up user config before migration: {}",
-            backup_path.display()
-        )),
-        Err(e) => log(&format!(
-            "WARN: could not back up user config before migration: {e}"
-        )),
-    }
+    fs::copy(config_path, &backup_path)
+        .map_err(|e| format!("could not back up user config before migration: {e}"))?;
+    log(&format!(
+        "OK: backed up user config before migration: {}",
+        backup_path.display()
+    ));
+    Ok(())
 }
 
 pub fn migrate_user_config(
@@ -208,7 +207,7 @@ pub fn migrate_user_config(
     }
 
     if changed {
-        backup_user_config(config_path, install_root, log);
+        backup_user_config(config_path, install_root, log)?;
         save_text_atomically(config_path, &lines)?;
         log(&format!(
             "OK: migrated user config defaults: {}",

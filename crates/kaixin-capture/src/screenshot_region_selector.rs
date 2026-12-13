@@ -242,12 +242,13 @@ mod platform {
     use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows_sys::Win32::Graphics::Gdi::{
         AlphaBlend, BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreatePen,
-        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetStockObject,
-        IntersectClipRect, InvalidateRect, Rectangle, RestoreDC, SaveDC, ScreenToClient,
-        SelectObject, SetBkMode, SetTextColor, StretchDIBits, UpdateWindow, AC_SRC_OVER,
-        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, DT_CALCRECT,
-        DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, NULL_BRUSH, PAINTSTRUCT,
-        PS_SOLID, SRCCOPY, TRANSPARENT,
+        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect,
+        GetStockObject, IntersectClipRect, InvalidateRect, Polyline, Rectangle, RestoreDC,
+        RoundRect, SaveDC, ScreenToClient, SelectObject, SetBkMode, SetDCBrushColor, SetDCPenColor,
+        SetTextColor, StretchDIBits, UpdateWindow, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, BLENDFUNCTION, DC_BRUSH, DC_PEN, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER,
+        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, NULL_BRUSH, PAINTSTRUCT, PS_SOLID,
+        SRCCOPY, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::{
@@ -2229,7 +2230,7 @@ mod platform {
             .min(available_width)
             .max(1);
         let compact = show_quick_actions && width < scale(600);
-        let row_height = scale(36).min(client_height.max(1)).max(1);
+        let row_height = scale(42).min(client_height.max(1)).max(1);
         let height = (row_height * if compact { 2 } else { 1 }).min(client_height.max(1));
         let button_count = if show_quick_actions { 7 } else { 2 };
         let button_width = scale(68).min((width / button_count).max(1));
@@ -2254,12 +2255,7 @@ mod platform {
                 bottom: (top + (row + 1) * row_height).min(client_height),
             };
             return ActionToolbarLayout {
-                info: RECT {
-                    left,
-                    top,
-                    right: left,
-                    bottom: top,
-                },
+                info: rect(3, 1),
                 pin: rect(0, 0),
                 annotate: rect(1, 0),
                 copy: rect(2, 0),
@@ -2367,6 +2363,9 @@ mod platform {
                     assert!(rect.right - rect.left >= 70 * dpi / 96);
                 }
                 assert!(layout.ocr.top > layout.copy.top);
+                assert_eq!(layout.info.left, layout.cancel.right);
+                assert_eq!(layout.info.right, layout.save_as.right);
+                assert_eq!(layout.info.top, layout.ocr.top);
             }
         }
     }
@@ -2645,8 +2644,30 @@ mod platform {
             );
         }
         draw_magnifier(hwnd, hdc, state, client_width, client_height);
+        let mut toolbar_bounds = None;
+        // Keep toolbar controls above the magnifier while moving the cursor onto a button.
+        if state.manual_selection_locked && !state.dragging {
+            if let Some(selection) = state.selection.filter(|value| value.is_valid()) {
+                let display = scale_local_rect_to_client(
+                    selection,
+                    state.image_width,
+                    state.image_height,
+                    client_width,
+                    client_height,
+                );
+                toolbar_bounds = Some(draw_action_toolbar(
+                    hwnd,
+                    hdc,
+                    state,
+                    selection,
+                    display,
+                    client_width,
+                    client_height,
+                ));
+            }
+        }
         if state.show_instructions || state.size_input.is_some() {
-            draw_instruction(hwnd, hdc, client_width, state);
+            draw_instruction(hwnd, hdc, client_width, state, toolbar_bounds);
         }
     }
 
@@ -2812,7 +2833,7 @@ mod platform {
         let panel_top = panel.top;
         let panel_size = panel.right.saturating_sub(panel.left).saturating_sub(1);
 
-        let background = CreateSolidBrush(rgb(15, 23, 42));
+        let background = CreateSolidBrush(PANEL);
         if background != 0 {
             let rect = RECT {
                 left: panel_left,
@@ -2841,7 +2862,7 @@ mod platform {
             inner_size,
         );
 
-        let pen = CreatePen(PS_SOLID, border, rgb(37, 99, 235));
+        let pen = CreatePen(PS_SOLID, border, SELECTION_BLUE);
         let hollow = GetStockObject(NULL_BRUSH);
         let old_pen = if pen != 0 { SelectObject(hdc, pen) } else { 0 };
         let old_brush = if hollow != 0 {
@@ -2891,7 +2912,11 @@ mod platform {
     ) {
         let dpi = GetDpiForWindow(hwnd).max(96);
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
-        let blue = rgb(37, 99, 235);
+        let blue = if state.manual_selection_locked || state.dragging {
+            SELECTION_BLUE
+        } else {
+            rgb(157, 125, 255)
+        };
         let border_width = if !state.manual_selection_locked && !state.dragging {
             scale(3).max(3)
         } else {
@@ -2923,7 +2948,7 @@ mod platform {
         }
 
         if state.manual_selection_locked && !state.dragging {
-            let handle_size = scale(7).max(5);
+            let handle_size = scale(10).max(5);
             let half = handle_size / 2;
             let center_x = display_selection.left + display_selection.width() / 2;
             let center_y = display_selection.top + display_selection.height() / 2;
@@ -2949,7 +2974,7 @@ mod platform {
                 (center_x, display_selection.bottom),
                 (display_selection.right, display_selection.bottom),
             ] {
-                let _ = Rectangle(hdc, x - half, y - half, x + half + 1, y + half + 1);
+                let _ = Ellipse(hdc, x - half, y - half, x + half + 1, y + half + 1);
             }
             if old_handle_brush != 0 {
                 let _ = SelectObject(hdc, old_handle_brush);
@@ -2963,18 +2988,6 @@ mod platform {
             if handle_pen != 0 {
                 let _ = DeleteObject(handle_pen);
             }
-        }
-
-        if state.manual_selection_locked && !state.dragging {
-            draw_action_toolbar(
-                hwnd,
-                hdc,
-                state,
-                selection,
-                display_selection,
-                client_width,
-                client_height,
-            );
             return;
         }
 
@@ -3040,11 +3053,7 @@ mod platform {
             right: label_left.saturating_add(label_width),
             bottom: label_top.saturating_add(label_height),
         };
-        let brush = CreateSolidBrush(blue);
-        if brush != 0 {
-            let _ = FillRect(hdc, &label_rect, brush);
-            let _ = DeleteObject(brush);
-        }
+        rounded_panel(hdc, label_rect, scale(12), PANEL, PANEL_EDGE);
         let _ = DrawTextW(
             hdc,
             label.as_ptr(),
@@ -3060,6 +3069,90 @@ mod platform {
         }
     }
 
+    const PANEL: u32 = rgb(28, 27, 38);
+    const PANEL_EDGE: u32 = rgb(92, 88, 112);
+    const SELECTION_BLUE: u32 = rgb(66, 147, 255);
+
+    // Stock DC objects avoid allocating pens and brushes for every pointer move.
+    unsafe fn rounded_panel(hdc: isize, rect: RECT, diameter: i32, fill: u32, edge: u32) {
+        let saved = SaveDC(hdc);
+        if saved == 0 {
+            return;
+        }
+        SelectObject(hdc, GetStockObject(DC_BRUSH));
+        SelectObject(hdc, GetStockObject(DC_PEN));
+        SetDCBrushColor(hdc, fill);
+        SetDCPenColor(hdc, edge);
+        RoundRect(
+            hdc,
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.bottom,
+            diameter,
+            diameter,
+        );
+        RestoreDC(hdc, saved);
+    }
+
+    unsafe fn draw_toolbar_icon(
+        hdc: isize,
+        action: SelectorAction,
+        x: i32,
+        y: i32,
+        size: i32,
+        color: u32,
+    ) {
+        use SelectorAction::*;
+        let paths: &[&[(i32, i32)]] = match action {
+            Confirm => &[&[(1, 7), (5, 11), (13, 3)]],
+            Cancel => &[&[(2, 2), (12, 12)], &[(2, 12), (12, 2)]],
+            Copy => &[
+                &[(5, 5), (13, 5), (13, 13), (5, 13), (5, 5)],
+                &[(3, 9), (1, 9), (1, 1), (9, 1), (9, 3)],
+            ],
+            SaveAs => &[
+                &[(7, 1), (7, 9)],
+                &[(3, 5), (7, 9), (11, 5)],
+                &[(1, 9), (1, 13), (13, 13), (13, 9)],
+            ],
+            Annotate => &[
+                &[(1, 13), (2, 9), (10, 1), (13, 4), (5, 12), (1, 13)],
+                &[(8, 3), (11, 6)],
+            ],
+            Pin => &[
+                &[
+                    (3, 1),
+                    (11, 1),
+                    (10, 2),
+                    (10, 6),
+                    (13, 9),
+                    (1, 9),
+                    (4, 6),
+                    (4, 2),
+                    (3, 1),
+                ],
+                &[(7, 9), (7, 14)],
+            ],
+            Ocr => return,
+        };
+        let pen = CreatePen(PS_SOLID, (size + 7) / 14, color);
+        if pen == 0 {
+            return;
+        }
+        let old = SelectObject(hdc, pen);
+        for path in paths {
+            let mut points = [POINT { x: 0, y: 0 }; 10];
+            for (p, &(px, py)) in points.iter_mut().zip(*path) {
+                p.x = x + (px * size + 7) / 14;
+                p.y = y + (py * size + 7) / 14;
+            }
+            Polyline(hdc, points.as_ptr(), path.len().min(points.len()) as i32);
+        }
+        SelectObject(hdc, old);
+        DeleteObject(pen);
+    }
+
     unsafe fn draw_action_toolbar(
         hwnd: HWND,
         hdc: isize,
@@ -3068,7 +3161,7 @@ mod platform {
         display_selection: LocalRect,
         client_width: i32,
         client_height: i32,
-    ) {
+    ) -> RECT {
         let dpi = GetDpiForWindow(hwnd).max(96);
         let layout = action_toolbar_layout(
             display_selection,
@@ -3077,68 +3170,101 @@ mod platform {
             dpi,
             state.show_quick_actions,
         );
-        let mut panels = vec![(layout.info, rgb(37, 99, 235))];
-        if state.show_quick_actions {
-            panels.extend([
-                (layout.copy, rgb(51, 65, 85)),
-                (layout.save_as, rgb(51, 65, 85)),
-                (layout.ocr, rgb(51, 65, 85)),
-                (layout.annotate, rgb(51, 65, 85)),
-                (layout.pin, rgb(51, 65, 85)),
-            ]);
-        }
-        panels.extend([
-            (layout.confirm, rgb(22, 163, 74)),
-            (layout.cancel, rgb(51, 65, 85)),
-        ]);
-        for (rect, color) in panels {
-            let brush = CreateSolidBrush(color);
-            if brush != 0 {
-                let _ = FillRect(hdc, &rect, brush);
-                let _ = DeleteObject(brush);
-            }
-        }
-
-        let global_x = i64::from(state.origin_x) + i64::from(selection.left);
-        let global_y = i64::from(state.origin_y) + i64::from(selection.top);
-        let info = wide(&format!(
-            "{}, {}  ·  {} × {}",
-            global_x,
-            global_y,
-            selection.width(),
-            selection.height()
-        ));
-        let confirm = wide(state.confirm_label);
-        let cancel = wide("取消");
-        let font = create_overlay_font(dpi, 13);
+        let scale = |v: i32| (v * dpi as i32 + 48) / 96;
+        let bar = RECT {
+            left: layout.info.left.min(if state.show_quick_actions {
+                layout.pin.left
+            } else {
+                layout.confirm.left
+            }),
+            right: layout.cancel.right.max(layout.info.right),
+            top: layout.copy.top,
+            bottom: layout.confirm.bottom,
+        };
+        rounded_panel(hdc, bar, scale(20), PANEL, PANEL_EDGE);
+        let cursor = cursor_points(hwnd, state).map(|p| p.client);
+        let font = create_overlay_font(dpi, 12);
         let old_font = if font != 0 {
             SelectObject(hdc, font)
         } else {
             0
         };
         let _ = SetBkMode(hdc, TRANSPARENT as i32);
-        let _ = SetTextColor(hdc, rgb(255, 255, 255));
-        let copy = wide("复制");
-        let save_as = wide("另存");
-        let ocr = wide(if state.ocr_available { "OCR" } else { "OCR无" });
-        let annotate = wide("标注");
-        let pin = wide("固定");
-        let mut labels = vec![(&info, layout.info)];
-        if state.show_quick_actions {
-            labels.extend([
-                (&copy, layout.copy),
-                (&save_as, layout.save_as),
-                (&ocr, layout.ocr),
-                (&annotate, layout.annotate),
-                (&pin, layout.pin),
-            ]);
-        }
-        labels.extend([(&confirm, layout.confirm), (&cancel, layout.cancel)]);
-        for (text, mut rect) in labels {
+        let global_x = i64::from(state.origin_x) + i64::from(selection.left);
+        let global_y = i64::from(state.origin_y) + i64::from(selection.top);
+        let info = if layout.info.right - layout.info.left < scale(155) {
+            format!("{}×{}", selection.width(), selection.height())
+        } else {
+            format!(
+                "{global_x}, {global_y}  ·  {} × {}",
+                selection.width(),
+                selection.height()
+            )
+        };
+        let mut info_rect = layout.info;
+        let _ = SetTextColor(hdc, rgb(208, 204, 229));
+        let _ = DrawTextW(
+            hdc,
+            wide(&info).as_ptr(),
+            -1,
+            &mut info_rect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        use SelectorAction::*;
+        for (action, mut rect, label) in [
+            (Confirm, layout.confirm, state.confirm_label),
+            (Cancel, layout.cancel, "取消"),
+            (Pin, layout.pin, "固定"),
+            (Annotate, layout.annotate, "标注"),
+            (Copy, layout.copy, "复制"),
+            (SaveAs, layout.save_as, "另存"),
+            (Ocr, layout.ocr, "OCR"),
+        ] {
+            if !state.show_quick_actions && !matches!(action, Confirm | Cancel) {
+                continue;
+            }
+            let hovered = cursor.is_some_and(|point| point_in_win32_rect(point, rect));
+            let unavailable = action == Ocr && !state.ocr_available;
+            if hovered || action == Confirm {
+                let fill = match action {
+                    Confirm if hovered => rgb(126, 91, 250),
+                    Confirm => rgb(100, 66, 227),
+                    _ => rgb(61, 58, 79),
+                };
+                let button = RECT {
+                    left: rect.left + scale(2),
+                    top: rect.top + scale(5),
+                    right: rect.right - scale(2),
+                    bottom: rect.bottom - scale(5),
+                };
+                rounded_panel(hdc, button, scale(12), fill, fill);
+            }
+            let color = if unavailable {
+                rgb(164, 159, 180)
+            } else {
+                rgb(249, 248, 255)
+            };
+            if rect.right - rect.left >= scale(64) && label.chars().count() <= 2 {
+                draw_toolbar_icon(
+                    hdc,
+                    action,
+                    rect.left + scale(9),
+                    rect.top + scale(14),
+                    scale(14),
+                    color,
+                );
+                rect.left += scale(18);
+            }
+            let _ = SetTextColor(hdc, color);
+            let text = if unavailable && hovered {
+                "未安装"
+            } else {
+                label
+            };
             let _ = DrawTextW(
                 hdc,
-                text.as_ptr(),
-                (text.len().saturating_sub(1)) as i32,
+                wide(text).as_ptr(),
+                -1,
                 &mut rect,
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
@@ -3149,9 +3275,16 @@ mod platform {
         if font != 0 {
             let _ = DeleteObject(font);
         }
+        bar
     }
 
-    unsafe fn draw_instruction(hwnd: HWND, hdc: isize, client_width: i32, state: &SelectorState) {
+    unsafe fn draw_instruction(
+        hwnd: HWND,
+        hdc: isize,
+        client_width: i32,
+        state: &SelectorState,
+        toolbar_bounds: Option<RECT>,
+    ) {
         let dpi = GetDpiForWindow(hwnd).max(96);
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
         let instruction = if let Some(input) = &state.size_input {
@@ -3175,18 +3308,22 @@ mod platform {
             .max(scale(220));
         let height = scale(54);
         let left = (client_width.saturating_sub(width) / 2).max(0);
-        let top = scale(18);
+        let top = toolbar_bounds
+            .filter(|bar| {
+                bar.top < scale(18) + height + scale(8)
+                    && bar.right > left
+                    && bar.left < left + width
+            })
+            .map_or(scale(18), |bar| bar.bottom + scale(8));
         let mut rect = RECT {
             left,
             top,
             right: left.saturating_add(width),
             bottom: top.saturating_add(height),
         };
-        let brush = CreateSolidBrush(rgb(15, 23, 42));
-        if brush != 0 {
-            let _ = FillRect(hdc, &rect, brush);
-            let _ = DeleteObject(brush);
-        }
+        rounded_panel(hdc, rect, scale(18), PANEL, PANEL_EDGE);
+        rect.left += scale(8);
+        rect.right -= scale(8);
         let font = create_overlay_font(dpi, 12);
         let old_font = if font != 0 {
             SelectObject(hdc, font)

@@ -1,0 +1,38 @@
+# 开心输入法优化编译配置
+# 复制到 .cargo/config.toml 以启用
+
+[build]
+rustflags = [
+    "-C", "target-cpu=x86-64-v2",  # 现代 CPU 指令集优化
+    "-C", "link-arg=-Wl,--gc-sections",  # 移除未使用代码段
+]
+
+# 增量编译配置
+incremental = true
+
+[profile.release]
+opt-level = 3
+lto = "thin"  # 使用 thin LTO 平衡编译时间和性能
+codegen-units = 16  # 增加并行度，加快编译
+strip = "symbols"  # 移除调试符号
+panic = "abort"  # 减小二进制体积
+
+[profile.release-optimized]
+inherits = "release"
+opt-level = 3
+lto = true  # 完整 LTO，最优性能
+codegen-units = 1
+strip = "symbols"
+
+[profile.bench]
+inherits = "release"
+debug = true  # benchmark 保留调试信息
+
+# 依赖库优化配置
+[profile.dev.package."*"]
+opt-level = 2  # 开发模式下优化依赖库，加快运行速度
+
+[profile.dev]
+opt-level = 0
+debug = true
+incremental = true

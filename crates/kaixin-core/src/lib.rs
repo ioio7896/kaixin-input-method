@@ -16,6 +16,7 @@ pub mod correction_prefs;
 pub mod custom_shortcuts;
 pub mod engine_health;
 pub mod english_words;
+pub mod error_recovery;
 pub mod eval_profile;
 pub mod fuzzy_prefs;
 pub mod game_keyboard_policy;
@@ -23,6 +24,12 @@ pub mod handwrite_lookup;
 #[cfg(windows)]
 pub mod ipc_service;
 pub mod lexicon_prefs;
+pub mod memory_budget;
+
+// 性能指标导出（待子代理实现后启用）
+// #[cfg(windows)]
+// pub use ipc_service::{query_latency_metrics_opt, QueryLatencyMetrics};
+// pub use core::cache::{cache_metrics_opt, CacheMetrics};
 pub mod rerank_prefs;
 pub mod runtime_config;
 pub mod shared_rules;

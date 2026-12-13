@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -143,6 +143,273 @@ pub fn enabled(level: RuntimeLogLevel) -> bool {
 
 pub fn perf_enabled() -> bool {
     enabled(RuntimeLogLevel::Perf)
+}
+
+/// 性能指标报告
+///
+/// 生成包含缓存命中率、查询延迟分布和内存使用的性能报告。
+pub fn generate_performance_report() -> String {
+    let mut report = String::new();
+
+    report.push_str("=== 开心输入法性能指标报告 ===\n\n");
+
+    // 缓存性能部分
+    // 注释：待子代理实现 cache_metrics_opt() 后启用
+    /*
+    #[cfg(feature = "desktop")]
+    if let Some(cache_metrics) = kaixin_core::cache_metrics_opt() {
+        report.push_str("【缓存命中率统计】\n");
+
+        let prefix_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.prefix_cache_hits,
+            &cache_metrics.prefix_cache_misses,
+        );
+        let prefix_hits = cache_metrics.prefix_cache_hits.load(Ordering::Relaxed);
+        let prefix_misses = cache_metrics.prefix_cache_misses.load(Ordering::Relaxed);
+        report.push_str(&format!(
+            "  前缀缓存: {:.2}% (命中={} 未命中={})\n",
+            prefix_hit_rate, prefix_hits, prefix_misses
+        ));
+
+        let final_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.final_lookup_cache_hits,
+            &cache_metrics.final_lookup_cache_misses,
+        );
+        let final_hits = cache_metrics.final_lookup_cache_hits.load(Ordering::Relaxed);
+        let final_misses = cache_metrics.final_lookup_cache_misses.load(Ordering::Relaxed);
+        report.push_str(&format!(
+            "  完整查询缓存: {:.2}% (命中={} 未命中={})\n",
+            final_hit_rate, final_hits, final_misses
+        ));
+
+        let short_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.short_lookup_cache_hits,
+            &cache_metrics.short_lookup_cache_misses,
+        );
+        let short_hits = cache_metrics.short_lookup_cache_hits.load(Ordering::Relaxed);
+        let short_misses = cache_metrics.short_lookup_cache_misses.load(Ordering::Relaxed);
+        report.push_str(&format!(
+            "  短查询缓存: {:.2}% (命中={} 未命中={})\n",
+            short_hit_rate, short_hits, short_misses
+        ));
+
+        let mixed_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.mixed_expansion_cache_hits,
+            &cache_metrics.mixed_expansion_cache_misses,
+        );
+        let mixed_hits = cache_metrics.mixed_expansion_cache_hits.load(Ordering::Relaxed);
+        let mixed_misses = cache_metrics.mixed_expansion_cache_misses.load(Ordering::Relaxed);
+        report.push_str(&format!(
+            "  混拼扩展缓存: {:.2}% (命中={} 未命中={})\n",
+            mixed_hit_rate, mixed_hits, mixed_misses
+        ));
+
+        let rerank_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.rerank_score_cache_hits,
+            &cache_metrics.rerank_score_cache_misses,
+        );
+        let rerank_hits = cache_metrics.rerank_score_cache_hits.load(Ordering::Relaxed);
+        let rerank_misses = cache_metrics.rerank_score_cache_misses.load(Ordering::Relaxed);
+        report.push_str(&format!(
+            "  重排序分数缓存: {:.2}% (命中={} 未命中={})\n",
+            rerank_hit_rate, rerank_hits, rerank_misses
+        ));
+
+        let evictions = cache_metrics.cache_evictions.load(Ordering::Relaxed);
+        let peak_memory_kb = cache_metrics.peak_cache_memory_bytes.load(Ordering::Relaxed) / 1024;
+        report.push_str(&format!(
+            "  缓存驱逐次数: {}\n",
+            evictions
+        ));
+        report.push_str(&format!(
+            "  峰值内存使用: {} KB\n",
+            peak_memory_kb
+        ));
+        report.push_str("\n");
+    }
+    */
+
+    // 查询延迟统计部分 - 待实现
+    /*
+    // #[cfg(all(feature = "desktop", windows))]
+    if let Some(latency_metrics) = kaixin_core::query_latency_metrics_opt() {
+        report.push_str("【查询延迟分布统计】\n");
+
+        let total_queries = latency_metrics.total_queries.load(Ordering::Relaxed);
+        let avg_latency = latency_metrics.average_latency_us();
+        let min_latency = latency_metrics.min_latency_us.load(Ordering::Relaxed);
+        let max_latency = latency_metrics.max_latency_us.load(Ordering::Relaxed);
+
+        report.push_str(&format!(
+            "  总查询次数: {}\n",
+            total_queries
+        ));
+        report.push_str(&format!(
+            "  平均延迟: {:.2} μs ({:.2} ms)\n",
+            avg_latency, avg_latency / 1000.0
+        ));
+
+        if min_latency != u64::MAX {
+            report.push_str(&format!(
+                "  最小延迟: {} μs ({:.2} ms)\n",
+                min_latency, min_latency as f64 / 1000.0
+            ));
+        }
+        report.push_str(&format!(
+            "  最大延迟: {} μs ({:.2} ms)\n",
+            max_latency, max_latency as f64 / 1000.0
+        ));
+
+        report.push_str("\n  延迟分布:\n");
+
+        let lt_100us = latency_metrics.latency_bucket_lt_100us.load(Ordering::Relaxed);
+        let lt_500us = latency_metrics.latency_bucket_lt_500us.load(Ordering::Relaxed);
+        let lt_1ms = latency_metrics.latency_bucket_lt_1ms.load(Ordering::Relaxed);
+        let lt_2ms = latency_metrics.latency_bucket_lt_2ms.load(Ordering::Relaxed);
+        let lt_5ms = latency_metrics.latency_bucket_lt_5ms.load(Ordering::Relaxed);
+        let lt_10ms = latency_metrics.latency_bucket_lt_10ms.load(Ordering::Relaxed);
+        let lt_20ms = latency_metrics.latency_bucket_lt_20ms.load(Ordering::Relaxed);
+        let gte_20ms = latency_metrics.latency_bucket_gte_20ms.load(Ordering::Relaxed);
+
+        if total_queries > 0 {
+            report.push_str(&format!(
+                "    < 100 μs: {} ({:.2}%)\n",
+                lt_100us, (lt_100us as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    100-500 μs: {} ({:.2}%)\n",
+                lt_500us, (lt_500us as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    0.5-1 ms: {} ({:.2}%)\n",
+                lt_1ms, (lt_1ms as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    1-2 ms: {} ({:.2}%)\n",
+                lt_2ms, (lt_2ms as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    2-5 ms: {} ({:.2}%)\n",
+                lt_5ms, (lt_5ms as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    5-10 ms: {} ({:.2}%)\n",
+                lt_10ms, (lt_10ms as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    10-20 ms: {} ({:.2}%)\n",
+                lt_20ms, (lt_20ms as f64 / total_queries as f64) * 100.0
+            ));
+            report.push_str(&format!(
+                "    >= 20 ms: {} ({:.2}%)\n",
+                gte_20ms, (gte_20ms as f64 / total_queries as f64) * 100.0
+            ));
+        }
+        report.push_str("\n");
+    }
+    */
+
+    report.push_str("=== 报告结束 ===\n");
+    report
+}
+
+/// 导出性能报告到文件
+pub fn export_performance_report() -> std::io::Result<PathBuf> {
+    let report = generate_performance_report();
+
+    let log_dir = app_paths::log_dir().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "log directory not found")
+    })?;
+
+    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let filename = format!("performance_report_{}.txt", timestamp);
+    let path = log_dir.join(&filename);
+
+    let mut file = fs::File::create(&path)?;
+    file.write_all(report.as_bytes())?;
+
+    Ok(path)
+}
+
+/// 记录性能指标到日志（可配置采样率）
+///
+/// 注意：由于架构限制，日志记录功能保留在 kaixin-platform，
+/// 但实际访问指标需要在调用方使用 kaixin_core 的函数。
+pub fn log_performance_metrics_sampled(sample_rate: u64) {
+    static SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let counter = SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    if counter % sample_rate != 0 {
+        return;
+    }
+
+    log_performance_metrics();
+}
+
+/// 记录当前性能指标到日志
+pub fn log_performance_metrics() {
+    if !perf_enabled() {
+        return;
+    }
+
+    // 记录缓存指标
+    // 注释：待后续集成后启用
+    // TODO: Integrate cache metrics reporting
+    /*
+    #[cfg(feature = "desktop")]
+    if let Some(cache_metrics) = kaixin_core::cache_metrics_opt() {
+        let prefix_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.prefix_cache_hits,
+            &cache_metrics.prefix_cache_misses,
+        );
+        let final_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.final_lookup_cache_hits,
+            &cache_metrics.final_lookup_cache_misses,
+        );
+        let short_hit_rate = cache_metrics.hit_rate(
+            &cache_metrics.short_lookup_cache_hits,
+            &cache_metrics.short_lookup_cache_misses,
+        );
+
+        log_engine(
+            RuntimeLogLevel::Perf,
+            "srf_cache_metrics",
+            format!(
+                "prefix_hit_rate={:.2}% final_hit_rate={:.2}% short_hit_rate={:.2}% \
+                 evictions={} peak_memory_kb={}",
+                prefix_hit_rate,
+                final_hit_rate,
+                short_hit_rate,
+                cache_metrics.cache_evictions.load(Ordering::Relaxed),
+                cache_metrics.peak_cache_memory_bytes.load(Ordering::Relaxed) / 1024
+            ),
+        );
+    }
+
+    // 记录查询延迟指标
+    #[cfg(all(feature = "desktop", windows))]
+    if let Some(latency_metrics) = kaixin_core::query_latency_metrics_opt() {
+        let total = latency_metrics.total_queries.load(Ordering::Relaxed);
+        if total > 0 {
+            log_engine(
+                RuntimeLogLevel::Perf,
+                "srf_query_latency_metrics",
+                format!(
+                    "total_queries={} avg_latency_us={:.2} min_latency_us={} max_latency_us={} \
+                     lt_1ms={} lt_5ms={} lt_20ms={} gte_20ms={}",
+                    total,
+                    latency_metrics.average_latency_us(),
+                    latency_metrics.min_latency_us.load(Ordering::Relaxed),
+                    latency_metrics.max_latency_us.load(Ordering::Relaxed),
+                    latency_metrics.latency_bucket_lt_1ms.load(Ordering::Relaxed),
+                    latency_metrics.latency_bucket_lt_5ms.load(Ordering::Relaxed),
+                    latency_metrics.latency_bucket_lt_20ms.load(Ordering::Relaxed),
+                    latency_metrics.latency_bucket_gte_20ms.load(Ordering::Relaxed)
+                ),
+            );
+        }
+    }
+    */
 }
 
 pub fn log_engine(level: RuntimeLogLevel, event: &str, message: impl AsRef<str>) {

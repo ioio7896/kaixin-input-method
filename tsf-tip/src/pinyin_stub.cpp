@@ -223,7 +223,7 @@ constexpr SIZE_T kEngineHelperMemoryLimitBytes = 2ull * 1024ull * 1024ull * 1024
 constexpr size_t kMaxBridgeInputUnits = 256;
 constexpr size_t kMaxLearnPhraseUnits = 512;
 constexpr size_t kMaxSelectionFeedbackSkipped = 64;
-constexpr size_t kMaxClipboardTextUnits = 20000;
+constexpr size_t kMaxClipboardTextUnits = 1000000;
 constexpr size_t kMaxLexiconPathUnits = 4096;
 constexpr uint32_t kRustModeTraditionalOutput = srf_engine_contract::MODE_TRADITIONAL_OUTPUT;
 constexpr size_t kEnginePipeResponseHeaderBytes = 16;
@@ -1694,7 +1694,9 @@ bool EngineBridgeClient::SendRemoteRequestLocked(EnginePipeCommand command,
   uint32_t responseSize = 0;
   std::wstring headerError;
   if (!kx_tip_wire_decode_response_header(responseHeader, static_cast<uint16_t>(command),
-                                          static_cast<uint32_t>(kEnginePipeMaxResponseBytes),
+                                          static_cast<uint32_t>(command == EnginePipeCommand::ResolveClipboard
+                                              ? 4 + 2 * kMaxClipboardTextUnits
+                                              : kEnginePipeMaxResponseBytes),
                                           &responseStatus, &responseSize, AssignUtf16Sink,
                                           &headerError)) {
     if (headerError.find(L"version") != std::wstring::npos ||
@@ -3557,6 +3559,7 @@ bool SrfTip_ResolveClipboardText(const std::wstring& id, std::wstring* text) {
 // in a fresh candidate list, so a cached text stays valid for its id.
 namespace {
 constexpr size_t kResolvedClipboardCacheCapacity = 64;
+constexpr size_t kResolvedClipboardCacheMaxUnits = 65536;
 }  // namespace
 
 bool SrfTip_ResolveClipboardTextCached(const std::wstring& id, std::wstring* text) {
@@ -3571,7 +3574,7 @@ bool SrfTip_ResolveClipboardTextCached(const std::wstring& id, std::wstring* tex
     }
   }
   if (!SrfTip_ResolveClipboardText(id, text)) return false;
-  if (!text->empty()) {
+  if (!text->empty() && text->size() <= kResolvedClipboardCacheMaxUnits) {
     std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().resolvedClipboardMutex);
     if (EngineBridgeClient::Instance().resolvedClipboardCache.size() >=
         kResolvedClipboardCacheCapacity) {
@@ -3601,7 +3604,8 @@ void SrfTip_PrefetchClipboardTexts(const std::vector<std::wstring>& ids) {
   StartDetachedBackgroundWorker([missing = std::move(missing)]() {
     for (const std::wstring& id : missing) {
       std::wstring text;
-      if (!SrfTip_ResolveClipboardText(id, &text) || text.empty()) continue;
+      if (!SrfTip_ResolveClipboardText(id, &text) || text.empty() ||
+          text.size() > kResolvedClipboardCacheMaxUnits) continue;
       std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().resolvedClipboardMutex);
       if (EngineBridgeClient::Instance().resolvedClipboardCache.size() >=
           kResolvedClipboardCacheCapacity) {

@@ -116,8 +116,18 @@ lexicon/hot_lexicon.bin
 lexicon/lexicon.pack
 
 # Local audit notes and private development history
+/GEMINI.md
+/未修改的旧兼容.md
+/新建文件夹 (2)/
 docs/git-history-timeline.md
 docs/lexicon-settings-audit.md
 
 # Timestamped local development transcripts (keep private).
 /20??_??_??-??_??_??*
+
+# Android build copy and handoff files do not belong in Windows source archives.
+/android-work-1212/
+/android-build-1212.log
+/Android-short-words.patch
+/Android-short-words.zip
+/Android-source-*.zip

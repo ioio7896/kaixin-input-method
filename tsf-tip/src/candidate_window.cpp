@@ -1807,7 +1807,7 @@ SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* out
   }
   cardWidth = std::clamp(cardWidth, minWidth, usableMaxWidth);
   if (m_pinMenuVisible) {
-    cardWidth = std::clamp(std::max(cardWidth, Scale(312)), minWidth, usableMaxWidth);
+    cardWidth = std::clamp(std::max(cardWidth, Scale(398)), minWidth, usableMaxWidth);
   }
 
   std::vector<RECT> localRects;
@@ -2110,32 +2110,54 @@ bool CCandidateWindow::EnsurePaintBuffer(int w, int h) {
   return true;
 }
 
-void CCandidateWindow::PaintSelectionIndicatorD2D(const RECT& rect, std::wstring_view indicator,
-                                                  int accentWidthPx, float itemRadiusPx,
-                                                  float strokePx, COLORREF accentColor,
-                                                  float alpha) {
-  DirectTextRenderer& d2d = GetDirectTextRenderer();
-  if (indicator == L"none" || alpha <= 0.001f) return;
+std::wstring_view CCandidateWindow::SelectionIndicator() const {
+  if (m_style.skinLoaded && !m_style.skinSelectedIndicator.empty()) {
+    return m_style.skinSelectedIndicator;
+  }
+  return DefaultCandidateSelectedIndicator(m_style.candidateHorizontal);
+}
+
+RECT CCandidateWindow::SelectionBarRect(const RECT& rect, std::wstring_view indicator) const {
   const int itemW = rect.right - rect.left;
   const int itemH = rect.bottom - rect.top;
-  if (itemW <= 0 || itemH <= 0) return;
+  if (itemW <= 0 || itemH <= 0) return {};
+  const bool highContrast =
+      m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast;
+  const int defaultWidth = IsDarkSurface(m_colors->windowBg) || highContrast ? 3 : 2;
+  const int accentWidthPx = Scale(m_style.skinLoaded && m_style.skinSelectedAccentWidth >= 0
+                                      ? m_style.skinSelectedAccentWidth
+                                      : defaultWidth);
 
   if (indicator == L"bottom_bar" && accentWidthPx > 0) {
     const int barH = std::min(accentWidthPx, std::max(2, Scale(2)));
     const int barW = std::clamp(itemW * 44 / 100, Scale(14), std::max(Scale(14), itemW - Scale(14)));
     const int left = rect.left + (itemW - barW) / 2;
     const int bottom = rect.bottom - Scale(1);
-    const RECT pillRect = {left, std::max<int>(rect.top, bottom - barH), left + barW, bottom};
-    d2d.FillRoundedRectPx(pillRect, static_cast<float>(barH) * 0.5f, accentColor, alpha);
+    return {left, std::max<int>(rect.top, bottom - barH), left + barW, bottom};
   } else if (indicator == L"left_bar" && accentWidthPx > 0) {
     const int barW = std::min(accentWidthPx, std::max(Scale(2), itemW / 6));
     const int barH = std::clamp(itemH * 54 / 100, Scale(12), std::max(Scale(12), itemH - Scale(8)));
     const int top = rect.top + (itemH - barH) / 2;
     const int left = rect.left + Scale(3);
-    const RECT pillRect = {left, top, left + barW, top + barH};
-    d2d.FillRoundedRectPx(pillRect, static_cast<float>(barW) * 0.5f, accentColor, alpha);
-  } else if (indicator == L"outline") {
+    return {left, top, left + barW, top + barH};
+  }
+  return {};
+}
+
+void CCandidateWindow::PaintSelectionIndicatorD2D(const RECT& rect, std::wstring_view indicator,
+                                                  float itemRadiusPx, float strokePx,
+                                                  COLORREF accentColor, float alpha) {
+  if (indicator == L"none" || alpha <= 0.001f) return;
+  DirectTextRenderer& d2d = GetDirectTextRenderer();
+  if (indicator == L"outline") {
     d2d.DrawRoundedRectPx(rect, itemRadiusPx, accentColor, strokePx, alpha);
+  } else {
+    const RECT bar = SelectionBarRect(rect, indicator);
+    if (!IsRectEmpty(&bar)) {
+      const float radius =
+          static_cast<float>(std::min(bar.right - bar.left, bar.bottom - bar.top)) * 0.5f;
+      d2d.FillRoundedRectPx(bar, radius, accentColor, alpha);
+    }
   }
 }
 
@@ -2343,7 +2365,8 @@ void CCandidateWindow::PaintPinMenuD2D(float strokePx, float itemRadiusPx) {
   }
   drawButton(m_pinMenuRemoveRect, kPinMenuCommandRemove, L"\u5220\u7528\u6237\u8bcd");
   drawButton(m_pinMenuBlockRect, kPinMenuCommandBlock, L"\u5c4f\u853d\u8be5\u8bcd");
-  drawButton(m_pinMenuSourceRect, kPinMenuCommandSource, L"\u67e5\u770b\u6765\u6e90");
+  drawButton(m_pinMenuTermRect, kSrfCandidateWindowMenuTerm, L"HY2 术语");
+    drawButton(m_pinMenuSourceRect, kPinMenuCommandSource, L"\u67e5\u770b\u6765\u6e90");
 }
 
 bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
@@ -2484,16 +2507,10 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
 
   const COLORREF accentColor =
       colors.selectedOutline != CLR_INVALID ? colors.selectedOutline : colors.selectedBorder;
-  const int selectedAccentWidth = Scale(m_style.skinLoaded && m_style.skinSelectedAccentWidth >= 0
-                                            ? m_style.skinSelectedAccentWidth
-                                            : 3);
   const float selectedRingOpacity = (m_style.skinLoaded && m_style.skinSelectedRingOpacity >= 0.0f)
                                         ? m_style.skinSelectedRingOpacity
                                         : 0.0f;
-  const std::wstring selectedIndicator =
-      (m_style.skinLoaded && !m_style.skinSelectedIndicator.empty())
-          ? m_style.skinSelectedIndicator
-          : std::wstring(DefaultCandidateSelectedIndicator(isHorizontal));
+  const std::wstring_view selectedIndicator = SelectionIndicator();
 
   if (!isHorizontal && !isCardLayout) {
     for (size_t i = 0; i + 1 < m_itemRects.size(); ++i) {
@@ -2581,8 +2598,8 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
       d2d.DrawRoundedRectPx(pillRect, itemRadiusPx, pillBorder, strokePx, 0.32f * pageAlpha);
     }
 
-    PaintSelectionIndicatorD2D(pillRect, selectedIndicator, selectedAccentWidth, itemRadiusPx,
-                               strokePx, accentColor, pageAlpha);
+    PaintSelectionIndicatorD2D(pillRect, selectedIndicator, itemRadiusPx, strokePx, accentColor,
+                               pageAlpha);
   }
 
   // --- Layer 5: Candidate Row Foregrounds (Baseline-Aligned Labels, Badges, Text, Comments, Icons) ---
@@ -2650,9 +2667,9 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
       const int textLeft = std::min(contentRight, labelRight + labelGap);
       const bool hasComment = isSelected && i < m_comments.size() && !m_comments[i].empty();
 
-      // Tint the active candidate number toward the theme accent while guaranteeing readability.
+      // Light surfaces reserve the accent for the selection indicator.
       COLORREF inlineLabelColor = mutedColor;
-      if (selectionWeight > 0.5f && !highContrast) {
+      if (isDark && selectionWeight > 0.5f && !highContrast) {
         const COLORREF preferredNum = AlphaBlendColor(accentColor, colors.selectedMutedText, 0.45f);
         inlineLabelColor = CandidateRowTextColor(preferredNum, colors, true, effectiveFill, 4.5);
       }
@@ -2912,12 +2929,28 @@ void CCandidateWindow::PaintGdiFallback(HDC dibDc, int w, int h) {
   const CandidateColors& colors = *m_colors;
   const RECT card = m_cardRect.right > m_cardRect.left ? m_cardRect : RECT{0, 0, w, h};
   FillRect(dibDc, &card, GetGdiCache().GetBrush(colors.windowBg));
+  const auto indicator = SelectionIndicator();
   for (size_t i = 0; i < m_itemRects.size() && i < m_displayItems.size(); ++i) {
     const bool selected = static_cast<UINT>(i) == m_selectedInPage;
-    if (selected) FillRect(dibDc, &m_itemRects[i], GetGdiCache().GetBrush(colors.selectedBg));
+    const RECT& row = m_itemRects[i];
+    RECT textRect = row;
+    if (indicator == L"left_bar") {
+      const RECT bar = SelectionBarRect(row, indicator);
+      if (!IsRectEmpty(&bar)) textRect.left = std::min(row.right, bar.right + Scale(3));
+    }
+    if (selected) {
+      FillRect(dibDc, &row, GetGdiCache().GetBrush(colors.selectedBg));
+      HBRUSH accent = GetGdiCache().GetBrush(colors.selectedOutline);
+      if (indicator == L"outline") {
+        FrameRect(dibDc, &row, accent);
+      } else {
+        const RECT bar = SelectionBarRect(row, indicator);
+        if (!IsRectEmpty(&bar)) FillRect(dibDc, &bar, accent);
+      }
+    }
     DrawTextGdiFallback(dibDc, selected && m_bodyStrongFont ? m_bodyStrongFont : m_bodyFont,
                         selected ? colors.selectedText : colors.text, m_displayItems[i],
-                        m_itemRects[i], DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                        textRect, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   }
   GdiFlush();
   // Ensure opaque alpha on card pixels for UpdateLayeredWindow.
@@ -3028,6 +3061,7 @@ int CCandidateWindow::HitTestPinMenuRaw(POINT pt) const {
   if (PtInRect(&m_pinMenuUnpinRect, pt)) return kPinMenuCommandUnpin;
   if (PtInRect(&m_pinMenuRemoveRect, pt)) return kPinMenuCommandRemove;
   if (PtInRect(&m_pinMenuBlockRect, pt)) return kPinMenuCommandBlock;
+  if (PtInRect(&m_pinMenuTermRect, pt)) return kSrfCandidateWindowMenuTerm;
   if (PtInRect(&m_pinMenuSourceRect, pt)) return kPinMenuCommandSource;
   return kPinMenuCommandNone;
 }
@@ -3045,6 +3079,7 @@ bool CCandidateWindow::PinMenuCommandEnabled(int command) const {
       return m_pinMenuItemPinned;
     case kPinMenuCommandRemove:
     case kPinMenuCommandBlock:
+    case kSrfCandidateWindowMenuTerm:
     case kPinMenuCommandSource:
       return true;
     default:
@@ -3068,12 +3103,12 @@ void CCandidateWindow::LayoutPinMenuRect(const RECT& cardRect, int contentBottom
   const int usableRight = m_pinMenuRect.right - pad;
   const int rowTop = m_pinMenuRect.top + pad;
   const int rowBottom = rowTop + barHeight;
-  const int slotW = std::max(1, (usableRight - usableLeft - buttonGap * 3) / 4);
+  const int slotW = std::max(1, (usableRight - usableLeft - buttonGap * 4) / 5);
 
   const RECT slot0 = {usableLeft, rowTop, usableLeft + slotW, rowBottom};
   const RECT slot1 = {slot0.right + buttonGap, rowTop, slot0.right + buttonGap + slotW, rowBottom};
   const RECT slot2 = {slot1.right + buttonGap, rowTop, slot1.right + buttonGap + slotW, rowBottom};
-  const RECT slot3 = {slot2.right + buttonGap, rowTop, usableRight, rowBottom};
+  const RECT slot3 = {slot2.right + buttonGap, rowTop, slot2.right + buttonGap + slotW, rowBottom};
 
   if (m_pinMenuItemPinned) {
     m_pinMenuPinRect = {};
@@ -3085,6 +3120,7 @@ void CCandidateWindow::LayoutPinMenuRect(const RECT& cardRect, int contentBottom
   m_pinMenuRemoveRect = slot1;
   m_pinMenuBlockRect = slot2;
   m_pinMenuSourceRect = slot3;
+  m_pinMenuTermRect = {slot3.right + buttonGap, rowTop, usableRight, rowBottom};
 }
 
 void CCandidateWindow::ShowPinMenu(UINT indexInPage) {

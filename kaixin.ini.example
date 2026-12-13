@@ -1,0 +1,77 @@
+# 开心输入法配置文件示例
+# 本文件展示所有可配置的缓存优化选项
+
+[engine]
+# 统一内存预算（MB）
+# 建议值：16-256，根据系统内存调整
+# 4GB 内存：16-24
+# 8GB 内存：32-48
+# 16GB+ 内存：64-128
+unified_memory_budget_mb=32
+
+# 启用动态容量调整
+# true: 根据系统内存压力自动调整缓存大小
+# false: 使用固定缓存容量
+enable_dynamic_capacity=true
+
+# 启用缓存预热
+# true: 自动识别高频查询键并优先缓存
+# false: 不进行预热优化
+enable_cache_prewarming=true
+
+# 内存压力阈值（百分比）
+# 当内存使用超过此阈值时，触发缓存自动缩减
+# 建议值：50-95
+memory_pressure_threshold_percent=80
+
+# 前缀缓存容量
+# 缓存拼音前缀查询结果
+# 建议值：128-512
+prefix_cache_capacity=384
+
+# 最终查询缓存容量
+# 缓存完整输入的查询结果
+# 建议值：64-256
+final_lookup_cache_capacity=128
+
+# 短查询缓存容量
+# 缓存短输入（≤4字符）的查询结果
+# 建议值：96-256
+short_lookup_cache_capacity=192
+
+# 长查询软预算（毫秒）
+# 长输入查询的首批候选生成时间限制
+# 建议值：1-10
+long_lookup_soft_budget_ms=4
+
+# 长查询首批最少候选数
+# 首批至少生成多少个候选才允许返回
+# 建议值：3-12
+long_lookup_min_first_batch_candidates=6
+
+[candidate]
+# 候选页面大小
+page_size=9
+
+[correction]
+# 拼写纠错级别
+# 0=关闭, 1=保守, 2=标准, 3=激进
+level=2
+
+[fuzzy]
+# 模糊音配置
+# z_zh=true
+# c_ch=true
+# s_sh=true
+# l_n=true
+# f_h=true
+# an_ang=true
+# en_eng=true
+# in_ing=true
+
+[rank]
+# 排序权重配置
+user_freq_weight=1.0
+lexicon_freq_weight=0.8
+context_weight=0.6
+recency_weight=0.5

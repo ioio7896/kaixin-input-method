@@ -1101,5 +1101,18 @@ mod tests {
         assert_eq!(skin.selection_animation_ms, 65);
         assert_eq!(skin.min_horizontal_card_width, 88);
         assert_eq!(skin.max_horizontal_card_width, 200);
+
+        // On first use there is no user INI; resolve the bundled skin relative
+        // to the installed TSF module instead of a personal skin directory.
+        let module_dir = workspace_root.join("tsf").join("x64");
+        assert!(load_skin_inner(
+            &u16s(kaixin_common::config_schema::default::CANDIDATE_SKIN_FILE),
+            &[],
+            &u16s(&module_dir.to_string_lossy()),
+            &mut skin,
+        ));
+        assert_eq!(skin.window_bg, parse_color_hex("#19191F"));
+        assert_eq!(skin.selected_bg, parse_color_hex("#573BB8"));
+        assert_eq!(skin.selected_text, parse_color_hex("#FFFFFF"));
     }
 }

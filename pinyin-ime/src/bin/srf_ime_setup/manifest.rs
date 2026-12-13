@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub const PACKAGE_MANIFEST_NAME: &str = "package_manifest.sha256";
 pub const RUNTIME_PAYLOAD_MANIFEST_NAME: &str = "current_runtime_payload.txt";
+pub const STAGED_RUNTIME_MANIFEST_NAME: &str = "staged_runtime_payload.txt";
 pub const RUNTIME_SUCCESS_MANIFEST_NAME: &str = "successful_runtime_payload.txt";
 pub const RUNTIME_PAYLOAD_ROOT_NAME: &str = "runtime";
 
@@ -155,6 +156,27 @@ pub fn resolve_runtime_payload_arch_root(
     }
 }
 
+pub fn install_payload_paths(root: &Path, staged: bool) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let payload = if staged {
+        let value = fs::read_to_string(root.join(STAGED_RUNTIME_MANIFEST_NAME))
+            .map_err(|e| format!("read staged runtime marker: {e}"))?;
+        let relative = Path::new(value.trim());
+        let mut parts = relative.components();
+        if parts.next() != Some(Component::Normal(RUNTIME_PAYLOAD_ROOT_NAME.as_ref()))
+            || !matches!(parts.next(), Some(Component::Normal(id)) if id.to_string_lossy().starts_with("pkg-"))
+            || parts.next().is_some()
+        {
+            return Err(format!("Invalid staged runtime path: {}", relative.display()));
+        }
+        root.join(relative)
+    } else {
+        resolve_runtime_payload_root(root, false)?.ok_or("missing runtime payload")?
+    };
+    let x64 = if payload.join("x64").is_dir() { payload.join("x64") } else { payload.clone() };
+    let x86 = payload.join("x86");
+    Ok((payload, x64.join("srf_tsf_tip.dll"), x86.join("srf_tsf_tip.dll")))
+}
+
 pub fn resolve_successful_runtime_payload_root(install_root: &Path) -> Option<PathBuf> {
     let marker = install_root.join(RUNTIME_SUCCESS_MANIFEST_NAME);
     let rel = fs::read_to_string(marker).ok()?;
@@ -170,13 +192,19 @@ pub fn resolve_successful_runtime_payload_root(install_root: &Path) -> Option<Pa
     }
 }
 
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("publish {}: {e}", path.display())
+    })
+}
+
 pub fn write_runtime_payload_markers(install_root: &Path, payload_root: &Path) -> Result<(), String> {
     let rel = relative_to_root(install_root, payload_root);
-    fs::write(install_root.join(RUNTIME_PAYLOAD_MANIFEST_NAME), rel.as_bytes())
-        .map_err(|e| format!("write {RUNTIME_PAYLOAD_MANIFEST_NAME}: {e}"))?;
-    fs::write(install_root.join(RUNTIME_SUCCESS_MANIFEST_NAME), rel.as_bytes())
-        .map_err(|e| format!("write {RUNTIME_SUCCESS_MANIFEST_NAME}: {e}"))?;
-    Ok(())
+    write_atomic(&install_root.join(RUNTIME_SUCCESS_MANIFEST_NAME), rel.as_bytes())?;
+    write_atomic(&install_root.join(RUNTIME_PAYLOAD_MANIFEST_NAME), rel.as_bytes())
 }
 
 fn try_apply_pending_installer_replacement(
@@ -292,6 +320,16 @@ pub fn verify_package_hash_manifest(
     stop_helpers: &mut dyn FnMut(),
     log: &mut dyn FnMut(&str),
 ) -> Result<usize, String> {
+    verify_install_manifest(root, core_files, false, stop_helpers, log)
+}
+
+pub fn verify_install_manifest(
+    root: &Path,
+    core_files: Option<&[String]>,
+    staged: bool,
+    stop_helpers: &mut dyn FnMut(),
+    log: &mut dyn FnMut(&str),
+) -> Result<usize, String> {
     let root_norm = normalize_lexical(root);
     let manifest_path = root_norm.join(PACKAGE_MANIFEST_NAME);
     if !manifest_path.is_file() {
@@ -332,7 +370,11 @@ pub fn verify_package_hash_manifest(
         if core_files.is_some() && !remaining.remove(&relative.to_ascii_lowercase()) {
             continue;
         }
-        let path = root_norm.join(&relative);
+        let path = if staged && relative.eq_ignore_ascii_case(RUNTIME_PAYLOAD_MANIFEST_NAME) {
+            root_norm.join(STAGED_RUNTIME_MANIFEST_NAME)
+        } else {
+            root_norm.join(&relative)
+        };
         if !path_within_root(&root_norm, &path) {
             return Err(format!("Package manifest path escapes package root: {relative}"));
         }

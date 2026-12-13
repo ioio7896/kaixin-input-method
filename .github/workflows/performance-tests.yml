@@ -1,0 +1,277 @@
+name: Performance Tests and Benchmarks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Run performance tests daily at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      benchmark_mode:
+        description: 'Benchmark mode to run'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - latency
+          - cache
+          - stress
+          - memory-leak
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  performance-benchmark:
+    name: Performance Benchmark Suite
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-perf-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-perf-
+
+      - name: Prepare lexicon and model data
+        run: |
+          cargo run --locked --release -p kaixin-pinyin --bin bake_model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Build performance benchmark tool
+        run: |
+          cargo build --release --bin performance_benchmark --features dev-tools
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Run comprehensive performance benchmark
+        run: |
+          $mode = "${{ github.event.inputs.benchmark_mode }}"
+          if ([string]::IsNullOrEmpty($mode)) { $mode = "all" }
+
+          New-Item -ItemType Directory -Force -Path perf_results | Out-Null
+
+          $timestamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+          $jsonPath = "perf_results/benchmark_${timestamp}.json"
+          $htmlPath = "perf_results/benchmark_${timestamp}.html"
+
+          & target\release\performance_benchmark.exe `
+            --mode $mode `
+            --iterations 1000 `
+            --threads 4 `
+            --duration 60 `
+            --workload-size 2000 `
+            --output-json $jsonPath `
+            --output-html $htmlPath `
+            --lexicon lexicon
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Performance benchmark failed with exit code $LASTEXITCODE"
+            exit $LASTEXITCODE
+          }
+
+          Write-Host "Performance benchmark completed successfully"
+          Write-Host "JSON report: $jsonPath"
+          Write-Host "HTML report: $htmlPath"
+        shell: pwsh
+
+      - name: Run existing input_perf benchmarks
+        run: |
+          cargo run --release --bin input_perf --features dev-tools -- `
+            --mode plain `
+            --iterations 3 `
+            --workload-size 500 `
+            --json perf_results/input_perf.json
+        shell: pwsh
+
+      - name: Upload performance reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-reports-${{ github.run_number }}
+          path: perf_results/
+          retention-days: 30
+
+      - name: Check performance regression
+        run: |
+          $jsonFiles = Get-ChildItem -Path perf_results -Filter "*.json" | Sort-Object LastWriteTime -Descending
+          if ($jsonFiles.Count -eq 0) {
+            Write-Warning "No performance results found"
+            exit 0
+          }
+
+          $latestJson = $jsonFiles[0].FullName
+          $content = Get-Content $latestJson -Raw | ConvertFrom-Json
+
+          Write-Host "=== Performance Summary ==="
+          if ($content.single_char_latency) {
+            Write-Host "Single Char P95: $($content.single_char_latency.p95_us) μs"
+            Write-Host "Single Char P99: $($content.single_char_latency.p99_us) μs"
+          }
+          if ($content.short_phrase_latency) {
+            Write-Host "Short Phrase P95: $($content.short_phrase_latency.p95_us) μs"
+            Write-Host "Short Phrase P99: $($content.short_phrase_latency.p99_us) μs"
+          }
+          if ($content.cache_stats) {
+            Write-Host "Cache Hit Rate: $($content.cache_stats.hit_rate_percent)%"
+          }
+          if ($content.stress_test) {
+            Write-Host "Stress Test QPS: $($content.stress_test.queries_per_second)"
+          }
+          if ($content.memory_leak_detected -eq $true) {
+            Write-Error "⚠️ Memory leak detected!"
+            exit 1
+          }
+
+          # Set performance gate thresholds
+          $failed = $false
+          if ($content.single_char_latency -and $content.single_char_latency.p99_us -gt 50000) {
+            Write-Error "Single char P99 latency exceeds 50ms threshold"
+            $failed = $true
+          }
+          if ($content.short_phrase_latency -and $content.short_phrase_latency.p99_us -gt 100000) {
+            Write-Error "Short phrase P99 latency exceeds 100ms threshold"
+            $failed = $true
+          }
+          if ($content.cache_stats -and $content.cache_stats.hit_rate_percent -lt 50.0) {
+            Write-Warning "Cache hit rate below 50% - consider optimization"
+          }
+
+          if ($failed) {
+            exit 1
+          }
+        shell: pwsh
+
+  unit-tests-with-performance:
+    name: Unit Tests (Performance Focus)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Prepare pinyin model data
+        run: |
+          cargo run --locked --release -p kaixin-pinyin --bin bake_model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Run lookup boundary condition tests
+        run: |
+          cargo test --package kaixin-core --lib core::lookup_tests -- --nocapture
+        shell: pwsh
+
+      - name: Run all core performance tests
+        run: |
+          cargo test --package kaixin-core --release -- --nocapture --test-threads=1
+        shell: pwsh
+
+  performance-comparison:
+    name: Performance Comparison (PR)
+    runs-on: windows-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Prepare lexicon
+        run: |
+          cargo run --locked --release -p kaixin-pinyin --bin bake_model
+        shell: pwsh
+
+      - name: Build and run PR benchmark
+        run: |
+          cargo build --release --bin performance_benchmark --features dev-tools
+          New-Item -ItemType Directory -Force -Path pr_perf | Out-Null
+          & target\release\performance_benchmark.exe `
+            --mode latency `
+            --iterations 500 `
+            --output-json pr_perf/pr_results.json
+        shell: pwsh
+
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+
+      - name: Build and run base benchmark
+        run: |
+          cargo build --release --bin performance_benchmark --features dev-tools 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            New-Item -ItemType Directory -Force -Path base_perf | Out-Null
+            & target\release\performance_benchmark.exe `
+              --mode latency `
+              --iterations 500 `
+              --output-json base_perf/base_results.json
+          } else {
+            Write-Host "Base branch does not have performance_benchmark tool, skipping comparison"
+          }
+        shell: pwsh
+        continue-on-error: true
+
+      - name: Compare performance results
+        run: |
+          if (Test-Path "pr_perf/pr_results.json") {
+            $prResults = Get-Content "pr_perf/pr_results.json" -Raw | ConvertFrom-Json
+            Write-Host "PR Performance Results:"
+            Write-Host "  Single Char P95: $($prResults.single_char_latency.p95_us) μs"
+            Write-Host "  Single Char P99: $($prResults.single_char_latency.p99_us) μs"
+
+            if (Test-Path "base_perf/base_results.json") {
+              $baseResults = Get-Content "base_perf/base_results.json" -Raw | ConvertFrom-Json
+              Write-Host "`nBase Performance Results:"
+              Write-Host "  Single Char P95: $($baseResults.single_char_latency.p95_us) μs"
+              Write-Host "  Single Char P99: $($baseResults.single_char_latency.p99_us) μs"
+
+              $p95Change = (($prResults.single_char_latency.p95_us - $baseResults.single_char_latency.p95_us) / $baseResults.single_char_latency.p95_us) * 100
+              $p99Change = (($prResults.single_char_latency.p99_us - $baseResults.single_char_latency.p99_us) / $baseResults.single_char_latency.p99_us) * 100
+
+              Write-Host "`nPerformance Change:"
+              Write-Host "  P95: $([math]::Round($p95Change, 2))%"
+              Write-Host "  P99: $([math]::Round($p99Change, 2))%"
+
+              if ($p99Change -gt 20) {
+                Write-Warning "⚠️ P99 latency regression > 20% detected"
+              }
+            }
+          }
+        shell: pwsh
+
+      - name: Upload comparison results
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-comparison-${{ github.run_number }}
+          path: |
+            pr_perf/
+            base_perf/
+          retention-days: 7

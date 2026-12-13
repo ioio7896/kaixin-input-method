@@ -18,7 +18,27 @@ foreach(_dir IN LISTS _path_entries)
 endforeach()
 string(JOIN ";" _new_path ${_filtered})
 set(ENV{PATH} "${_new_path}")
-set(ENV{${TARGET_ENV}} "-C target-feature=+crt-static")
+
+# Keep local paths out of Rust panic locations linked into the TIP and overlay.
+# Cargo's encoded form preserves paths containing spaces as one argument.
+set(_flags "-C" "target-feature=+crt-static")
+function(remap_build_path path replacement)
+  if("${path}" STREQUAL "")
+    return()
+  endif()
+  get_filename_component(_root "${path}" ABSOLUTE BASE_DIR "${WORK_DIR}")
+  string(REPLACE "/" "\\" _native "${_root}")
+  list(APPEND _flags "--remap-path-prefix=${_root}=${replacement}"
+                     "--remap-path-prefix=${_native}=${replacement}")
+  set(_flags "${_flags}" PARENT_SCOPE)
+endfunction()
+remap_build_path("$ENV{USERPROFILE}" "/build/user")
+remap_build_path("${WORK_DIR}" "/build/kaixin")
+remap_build_path("$ENV{CARGO_HOME}" "/build/cargo")
+remap_build_path("$ENV{RUSTUP_HOME}" "/build/rustup")
+string(ASCII 31 _separator)
+string(JOIN "${_separator}" _encoded ${_flags})
+set(ENV{CARGO_ENCODED_RUSTFLAGS} "${_encoded}")
 
 execute_process(
   COMMAND "${CARGO}" build --locked --offline --profile tip-ffi

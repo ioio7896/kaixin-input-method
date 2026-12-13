@@ -662,7 +662,7 @@ fn candidate_live_preview_contents(
         painter.text(
             egui::pos2(header.left() + 4.0, header.center().y),
             egui::Align2::LEFT_CENTER,
-            "shurufa",
+            "nihao",
             FontId::proportional(SETTINGS_FONT_SMALL.max(SETTINGS_MIN_HINT_FONT)),
             apply_opacity(colors.muted),
         );
@@ -715,18 +715,14 @@ fn candidate_live_preview_contents(
             stroke,
         );
         if selected {
-            let mark = if horizontal {
-                egui::Rect::from_center_size(
-                    egui::pos2(row.center().x, row.bottom() - 2.0 * display_scale),
-                    egui::vec2(row.width() * 0.44, 2.0 * display_scale),
-                )
-            } else {
-                egui::Rect::from_center_size(
-                    egui::pos2(row.left() + 4.0 * display_scale, row.center().y),
-                    egui::vec2(2.0 * display_scale, row.height() * 0.54),
-                )
-            };
-            painter.rect_filled(mark, display_scale, apply_opacity(colors.selected_border));
+            paint_preview_indicator(
+                painter,
+                row,
+                selected_skin(model, skins),
+                horizontal,
+                apply_opacity(colors.selected_border),
+                display_scale,
+            );
         }
         painter.text(
             egui::pos2(
@@ -806,10 +802,41 @@ fn candidate_live_preview_contents(
     }
 }
 
+fn paint_preview_indicator(
+    painter: &egui::Painter,
+    row: egui::Rect,
+    skin: Option<&SkinPreview>,
+    horizontal: bool,
+    color: Color32,
+    scale: f32,
+) {
+    let indicator = skin.map_or("", |skin| skin.selected_indicator.as_str());
+    match indicator {
+        "none" => return,
+        "outline" => {
+            painter.rect_stroke(row.shrink(scale * 0.5), 0.0, Stroke::new(scale, color));
+            return;
+        }
+        _ => {}
+    }
+    let bottom_bar = indicator == "bottom_bar" || (indicator.is_empty() && horizontal);
+    let mark = if bottom_bar {
+        egui::Rect::from_center_size(
+            egui::pos2(row.center().x, row.bottom() - 2.0 * scale),
+            egui::vec2(row.width() * 0.44, 2.0 * scale),
+        )
+    } else {
+        egui::Rect::from_center_size(
+            egui::pos2(row.left() + 4.0 * scale, row.center().y),
+            egui::vec2(2.0 * scale, row.height() * 0.54),
+        )
+    };
+    painter.rect_filled(mark, scale, color);
+}
+
 fn skin_preview_card(
     ui: &mut egui::Ui,
-    key: &str,
-    label: &str,
+    skin: Option<&SkinPreview>,
     colors: CandidatePreviewColors,
     width: f32,
     selected: bool,
@@ -817,7 +844,7 @@ fn skin_preview_card(
     let colors = readable_preview(colors);
     let palette = fluent_palette(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 104.0), egui::Sense::click());
-    let outer_stroke = if selected || response.hovered() {
+    let outer_stroke = if selected || response.hovered() || response.has_focus() {
         Stroke::new(1.5_f32, palette.accent)
     } else {
         Stroke::new(1.0_f32, palette.border_subtle)
@@ -834,10 +861,10 @@ fn skin_preview_card(
         colors.window,
         Stroke::new(1.0_f32, colors.border),
     );
-    let preview_items = [("输入法", "常用"), ("输入", "全拼"), ("输入方式", "词库")];
+    let preview_items = ["开心", "开新", "开信"];
     let gap = 3.0;
     let row_height = (preview.height() - 10.0 - gap * 2.0) / 3.0;
-    for (idx, (candidate, meta)) in preview_items.iter().enumerate() {
+    for (idx, candidate) in preview_items.iter().enumerate() {
         let row = egui::Rect::from_min_size(
             preview.min + egui::vec2(5.0, 5.0 + idx as f32 * (row_height + gap)),
             egui::vec2(preview.width() - 10.0, row_height),
@@ -855,6 +882,7 @@ fn skin_preview_card(
             Stroke::NONE,
         );
         let text_color = if selected {
+            paint_preview_indicator(&painter, row, skin, false, colors.selected_border, 0.85);
             colors.selected_text
         } else {
             colors.text
@@ -865,41 +893,35 @@ fn skin_preview_card(
             colors.muted
         };
         painter.text(
-            egui::pos2(row.left() + 5.0, row.center().y),
+            egui::pos2(row.left() + 9.0, row.center().y),
             egui::Align2::LEFT_CENTER,
             format!("{}", idx + 1),
             FontId::proportional(10.0),
             muted,
         );
-        painter.text(
-            egui::pos2(row.left() + 18.0, row.center().y),
-            egui::Align2::LEFT_CENTER,
-            *candidate,
-            FontId::proportional(10.5),
+        let word = painter.layout_no_wrap(
+            candidate.to_string(),
+            FontId::proportional(12.0),
             text_color,
         );
-        // One baseline per row; metadata only appears when it has its own space.
-        if row.width() >= 130.0 {
-            let meta_rect = egui::Rect::from_min_max(
-                egui::pos2(row.left() + 85.0, row.top()),
-                row.right_bottom(),
-            );
-            painter
-                .with_clip_rect(meta_rect.intersect(painter.clip_rect()))
-                .text(
-                    egui::pos2(row.right() - 5.0, row.center().y),
-                    egui::Align2::RIGHT_CENTER,
-                    *meta,
-                    FontId::proportional(9.0),
-                    muted,
-                );
+        let origin = egui::pos2(row.left() + 24.0, row.center().y - word.size().y * 0.5);
+        if selected {
+            // Synthesize a heavier face at thumbnail scale with the same CJK fallback glyphs.
+            painter.galley(origin + egui::vec2(0.5, 0.0), word.clone(), text_color);
         }
+        painter.galley(origin, word, text_color);
     }
-    let title = if key.is_empty() {
-        "跟随系统推荐"
-    } else {
-        localized_skin_name(key, label)
-    };
+    let title = skin.map_or("跟随系统推荐", |skin| {
+        localized_skin_name(&skin.key, &skin.display_name)
+    });
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            title,
+        )
+    });
     ui.painter().text(
         egui::pos2(rect.left() + 9.0, rect.bottom() - 17.0),
         egui::Align2::LEFT_CENTER,
@@ -914,19 +936,20 @@ fn skin_preview_card(
     if selected {
         controls::selection_badge(ui.painter(), rect, palette);
     }
-    response.on_hover_text(if key.is_empty() {
-        "根据系统明暗模式选择推荐外观".to_string()
-    } else {
-        format!("{label} · {key}")
-    })
+    response.on_hover_text(skin.map_or_else(
+        || "根据系统明暗模式选择推荐外观".to_string(),
+        |skin| format!("{} · {}", skin.display_name, skin.key),
+    ))
 }
 
 fn localized_skin_name<'a>(key: &str, fallback: &'a str) -> &'a str {
     match key {
-        "light" => "静谧浅色",
-        "dark" => "石墨深色",
+        "raycast-light" => "Raycast 日间",
+        "raycast" => "Raycast 深紫",
+        "light" => "日常浅色",
+        "dark" => "夜间深色",
         "mint-glass" => "薄荷玻璃",
-        "high-visibility" => "高对比度",
+        "high-visibility" => "高可见度",
         "retro-terminal" => "复古终端",
         "sea-salt" => "海盐",
         "sunlit-amber" => "日光琥珀",
@@ -961,9 +984,11 @@ fn skin_card_grid_rows(
 ) {
     let palette = fluent_palette(ui);
     let available = ui.available_width();
-    let columns = ((available + 8.0) / 168.0).floor().clamp(1.0, 4.0) as usize;
+    let card_count = skins.len() + usize::from(include_default);
+    let columns =
+        (((available + 8.0) / 126.0).floor().clamp(1.0, 4.0) as usize).min(card_count.max(1));
     let card_width =
-        ((available - 8.0 * columns.saturating_sub(1) as f32) / columns as f32).clamp(132.0, 210.0);
+        ((available - 8.0 * columns.saturating_sub(1) as f32) / columns as f32).clamp(1.0, 210.0);
     let dark = ui
         .ctx()
         .system_theme()
@@ -977,8 +1002,7 @@ fn skin_card_grid_rows(
             if include_default {
                 if skin_preview_card(
                     ui,
-                    "",
-                    "跟随系统推荐",
+                    None,
                     default_colors,
                     card_width,
                     model.candidate_skin_file.trim().is_empty(),
@@ -996,8 +1020,7 @@ fn skin_card_grid_rows(
                 let colors = preview_colors_for_skin(palette, Some(skin));
                 if skin_preview_card(
                     ui,
-                    &skin.key,
-                    &skin.display_name,
+                    Some(skin),
                     colors,
                     card_width,
                     skin_key_from_config(&model.candidate_skin_file)
@@ -1019,11 +1042,17 @@ fn skin_card_grid_rows(
 }
 
 fn skin_card_grid(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPreview]) {
-    let featured: Vec<_> = ["light", "dark", "high-visibility"]
-        .iter()
-        .filter_map(|key| skins.iter().find(|skin| skin.key == *key))
-        .collect();
-    skin_card_grid_rows(ui, model, &featured, "featured_candidate_skins", true);
+    let featured: Vec<_> = [
+        "raycast-light",
+        "raycast",
+        "light",
+        "dark",
+        "high-visibility",
+    ]
+    .iter()
+    .filter_map(|key| skins.iter().find(|skin| skin.key == *key))
+    .collect();
+    skin_card_grid_rows(ui, model, &featured, "featured_candidate_skins", false);
     let current = selected_skin(model, skins);
     let show_current =
         current.is_some_and(|skin| !featured.iter().any(|item| item.key == skin.key));
@@ -1056,7 +1085,7 @@ fn all_skin_cards(ui: &mut egui::Ui, model: &mut SettingsModel, skins: &[SkinPre
             _ => true,
         })
         .collect();
-    skin_card_grid_rows(ui, model, &visible, "candidate_skin_cards", false);
+    skin_card_grid_rows(ui, model, &visible, "candidate_skin_cards", filter == 0);
 }
 
 fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::UiDesignStyle> {
@@ -1148,10 +1177,10 @@ fn ui_design_style_selector(ui: &mut egui::Ui) -> Option<pinyin_ime::ui_theme::U
                         preview.text,
                     );
                     let tag = match style {
-                        UiDesignStyle::TactileIndustrial => "默认 · 阳极铝与工业橙",
+                        UiDesignStyle::TactileIndustrial => "阳极铝与工业橙",
                         UiDesignStyle::Win11Mica => "云母层叠 · 原生圆角",
                         UiDesignStyle::MacosBento => "便当盒网格 · 柔和圆润",
-                        UiDesignStyle::LinearDark => "深曜石黑 · 极客锐利",
+                        UiDesignStyle::LinearDark => "默认 · 日间与深紫",
                         UiDesignStyle::OrientalInk => "温润宣纸 · 朱砂方印",
                     };
                     painter.text(
@@ -1185,8 +1214,9 @@ pub(super) fn candidate_appearance_ui(
     request_real_preview: &mut bool,
     page: AppearanceSettingsPage,
 ) -> Option<pinyin_ime::ui_theme::UiDesignStyle> {
-    // Keep the preview above the controls so layout and font changes are easy
-    // to judge without scrolling past a long settings form.
+    if page == AppearanceSettingsPage::Theme {
+        section_panel(ui, "候选窗皮肤", |ui| skin_card_grid(ui, model, skins));
+    }
     section_panel(ui, "候选栏实时预览", |ui| {
         candidate_live_preview(ui, model, skins);
         ui.horizontal_wrapped(|ui| {
@@ -1204,8 +1234,7 @@ pub(super) fn candidate_appearance_ui(
         AppearanceSettingsPage::Layout => candidate_layout_controls(ui, model),
         AppearanceSettingsPage::Theme => {
             let active_style = pinyin_ime::ui_theme::active_design_style();
-            let effective_dark = active_style == pinyin_ime::ui_theme::UiDesignStyle::LinearDark
-                || ui.visuals().dark_mode;
+            let effective_dark = ui.visuals().dark_mode;
             let matched_skin = active_style.matched_candidate_skin(effective_dark);
             let current_skin_key = skin_key_from_config(&model.candidate_skin_file);
             let is_custom_skin = current_skin_key
@@ -1238,15 +1267,6 @@ pub(super) fn candidate_appearance_ui(
                         );
                     }
                 });
-                ui.add_space(4.0);
-                controls::collapsing(
-                    ui,
-                    "advanced_candidate_skin_override",
-                    "单独指定候选窗皮肤（高级）",
-                    false,
-                    None,
-                    |ui| skin_card_grid(ui, model, skins),
-                );
             });
             candidate_theme_controls(ui, model, chinese_fonts);
         }

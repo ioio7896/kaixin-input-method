@@ -1,4 +1,4 @@
-# 开心输入法原生词库：48924 条三字词读音记录
+# 开心输入法原生词库：48907 条三字词读音记录
 # Source: data_sources/lexicon_fragments/zh/life_common_3char_full.txt + life_common_3char_hot.txt
 # 已按 shared/short_phrase_quality.json 清理句段碎片；同词同读音只收录一次。
 # 重合项沿用完整来源权重，合法多音读法保留。
@@ -1361,7 +1361,6 @@
 灰姑娘	hui gu niang	9171
 看一看	kan yi kan	9171
 看清楚	kan qing chu	9170
-真的假	zhen de jia	9170
 空间站	kong jian zhan	9169
 立方米	li fang mi	9168
 第一章	di yi zhang	9168
@@ -37615,7 +37614,6 @@
 米袋子	mi dai zi	738
 粗纤维	cu xian wei	738
 索拉里	suo la li	738
-紧贴在	jin tie zai	738
 红古区	hong gu qu	738
 纪念牌	ji nian pai	738
 纽卡素	niu ka su	738
@@ -37731,7 +37729,6 @@
 青藏线	qing cang xian	731
 非常任	fei chang ren	731
 非物质	fei wu zhi	731
-飘散在	piao san zai	730
 马罗夫	ma luo fu	730
 马萨达	ma sa da	730
 马西斯	ma xi si	730
@@ -38778,7 +38775,6 @@
 郑筱萸	zheng xiao yu	652
 郭圣通	guo sheng tong	652
 酒桌上	jiu zhuo shang	652
-醉倒在	zui dao zai	652
 野猪林	ye zhu lin	652
 金人庆	jin ren qing	652
 金凤区	jin feng qu	652
@@ -39373,7 +39369,6 @@
 非诉讼	fei su song	610
 顾祖禹	gu zu yu	610
 颌面部	he mian bu	610
-飘落在	piao luo zai	610
 香云纱	xiang yun sha	610
 马二世	ma er shi	610
 马悦然	ma yue ran	610
@@ -40597,7 +40592,6 @@
 修饰符	xiu shi fu	524
 倒霉事	dao mei shi	524
 候补者	hou bu zhe	524
-倚靠在	yi kao zai	524
 光反射	guang fan she	524
 光电管	guang dian guan	524
 克萨尔	ke sa er	524
@@ -40736,7 +40730,6 @@
 带上来	dai shang lai	514
 干辣椒	gan la jiao	514
 平山区	ping shan qu	514
-平躺在	ping tang zai	514
 年春节	nian chun jie	514
 年级组	nian ji zu	514
 庄希泉	zhuang xi quan	514
@@ -41339,7 +41332,6 @@
 无定形	wu ding xing	472
 昆剧团	kun ju tuan	471
 昆嵛山	kun yu shan	471
-映照在	ying zhao zai	471
 春之声	chun zhi sheng	471
 晚香玉	wan xiang yu	471
 普拉德	pu la de	471
@@ -41566,7 +41558,6 @@
 进阶版	jin jie ban	457
 追过去	zhui guo qu	457
 透光度	tou guang du	457
-遗失在	yi shi zai	456
 那口子	na kou zi	456
 郑丽媛	zheng li yuan	456
 郑介民	zheng jie min	456
@@ -42753,7 +42744,6 @@
 军事网	jun shi wang	373
 冬歇期	dong xie qi	373
 冰血暴	bing xue bao	373
-凌驾在	ling jia zai	373
 几匹马	ji pi ma	373
 凤凰木	feng huang mu	373
 分解掉	fen jie diao	373
@@ -43401,7 +43391,6 @@
 吉林队	ji lin dui	332
 吊带裙	diao dai qun	332
 吊带裤	diao dai ku	332
-吊挂在	diao gua zai	332
 吊胃口	diao wei kou	332
 吊钢丝	diao gang si	332
 吕公著	lv gong zhu	332
@@ -44510,7 +44499,6 @@
 信乐团	xin yue tuan	259
 信宜县	xin yi xian	259
 倍倍尔	bei bei er	259
-倒映在	dao ying zai	259
 假警察	jia jing cha	259
 健康网	jian kang wang	259
 储蓄卡	chu xu ka	259
@@ -45445,7 +45433,6 @@
 管理制	guan li zhi	199
 米德勒	mi de le	199
 索妮亚	suo ni ya	199
-紧靠在	jin kao zai	199
 绒山羊	rong shan yang	199
 结合为	jie he wei	199
 绝望者	jue wang zhe	199
@@ -46185,7 +46172,6 @@
 陈洁仪	chen jie yi	153
 陈鸿烈	chen hong lie	153
 降下去	jiang xia qu	153
-随后的	sui hou de	153
 隔热膜	ge re mo	153
 霍索恩	huo suo en	153
 青原区	qing yuan qu	153
@@ -46927,7 +46913,6 @@
 修习者	xiu xi zhe	109
 借个火	jie ge huo	109
 借款者	jie kuan zhe	109
-假若有	jia ruo you	109
 停泊地	ting bo di	109
 停车处	ting che chu	109
 光端机	guang duan ji	109
@@ -47945,14 +47930,12 @@
 绿头巾	lv tou jin	50
 罗汉山	luo han shan	50
 罗西里	luo xi li	50
-羁押于	ji ya yu	50
 美军方	mei jun fang	50
 翼手龙	yi shou long	50
 老皇历	lao huang li	50
 考特妮	kao te ni	49
 耍酒疯	shua jiu feng	49
 耗资近	hao zi jin	49
-聚拢在	ju long zai	49
 聚甲醛	ju jia quan	49
 聚维酮	ju wei tong	49
 背负式	bei fu shi	49

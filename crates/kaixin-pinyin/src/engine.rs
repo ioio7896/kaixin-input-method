@@ -1,6 +1,45 @@
 use crate::lm::Lm;
 use std::collections::{HashMap, VecDeque};
 
+/// 自适应 beam_size 配置参数
+/// 根据输入音节长度动态调整 beam_size，在延迟和准确率之间取得平衡
+#[derive(Clone, Debug)]
+pub struct AdaptiveBeamConfig {
+    /// 短输入（1-2字）的 beam_size，优先降低延迟
+    pub beam_size_short: usize,
+    /// 中等输入（3-5字）的 beam_size，平衡延迟和准确率
+    pub beam_size_medium: usize,
+    /// 长输入（6+字）的 beam_size，优先提升准确率
+    pub beam_size_long: usize,
+}
+
+impl Default for AdaptiveBeamConfig {
+    fn default() -> Self {
+        Self {
+            beam_size_short: 24,
+            beam_size_medium: 56,
+            beam_size_long: 80,
+        }
+    }
+}
+
+impl AdaptiveBeamConfig {
+    /// 根据音节数量计算自适应 beam_size
+    ///
+    /// 策略：
+    /// - 1-2字：使用 beam_size_short（默认24），减少搜索空间，降低延迟
+    /// - 3-5字：使用 beam_size_medium（默认56），平衡性能
+    /// - 6+字：使用 beam_size_long（默认80），扩大搜索空间，提升长句准确率
+    pub fn compute_beam_size(&self, syllable_count: usize) -> usize {
+        match syllable_count {
+            0 => 0,
+            1..=2 => self.beam_size_short,
+            3..=5 => self.beam_size_medium,
+            _ => self.beam_size_long,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct BeamItem {
     node: usize,
@@ -46,10 +85,49 @@ impl Default for IncrementalDecodeCache {
 }
 
 impl IncrementalDecodeCache {
+    /// 创建新的缓存实例，使用指定容量
+    ///
+    /// 容量控制内存使用：较大容量可提升缓存命中率，但会占用更多内存。
+    /// 推荐值：32-64，根据实际使用场景调整
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            states: VecDeque::with_capacity(capacity.min(128)),
+            capacity: capacity.max(1),
+        }
+    }
+
     pub fn clear(&mut self) {
         self.states.clear();
     }
 
+    /// 动态调整缓存容量
+    ///
+    /// 用于运行时根据配置更新容量限制，立即生效
+    pub fn set_capacity(&mut self, capacity: usize) {
+        self.capacity = capacity.max(1);
+        while self.states.len() > self.capacity {
+            self.states.pop_back();
+        }
+    }
+
+    /// 获取当前缓存容量
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// 获取当前缓存的状态数量
+    pub fn len(&self) -> usize {
+        self.states.len()
+    }
+
+    /// 检查缓存是否为空
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
+    }
+
+    /// 解码音节序列为候选词
+    ///
+    /// 使用固定 beam_size 进行解码。如需自适应调整，请使用 decode_adaptive。
     pub fn decode(
         &mut self,
         dict: &HashMap<String, Vec<char>>,
@@ -62,6 +140,27 @@ impl IncrementalDecodeCache {
             .0
     }
 
+    /// 解码音节序列为候选词（支持自适应 beam_size）
+    ///
+    /// 根据 adaptive_config 自动选择最优 beam_size：
+    /// - 短输入：降低延迟
+    /// - 长输入：提升准确率
+    pub fn decode_adaptive(
+        &mut self,
+        dict: &HashMap<String, Vec<char>>,
+        lm: &Lm,
+        syllables: &[String],
+        adaptive_config: &AdaptiveBeamConfig,
+        max_candidates: usize,
+    ) -> Vec<(String, f64)> {
+        let beam_size = adaptive_config.compute_beam_size(syllables.len());
+        self.decode(dict, lm, syllables, beam_size, max_candidates)
+    }
+
+    /// 解码音节序列（可取消版本）
+    ///
+    /// 支持通过 should_stop 回调中断解码过程，用于延迟敏感场景。
+    /// 返回 (结果, 是否完成): 完成=true，中断=false
     pub fn decode_until(
         &mut self,
         dict: &HashMap<String, Vec<char>>,
@@ -197,7 +296,8 @@ impl IncrementalDecodeCache {
             }
             let mut next = Vec::with_capacity(beam.len().saturating_mul(choices.len()));
             for (item_index, item) in beam.iter().enumerate() {
-                if item_index % 8 == 0 && should_stop() {
+                // 每处理4个beam item检查一次取消状态，提升响应性
+                if item_index % 4 == 0 && should_stop() {
                     return (Vec::new(), false);
                 }
                 for &ch in &choices {
@@ -212,6 +312,10 @@ impl IncrementalDecodeCache {
                         score: item.score + lm.log_bigram(item.last, ch),
                     });
                 }
+            }
+            // 在截断前检查取消状态，避免不必要的排序计算
+            if should_stop() {
+                return (Vec::new(), false);
             }
             truncate_cached_beam(&mut next, beam_size, &nodes);
             beam = next;
@@ -318,7 +422,9 @@ fn truncate_top_k_by_score(items: &mut Vec<BeamItem>, k: usize) {
     });
 }
 
-/// 整句 beam search：音节序列 → 得分最高的若干整句。
+/// 整句 beam search：音节序列 → 得分最高的若干整句
+///
+/// 使用固定 beam_size 进行解码。如需自适应调整，请使用 decode_adaptive。
 pub fn decode(
     dict: &HashMap<String, Vec<char>>,
     lm: &Lm,
@@ -329,7 +435,26 @@ pub fn decode(
     decode_until(dict, lm, syllables, beam_size, max_candidates, || false)
 }
 
+/// 整句 beam search（支持自适应 beam_size）
+///
+/// 根据输入长度自动选择最优 beam_size：
+/// - 1-2字：beam_size=24，降低延迟
+/// - 3-5字：beam_size=56，平衡性能
+/// - 6+字：beam_size=80，提升准确率
+pub fn decode_adaptive(
+    dict: &HashMap<String, Vec<char>>,
+    lm: &Lm,
+    syllables: &[String],
+    adaptive_config: &AdaptiveBeamConfig,
+    max_candidates: usize,
+) -> Vec<(String, f64)> {
+    let beam_size = adaptive_config.compute_beam_size(syllables.len());
+    decode(dict, lm, syllables, beam_size, max_candidates)
+}
+
 /// Cancellable beam decoder used by latency-bounded interactive stages.
+///
+/// 支持通过 should_stop 回调中断解码，返回 (结果, 是否完成)
 pub fn decode_until(
     dict: &HashMap<String, Vec<char>>,
     lm: &Lm,
@@ -417,7 +542,8 @@ fn decode_until_with_status(
         }
         let mut next: Vec<BeamItem> = Vec::with_capacity(beam.len() * choices.len());
         for (item_index, item) in beam.iter().enumerate() {
-            if item_index % 8 == 0 && should_stop() {
+            // 每处理4个beam item检查一次取消状态，提升响应性
+            if item_index % 4 == 0 && should_stop() {
                 return (Vec::new(), false);
             }
             for &c in choices {
@@ -433,6 +559,10 @@ fn decode_until_with_status(
                     score: sc,
                 });
             }
+        }
+        // 在截断前检查取消状态，避免不必要的排序计算
+        if should_stop() {
+            return (Vec::new(), false);
         }
         truncate_top_k_by_score(&mut next, beam_size);
         beam = next;

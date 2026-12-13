@@ -4,6 +4,7 @@
 namespace SrfConfigSchema {
 namespace key {
 inline constexpr wchar_t kTheme[] = L"theme";
+inline constexpr wchar_t kCandidateSkinFile[] = L"candidate_skin_file";
 inline constexpr wchar_t kCandidateMaterial[] = L"candidate_material";
 inline constexpr wchar_t kCandidateDensity[] = L"candidate_density";
 inline constexpr wchar_t kCandidateLayoutVariant[] = L"candidate_layout_variant";
@@ -32,9 +33,10 @@ inline constexpr wchar_t kNeverCandidateProcesses[] = L"never_candidate_processe
 inline constexpr wchar_t kPrivacyEnabled[] = L"enabled";
 }
 namespace defaults {
-inline constexpr wchar_t kTheme[] = L"auto";
+inline constexpr wchar_t kTheme[] = L"light";
+inline constexpr wchar_t kCandidateSkinFile[] = L"raycast-light";
 inline constexpr wchar_t kCandidateMaterial[] = L"auto";
-inline constexpr wchar_t kCandidateDensity[] = L"standard";
+inline constexpr wchar_t kCandidateDensity[] = L"compact";
 inline constexpr wchar_t kCandidateLayoutVariant[] = L"compact";
 inline constexpr wchar_t kCandidateHorizontalLayoutVariant[] = L"classic";
 inline constexpr wchar_t kFullscreenPolicy[] = L"show_ui";
@@ -49,7 +51,7 @@ struct Entry { const wchar_t* section; const wchar_t* key; const wchar_t* value;
 inline constexpr Entry entries[] = {
 {L"diagnostics",L"log_level",L"error"},
 {L"style",L"candidate_horizontal",L"1"},
-{L"style",L"candidate_density",L"standard"},
+{L"style",L"candidate_density",L"compact"},
 {L"style",L"candidate_vertical_layout_variant",L"compact"},
 {L"style",L"candidate_horizontal_layout_variant",L"classic"},
 {L"compatibility",L"fullscreen_detection",L"1"},
@@ -64,7 +66,7 @@ inline constexpr Entry entries[] = {
 {L"clipboard",L"background_enabled",L"0"},
 {L"clipboard",L"max_history_items",L"60"},
 {L"clipboard",L"max_pinned_items",L"24"},
-{L"clipboard",L"max_text_utf16_units",L"20000"},
+{L"clipboard",L"max_text_utf16_units",L"1000000"},
 {L"clipboard",L"max_age_days",L"0"},
 {L"screenshot",L"hotkey",L"off"},
 {L"screenshot",L"auto_save",L"1"},
@@ -132,7 +134,7 @@ inline constexpr Entry entries[] = {
 {L"style",L"paging_on_scroll",L"1"},
 {L"style",L"candidate_page_size",L"9"},
 {L"style",L"candidate_horizontal_count",L"5"},
-{L"style",L"candidate_horizontal_compact",L"0"},
+{L"style",L"candidate_horizontal_compact",L"1"},
 {L"style",L"candidate_font_size",L"16"},
 {L"style",L"candidate_opacity",L"100"},
 {L"style",L"candidate_reduce_motion",L"0"},
@@ -160,13 +162,17 @@ inline constexpr Entry entries[] = {
 {L"clipboard",L"record_source_app",L"0"},
 {L"clipboard",L"pinned_respects_max_age",L"1"},
 {L"general",L"show_notifications_time",L"1200"},
-{L"style",L"theme",L"auto"},
+{L"style",L"theme",L"light"},
 {L"style",L"candidate_material",L"auto"},
 {L"engine",L"final_lookup_cache_capacity",L"128"},
 {L"engine",L"learning_sensitivity",L"standard"},
 {L"engine",L"long_lookup_min_first_batch_candidates",L"6"},
 {L"engine",L"prefix_cache_capacity",L"384"},
 {L"engine",L"short_lookup_cache_capacity",L"192"},
+{L"engine",L"beam_size_short",L"24"},
+{L"engine",L"beam_size_medium",L"56"},
+{L"engine",L"beam_size_long",L"80"},
+{L"engine",L"incremental_cache_capacity",L"48"},
 {L"engine",L"user_hotword_boost",L"standard"},
 {L"general",L"show_notifications",L"true"},
 {L"input",L"cn_en_hotkey",L"none"},
@@ -180,7 +186,7 @@ inline constexpr Entry entries[] = {
 {L"rank",L"w_single_lm",L"0.820"},
 {L"screenshot",L"conflict_strategy",L"increment"},
 {L"style",L"candidate_font_file",L"Microsoft YaHei"},
-{L"style",L"candidate_skin_file",L""},
+{L"style",L"candidate_skin_file",L"raycast-light"},
 {L"style",L"highlight_typo_candidates",L"1"},
 {L"style",L"show_candidate_source",L"0"},
 {L"tools",L"ocr_result_action",L"show"},

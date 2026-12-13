@@ -1809,7 +1809,6 @@ usmile	usmile	3600
 口子窖	kou zi jiao	3600
 口碑	kou bei	3600
 古越龙山	gu yue long shan	3600
-可画	ke hua	3600
 台铃	tai ling	3600
 合生元益生菌	he sheng yuan yi sheng jun	3600
 吉普	ji pu	3600
@@ -1890,7 +1889,6 @@ usmile	usmile	3600
 好人家	hao ren jia	3600
 好大夫在线	hao da fu zai xian	3600
 好奇	hao qi	3600
-好来	hao lai	3600
 如家商旅	ru jia shang lv	3600
 威联通	wei lian tong	3600
 威联通NAS	wei lian tong nas	3600

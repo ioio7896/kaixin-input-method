@@ -18,10 +18,7 @@ use image::{DynamicImage, GenericImageView, ImageBuffer, Rgba};
 use pinyin_ime::{
     app_paths, clipboard_store, external_translation, runtime_log, screenshot_capture,
     screenshot_region_selector, screenshot_store, tool_prefs,
-    ui_theme::{
-        apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette, CARD_RADIUS,
-        CONTROL_RADIUS,
-    },
+    ui_theme::{apply_tool_style, status_pill, sync_theme_from_prefs, UiPalette},
     win_paste, win_single_instance, windows_graphics_capture, windows_security,
 };
 use rusqlite::{params, Connection, DatabaseName};
@@ -1366,7 +1363,7 @@ impl OcrApp {
             )
             .fill(palette.accent)
             .stroke(Stroke::new(1.0_f32, palette.accent))
-            .rounding(CONTROL_RADIUS);
+            .rounding(palette.control_radius);
             if ui.add_enabled(!self.busy && has_text, primary).clicked() {
                 self.copy_text();
             }
@@ -1437,7 +1434,7 @@ impl OcrApp {
             Frame::none()
                 .fill(palette.surface)
                 .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                .rounding(Rounding::same(CARD_RADIUS))
+                .rounding(Rounding::same(palette.card_radius))
                 .inner_margin(Margin::symmetric(8.0, 8.0))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -1863,7 +1860,7 @@ impl OcrApp {
             Frame::none()
                 .fill(palette.surface)
                 .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                .rounding(Rounding::same(CARD_RADIUS))
+                .rounding(Rounding::same(palette.card_radius))
                 .inner_margin(Margin::symmetric(10.0, 10.0))
                 .show(ui, |ui| {
                     if self.busy {
@@ -1925,7 +1922,7 @@ impl OcrApp {
                 Frame::none()
                     .fill(palette.surface)
                     .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                    .rounding(Rounding::same(CARD_RADIUS))
+                    .rounding(Rounding::same(palette.card_radius))
                     .inner_margin(Margin::symmetric(8.0, 8.0))
                     .show(ui, |ui| {
                         ScrollArea::vertical()
@@ -2009,21 +2006,16 @@ impl eframe::App for OcrApp {
             OCR_REQUEST_POLL_INTERVAL
         });
 
-        apply_tool_style(ctx);
         let palette = UiPalette::from_visuals(&ctx.style().visuals);
-        let available_width = ctx.available_rect().width();
-        let compact_toolbar = available_width < 640.0;
-        let toolbar_height = if compact_toolbar { 94.0 } else { 60.0 };
         egui::TopBottomPanel::top("ocr_top")
-            .exact_height(toolbar_height)
+            .resizable(false)
             .frame(
                 Frame::none()
-                    .fill(palette.surface)
+                    .fill(palette.command_bar)
                     .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                    .inner_margin(Margin::symmetric(12.0, 0.0)),
+                    .inner_margin(Margin::symmetric(12.0, 10.0)),
             )
             .show(ctx, |ui| {
-                ui.add_space(9.0);
                 self.draw_toolbar(ui, ctx);
             });
 

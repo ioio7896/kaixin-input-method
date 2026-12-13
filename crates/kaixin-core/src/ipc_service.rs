@@ -71,7 +71,7 @@ const PIPE_MAX_ACTIVE_CLIENTS: usize = 512;
 const MAX_BRIDGE_INPUT_UNITS: usize = 256;
 const MAX_LEARN_PHRASE_UNITS: usize = 512;
 const MAX_SELECTION_FEEDBACK_SKIPPED: usize = 64;
-const MAX_CLIPBOARD_TEXT_UNITS: usize = 20_000;
+const MAX_CLIPBOARD_TEXT_UNITS: usize = clipboard_store::HARD_MAX_TEXT_UTF16_UNITS;
 const MAX_LEXICON_PATH_UNITS: usize = 4096;
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const LOOKUP_ROW_STRING_FIELDS: usize = 9;
@@ -106,6 +106,147 @@ const SCHEDULER_WAIT_BUCKET_US: [u64; 12] = [
     128_000,
     u64::MAX,
 ];
+
+/// 查询延迟分布统计
+///
+/// 记录查询延迟的直方图分布，用于性能分析和优化。
+/// 使用原子操作确保线程安全。
+#[derive(Debug)]
+pub(crate) struct QueryLatencyMetrics {
+    // 延迟分布桶 (微秒): <100, <500, <1000, <2000, <5000, <10000, <20000, >=20000
+    pub(crate) latency_bucket_lt_100us: AtomicU64,
+    pub(crate) latency_bucket_lt_500us: AtomicU64,
+    pub(crate) latency_bucket_lt_1ms: AtomicU64,
+    pub(crate) latency_bucket_lt_2ms: AtomicU64,
+    pub(crate) latency_bucket_lt_5ms: AtomicU64,
+    pub(crate) latency_bucket_lt_10ms: AtomicU64,
+    pub(crate) latency_bucket_lt_20ms: AtomicU64,
+    pub(crate) latency_bucket_gte_20ms: AtomicU64,
+
+    // 总查询次数
+    pub(crate) total_queries: AtomicU64,
+
+    // 总延迟时间（微秒）用于计算平均值
+    pub(crate) total_latency_us: AtomicU64,
+
+    // 最小和最大延迟（微秒）
+    pub(crate) min_latency_us: AtomicU64,
+    pub(crate) max_latency_us: AtomicU64,
+}
+
+impl Default for QueryLatencyMetrics {
+    fn default() -> Self {
+        Self {
+            latency_bucket_lt_100us: AtomicU64::new(0),
+            latency_bucket_lt_500us: AtomicU64::new(0),
+            latency_bucket_lt_1ms: AtomicU64::new(0),
+            latency_bucket_lt_2ms: AtomicU64::new(0),
+            latency_bucket_lt_5ms: AtomicU64::new(0),
+            latency_bucket_lt_10ms: AtomicU64::new(0),
+            latency_bucket_lt_20ms: AtomicU64::new(0),
+            latency_bucket_gte_20ms: AtomicU64::new(0),
+            total_queries: AtomicU64::new(0),
+            total_latency_us: AtomicU64::new(0),
+            min_latency_us: AtomicU64::new(u64::MAX),
+            max_latency_us: AtomicU64::new(0),
+        }
+    }
+}
+
+impl QueryLatencyMetrics {
+    /// 记录一次查询的延迟
+    pub fn record_latency(&self, latency_us: u64) {
+        // 更新分布桶
+        if latency_us < 100 {
+            self.latency_bucket_lt_100us.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 500 {
+            self.latency_bucket_lt_500us.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 1_000 {
+            self.latency_bucket_lt_1ms.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 2_000 {
+            self.latency_bucket_lt_2ms.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 5_000 {
+            self.latency_bucket_lt_5ms.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 10_000 {
+            self.latency_bucket_lt_10ms.fetch_add(1, Ordering::Relaxed);
+        } else if latency_us < 20_000 {
+            self.latency_bucket_lt_20ms.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.latency_bucket_gte_20ms.fetch_add(1, Ordering::Relaxed);
+        }
+
+        // 更新总计数和总延迟
+        self.total_queries.fetch_add(1, Ordering::Relaxed);
+        self.total_latency_us
+            .fetch_add(latency_us, Ordering::Relaxed);
+
+        // 更新最小延迟
+        let mut current_min = self.min_latency_us.load(Ordering::Relaxed);
+        while latency_us < current_min {
+            match self.min_latency_us.compare_exchange_weak(
+                current_min,
+                latency_us,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(x) => current_min = x,
+            }
+        }
+
+        // 更新最大延迟
+        let mut current_max = self.max_latency_us.load(Ordering::Relaxed);
+        while latency_us > current_max {
+            match self.max_latency_us.compare_exchange_weak(
+                current_max,
+                latency_us,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(x) => current_max = x,
+            }
+        }
+    }
+
+    /// 计算平均延迟（微秒）
+    pub(crate) fn average_latency_us(&self) -> f64 {
+        let total = self.total_queries.load(Ordering::Relaxed);
+        if total == 0 {
+            0.0
+        } else {
+            self.total_latency_us.load(Ordering::Relaxed) as f64 / total as f64
+        }
+    }
+
+    /// 重置所有统计数据
+    pub(crate) fn reset(&self) {
+        self.latency_bucket_lt_100us.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_500us.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_1ms.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_2ms.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_5ms.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_10ms.store(0, Ordering::Relaxed);
+        self.latency_bucket_lt_20ms.store(0, Ordering::Relaxed);
+        self.latency_bucket_gte_20ms.store(0, Ordering::Relaxed);
+        self.total_queries.store(0, Ordering::Relaxed);
+        self.total_latency_us.store(0, Ordering::Relaxed);
+        self.min_latency_us.store(u64::MAX, Ordering::Relaxed);
+        self.max_latency_us.store(0, Ordering::Relaxed);
+    }
+}
+
+/// 全局查询延迟指标
+static QUERY_LATENCY_METRICS: OnceLock<QueryLatencyMetrics> = OnceLock::new();
+
+pub(crate) fn query_latency_metrics() -> &'static QueryLatencyMetrics {
+    QUERY_LATENCY_METRICS.get_or_init(QueryLatencyMetrics::default)
+}
+
+/// 获取查询延迟指标（如果已初始化）
+pub fn query_latency_metrics_opt() -> Option<&'static QueryLatencyMetrics> {
+    QUERY_LATENCY_METRICS.get()
+}
 
 fn engine_build_id() -> String {
     format!(
@@ -459,8 +600,12 @@ static ASYNC_LEARNING_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static ASYNC_LEARNING_SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 fn notify_async_learning_drain() {
-    let (_, event) = async_learning_drain_event();
-    event.notify_all();
+    if ASYNC_LEARNING_ACTIVE.load(Ordering::Acquire) == 0 {
+        let (lock, event) = async_learning_drain_event();
+        // Synchronize with the final count check before the shutdown thread sleeps.
+        let _guard = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+        event.notify_all();
+    }
 }
 
 fn finish_async_learning_task(id: u64, outcome: AsyncLearningOutcome) {
@@ -607,12 +752,11 @@ fn async_learning_worker_loop(receiver: Receiver<EngineWriterTask>) {
     }
 }
 
-fn begin_async_learning_shutdown() {
-    if let Ok(_gate) = async_learning_lifecycle_gate().lock() {
-        ASYNC_LEARNING_SHUTDOWN.store(true, Ordering::Release);
-    } else {
-        ASYNC_LEARNING_SHUTDOWN.store(true, Ordering::Release);
-    }
+fn begin_async_learning_shutdown() -> bool {
+    let _gate = async_learning_lifecycle_gate()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    !ASYNC_LEARNING_SHUTDOWN.swap(true, Ordering::AcqRel)
 }
 
 fn wait_for_async_learning_drain() {
@@ -1208,8 +1352,28 @@ fn ensure_shared_engine_loaded(requested_dir: Option<&Path>) -> Result<(), Strin
 }
 
 fn watch_lexicon_configuration() {
+    let mut migration = crate::user_dict::legacy::Migration::default();
+    let mut last_check = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(250));
+        if last_check.elapsed() >= Duration::from_secs(10) && LOOKUP_MODEL.load().is_some() {
+            last_check = Instant::now();
+            let outcome = migration.sync(|delta| {
+                let mut state = lock_shared_engine_recover();
+                let engine = state.engine_mut().map_err(io::Error::other)?;
+                engine.storage_dictionary_mut().merge_legacy(delta)?;
+                engine.note_user_lexicon_updated();
+                state.publish();
+                Ok(())
+            });
+            if let Err(e) = outcome {
+                runtime_log::log_engine(
+                    RuntimeLogLevel::Error,
+                    "srf_legacy_dictionary_migration",
+                    e.to_string(),
+                );
+            }
+        }
         if !crate::lexicon_prefs::take_phrase_lexicon_reload_flag() {
             continue;
         }
@@ -1418,7 +1582,34 @@ impl Drop for EnginePipeClient {
 impl EnginePipeClient {
     pub fn connect() -> Result<Self, String> {
         let pipe_name = engine_pipe_name_from_env();
-        let file = open_pipe_client(&pipe_name)?;
+        Self::connect_to_pipe(&pipe_name)
+    }
+
+    pub fn connect_to_pipe(pipe_name: &str) -> Result<Self, String> {
+        Self::from_file(open_pipe_client(pipe_name)?)
+    }
+
+    /// An installer may find several versions or sessions in the pipe namespace.
+    /// Bind the request to a process already identified by its user and executable.
+    pub fn shutdown_installed_engine(pipe_name: &str, expected_pids: &[u32]) -> Result<u32, String> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT};
+        use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+
+        let file = std::fs::OpenOptions::new().read(true).write(true)
+            .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
+            .open(pipe_name).map_err(|e| format!("open engine pipe: {e}"))?;
+        let mut server_pid = 0;
+        if unsafe { GetNamedPipeServerProcessId(file.as_raw_handle() as isize, &mut server_pid) } == 0
+            || !expected_pids.contains(&server_pid)
+        {
+            return Err("engine pipe belongs to a different process".into());
+        }
+        Self::from_file(file)?.shutdown()?;
+        Ok(server_pid)
+    }
+
+    fn from_file(file: std::fs::File) -> Result<Self, String> {
         let capability = read_engine_capability_token()
             .map_err(|err| format!("engine capability unavailable: {err}"))?;
         Ok(Self { file, capability })
@@ -1961,40 +2152,22 @@ fn handle_client(
                     lookup_session.id, lookup_session.last_request_id, client_process_id, response.len(),
                     write_started.elapsed().as_micros(), status, written));
         }
-        if !written {
-            break;
-        }
         if shutdown_requested {
             runtime_log::log_engine(
                 RuntimeLogLevel::Basic,
                 "srf_engine_helper_shutdown",
                 "requested_by_tsf_bridge",
             );
-            // Persist clipboard records the store writer has not flushed yet
-            // so a user quit never loses recent captures.
-            clipboard_store::flush_pending_ops_sync();
-            // Learning requests are acknowledged only after the worker has
-            // completed them.  Still drain here because a request may have
-            // been accepted by the queue while the shutdown command was in
-            // flight from another pipe client.
-            wait_for_async_learning_drain();
-            {
-                let mut state = lock_shared_engine_recover();
-                if let Some(engine) = state.engine.as_mut() {
-                    if let Err(err) = engine.flush_pending_learning() {
-                        runtime_log::log_engine(
-                            RuntimeLogLevel::Error,
-                            "srf_shutdown_user_dict_flush_failed",
-                            err.to_string(),
-                        );
-                    }
-                }
-            }
             unsafe {
-                let _ = FlushFileBuffers(pipe);
+                if written {
+                    let _ = FlushFileBuffers(pipe);
+                }
                 let _ = DisconnectNamedPipe(pipe);
             }
             std::process::exit(0);
+        }
+        if !written {
+            break;
         }
     }
 
@@ -2018,7 +2191,7 @@ fn read_request(pipe: &mut ServerPipe) -> Option<(EngineCommand, Vec<u8>)> {
     }
 
     let command = EngineCommand::from_u16(command_raw)?;
-    let limit = if command == EngineCommand::Storage {
+    let limit = if matches!(command, EngineCommand::Storage | EngineCommand::RecordClipboard) {
         MAX_STORAGE_REQUEST_BYTES
     } else {
         MAX_REQUEST_BYTES
@@ -2205,7 +2378,26 @@ fn handle_shutdown(payload: &[u8]) -> (i32, Vec<u8>) {
     if !cursor.is_at_end() {
         return (-1, Vec::new());
     }
-    begin_async_learning_shutdown();
+    if !begin_async_learning_shutdown() {
+        return (-7, error_payload("shutdown already in progress"));
+    }
+    // Respond only after accepted learning operations have reached the journal.
+    // A failed flush keeps the engine available for a later upgrade attempt.
+    wait_for_async_learning_drain();
+    let mut state = lock_shared_engine_recover();
+    if let Some(engine) = state.engine.as_mut() {
+        if let Err(error) = engine.flush_pending_learning() {
+            ASYNC_LEARNING_SHUTDOWN.store(false, Ordering::Release);
+            runtime_log::log_engine(
+                RuntimeLogLevel::Error,
+                "srf_shutdown_user_dict_flush_failed",
+                error.to_string(),
+            );
+            return (-3, error_payload("could not save pending dictionary changes"));
+        }
+    }
+    drop(state);
+    clipboard_store::flush_pending_ops_sync();
     (0, Vec::new())
 }
 
@@ -2554,6 +2746,10 @@ fn handle_lookup(
     }
     let serialize_us = serialize_started.elapsed().as_micros();
     let total_us = lookup_started.elapsed().as_micros();
+
+    // 记录查询延迟到性能指标
+    query_latency_metrics().record_latency(total_us as u64);
+
     if perf_log_enabled() {
         let scheduler = scheduler_after_engine;
         let first = FIRST_LOOKUP_LOGGED.set(()).is_ok();
@@ -3157,7 +3353,8 @@ where
     };
     let text = clipboard_store::resolve_entry_text(&snapshot, &id);
     match text {
-        Some(text) => (0, utf16_string_payload(&text, MAX_CLIPBOARD_TEXT_UNITS)),
+        Some(text) if text.encode_utf16().count() <= MAX_CLIPBOARD_TEXT_UNITS => (0, utf16_string_payload(&text, MAX_CLIPBOARD_TEXT_UNITS)),
+        Some(_) => (-3, Vec::new()),
         None => (-4, Vec::new()),
     }
 }

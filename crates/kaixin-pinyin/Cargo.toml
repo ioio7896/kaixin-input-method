@@ -14,3 +14,7 @@ sha2 = { workspace = true }
 [[bin]]
 name = "bake_model"
 path = "src/bake_model.rs"
+
+[[example]]
+name = "beam_search_benchmark"
+path = "benches/beam_search_benchmark.rs"

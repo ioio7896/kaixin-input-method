@@ -1,6 +1,6 @@
 [package]
 name = "pinyin-ime"
-version = "2026.1207.1820"
+version = "2026.1213.1033"
 edition = "2021"
 rust-version = "1.99"
 build = "build.rs"
@@ -86,6 +86,11 @@ name = "build_blind_corpus"
 path = "src/bin/build_blind_corpus.rs"
 required-features = ["dev-tools"]
 
+[[bin]]
+name = "performance_benchmark"
+path = "src/bin/performance_benchmark.rs"
+required-features = ["dev-tools"]
+
 [dependencies]
 kaixin-common = { workspace = true }
 kaixin-core = { workspace = true }
@@ -103,6 +108,7 @@ rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+num_cpus = "1.16"
 
 [build-dependencies]
 embed-resource = { workspace = true }

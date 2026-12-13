@@ -1,3 +1,5 @@
+#include <fstream>
+#include <algorithm>
 #include "srf_tip_detail.h"
 
 using namespace srf_tip_detail;
@@ -273,6 +275,105 @@ bool LaunchCandidateTranslation(const std::wstring& text, HWND targetHwnd, uint6
 
 }  // namespace srf_tip_detail
 
+namespace {
+struct InlineOptions {
+  DWORD delay = 0;
+  UINT key = VK_TAB;
+};
+InlineOptions CurrentInlineOptions() {
+  thread_local ULONGLONG next = 0;
+  thread_local InlineOptions prefs;
+  const auto now = GetTickCount64();
+  if (now >= next) {
+    next = now + 500;
+    prefs = {};
+    wchar_t root[MAX_PATH] = {};
+    const auto len = GetEnvironmentVariableW(L"LOCALAPPDATA", root, MAX_PATH);
+    if (len && len < MAX_PATH) {
+      std::ifstream file(std::filesystem::path(root) / L"kaixin" / L"translate_inline.flag");
+      DWORD delay;
+      std::string key;
+      if (file >> delay >> key) {
+        prefs.delay = std::clamp<DWORD>(delay, 100, 1000);
+        prefs.key = key == "F8" ? VK_F8 : VK_TAB;
+      }
+    }
+  }
+  return prefs;
+}
+}
+struct CSrfTip::InlineJob {
+  void* token = kx_inline_new();
+  ~InlineJob() { kx_inline_free(token); }
+  std::wstring source, result, language;
+  HWND target = nullptr;
+  uint64_t generation = 0;
+  ULONGLONG due = 0;
+  bool started = false;
+  std::atomic<bool> done{false};
+};
+
+void CSrfTip::CancelInline() {
+  if (m_inline) kx_inline_cancel(m_inline->token);
+  m_inline.reset();
+}
+
+std::wstring CSrfTip::InlineCaption() {
+  const auto prefs = CurrentInlineOptions();
+  const auto index = m_candidateView.candSel;
+  HWND target = GetForegroundWindow();
+  DWORD pid = 0;
+  if (!prefs.delay || !target || !GetWindowThreadProcessId(target, &pid) ||
+      pid != GetCurrentProcessId() || m_sensitiveInputActive || m_config.privacy.enabled ||
+      m_gameChat.chatActive || m_compositionState.reading.empty() ||
+      m_compositionState.reading.rfind(L"vv", 0) == 0 ||
+      m_candidateView.candidatesReading != m_compositionState.reading ||
+      index >= m_candidateView.candidates.size() || !CandidateViewInteractive() ||
+      (index < m_candidateView.candidateMeta.size() &&
+       (m_candidateView.candidateMeta[index].clipboardQuick ||
+        m_candidateView.candidateMeta[index].prefixPlaceholder))) {
+    CancelInline();
+    return {};
+  }
+  const auto& src = m_candidateView.candidates[index];
+  if (src.empty() || src.size() > 256 || src.find(L"://") != std::wstring::npos) {
+    CancelInline();
+    return {};
+  }
+  const auto now = GetTickCount64();
+  if (!m_inline || m_inline->source != src || m_inline->target != target ||
+      m_inline->generation != m_compositionGeneration || m_inline->language != m_inlineLanguage) {
+    CancelInline();
+    m_inline = std::make_shared<InlineJob>();
+    m_inline->source = src;
+    m_inline->target = target;
+    m_inline->generation = m_compositionGeneration;
+    m_inline->language = m_inlineLanguage;
+    m_inline->due = now + prefs.delay;
+  }
+  auto job = m_inline;
+  if (!job->started && now >= job->due) {
+    job->started = true;
+    if (!StartDetachedBackgroundWorker([job]() {
+          kx_inline_translate(job->token, reinterpret_cast<const uint16_t*>(job->source.data()),
+                              job->source.size(), reinterpret_cast<intptr_t>(job->target),
+                              reinterpret_cast<const uint16_t*>(job->language.data()),
+                              job->language.size(), AssignUtf16Sink, &job->result);
+          job->done.store(true);
+        })) job->done.store(true);
+  }
+  if (!job->done.load()) {
+    ScheduleCandidateUiRedraw(job->started ? 32 : static_cast<DWORD>(job->due - now));
+    return L"翻译中…";
+  }
+  if (job->result.empty()) return L"翻译不可用 · Ctrl+Shift+Enter 重试";
+  auto display = job->result.substr(0, 64);
+  if (!display.empty() && IS_HIGH_SURROGATE(display.back())) display.pop_back();
+  if (display.size() < job->result.size()) display += L"…";
+  for (auto& c : display) if (c < 32) c = L' ';
+  return display + (prefs.key == VK_F8 ? L"  [F8]" : L"  [Tab]");
+}
+
 void CSrfTip::CommitReadingAndToggleImeOpen(ITfContext* /*pic*/) {
   if (m_imeOpen && !m_compositionState.reading.empty()) {
     const HRESULT hrCommit = RequestCommitReadingText(true);
@@ -383,6 +484,9 @@ bool CSrfTip::WouldEatKey(UINT vk) {
                                     (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
                                     (GetKeyState(VK_MENU) & 0x8000) == 0;
     if (translateCandidate) return true;
+    const auto prefs = CurrentInlineOptions();
+    if (prefs.delay && ((vk == prefs.key && !(GetKeyState(VK_MENU) & 0x8000)) ||
+        (vk >= '1' && vk <= '5' && (GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000)))) return true;
     const bool ctrlArrow = (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
                            (GetKeyState(VK_MENU) & 0x8000) == 0 &&
                            (vk == VK_LEFT || vk == VK_RIGHT);
@@ -478,10 +582,41 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
   }
   ClampReadingCursor();
 
-  const bool translateCandidate = !m_compositionState.reading.empty() && vk == VK_RETURN &&
+  const auto inlinePrefs = CurrentInlineOptions();
+  const bool inlineActive = inlinePrefs.delay && !m_compositionState.reading.empty() &&
+      !m_sensitiveInputActive && !m_config.privacy.enabled && !m_gameChat.chatActive &&
+      m_compositionState.reading.rfind(L"vv", 0) != 0;
+  if (inlineActive && vk >= '1' && vk <= '5' && (GetKeyState(VK_MENU) & 0x8000) &&
+      !(GetKeyState(VK_CONTROL) & 0x8000)) {
+    constexpr const wchar_t* langs[] = {L"en", L"zh", L"ja", L"ko", L"fr"};
+    m_inlineLanguage = langs[vk - '1'];
+    CancelInline();
+    RedrawCandidateUi();
+    *pHandled = true;
+    return S_OK;
+  }
+  const bool inlineKey = inlineActive && vk == inlinePrefs.key && !(GetKeyState(VK_MENU) & 0x8000);
+  if (inlineKey && !(GetKeyState(VK_CONTROL) & 0x8000)) {
+    *pHandled = true;
+    if (!keyDownTransition) return S_OK;
+    const auto index = m_candidateView.candSel;
+    auto job = m_inline;
+    if (job && job->done.load() && !job->result.empty() && job->target == GetForegroundWindow() &&
+        job->generation == m_compositionGeneration && index < m_candidateView.candidates.size() &&
+        m_candidateView.candidatesReading == m_compositionState.reading &&
+        job->source == m_candidateView.candidates[index] && CandidateViewInteractive()) {
+      const std::wstring output = (GetKeyState(VK_SHIFT) & 0x8000) ?
+          job->source + L"\n" + job->result : job->result;
+      CancelInline();
+      return CommitCandidateResolved(ec, pic, index, nullptr, &output, nullptr, nullptr, true, true);
+    }
+    RedrawCandidateUi();
+    return S_OK;
+  }
+  const bool translateCandidate = inlineKey || (!m_compositionState.reading.empty() && vk == VK_RETURN &&
                                   (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
                                   (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
-                                  (GetKeyState(VK_MENU) & 0x8000) == 0;
+                                  (GetKeyState(VK_MENU) & 0x8000) == 0);
   if (translateCandidate) {
     if (keyDownTransition) {
       if (m_sensitiveInputActive || m_config.privacy.enabled) {
@@ -507,7 +642,7 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
       if (!anchorPtr && m_anchor.hasLastCandidateRect) {
         anchorPtr = &m_anchor.lastCandidateRect;
       }
-      if (LaunchCandidateTranslation(candidate, target, m_compositionGeneration, anchorPtr, nullptr,
+      if (LaunchCandidateTranslation(candidate, target, m_compositionGeneration, anchorPtr, m_inlineLanguage.c_str(),
                                      L"kaixin-ime-candidate",
                                      ShouldSuppressClipboardForPrivacy())) {
         CancelCompositionEdit(ec);

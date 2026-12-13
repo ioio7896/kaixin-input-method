@@ -1,4 +1,4 @@
-# 开心输入法扩展词库：四字及以上精选补充（25000 条）
+# 开心输入法扩展词库：四字及以上精选补充（24986 条）
 # 来源合并：category_common_four.txt, category_common_long.txt
 # 格式：词语<TAB>全拼或输入码<TAB>万分制排序分数（1-10000，按分数降序分层）。
 本行政区域	ben hang zheng qu yu	6103
@@ -130,8 +130,6 @@
 血肉之躯	xue rou zhi qu	4592
 西安事变	xi an shi bian	4589
 可以开始	ke yi kai shi	4579
-可以现在	ke yi xian zai	4579
-因为现在	yin wei xian zai	4579
 没有开始	mei you kai shi	4579
 交换价值	jiao huan jia zhi	4566
 登记在册	deng ji zai ce	4566
@@ -152,7 +150,6 @@
 其他时候	qi ta shi hou	4527
 其他时间	qi ta shi jian	4527
 可以下载	ke yi xia zai	4527
-可能现在	ke neng xian zai	4527
 工作时间	gong zuo shi jian	4527
 没有下载	mei you xia zai	4527
 美国美国	mei guo mei guo	4527
@@ -237,7 +234,6 @@
 官僚资本	guan liao zi ben	4422
 已经出现	yi jing chu xian	4422
 我们一个	wo men yi ge	4422
-所以现在	suo yi xian zai	4422
 日本文化	ri ben wen hua	4422
 构造运动	gou zao yun dong	4422
 没有关系	mei you guan xi	4422
@@ -301,7 +297,6 @@
 不会因为	bu hui yin wei	4369
 不能出门	bu neng chu men	4369
 不要出门	bu yao chu men	4369
-不过现在	bu guo xian zai	4369
 两个中国	liang ge zhong guo	4369
 中国政治	zhong guo zheng zhi	4369
 什么什么	shen me shen me	4369
@@ -386,7 +381,6 @@
 今天开始	jin tian kai shi	4343
 今天起来	jin tian qi lai	4343
 他们不是	ta men bu shi	4343
-他们现在	ta men xian zai	4343
 因为一个	yin wei yi ge	4343
 因为不是	yin wei bu shi	4343
 因为他们	yin wei ta men	4343
@@ -400,7 +394,6 @@
 很多时候	hen duo shi hou	4343
 很多时间	hen duo shi jian	4343
 我们不是	wo men bu shi	4343
-我们现在	wo men xian zai	4343
 所有作业	suo you zuo ye	4343
 文化生活	wen hua sheng huo	4343
 最后发现	zui hou fa xian	4343
@@ -487,8 +480,6 @@
 怎么怎么	zen mo zen mo	4316
 怎么没有	zen me mei you	4316
 怎么没有	zen mo mei you	4316
-怎么现在	zen me xian zai	4316
-怎么现在	zen mo xian zai	4316
 我们就是	wo men jiu shi	4316
 我们已经	wo men yi jing	4316
 我们怎么	wo men zen me	4316
@@ -571,7 +562,6 @@
 可以这样	ke yi zhei yang	4290
 可能不是	ke neng bu shi	4290
 可能可以	ke neng ke yi	4290
-可能因为	ke neng yin wei	4290
 可能就是	ke neng jiu shi	4290
 可能我们	ke neng wo men	4290
 可能没有	ke neng mei you	4290
@@ -711,7 +701,6 @@
 如果可以	ru guo ke yi	4264
 如果我们	ru guo wo men	4264
 如果没有	ru guo mei you	4264
-如果现在	ru guo xian zai	4264
 如果知道	ru guo zhi dao	4264
 如果觉得	ru guo jue de	4264
 如果这个	ru guo zhe ge	4264
@@ -932,13 +921,10 @@
 但是什么	dan shi shen me	4211
 但是他们	dan shi ta men	4211
 但是可以	dan shi ke yi	4211
-但是因为	dan shi yin wei	4211
-但是如果	dan shi ru guo	4211
 但是就是	dan shi jiu shi	4211
 但是应该	dan shi ying gai	4211
 但是我们	dan shi wo men	4211
 但是没有	dan shi mei you	4211
-但是现在	dan shi xian zai	4211
 但是觉得	dan shi jue de	4211
 但是这个	dan shi zhe ge	4211
 但是这个	dan shi zhei ge	4211
@@ -949,7 +935,6 @@
 其他工作	qi ta gong zuo	4211
 其他没有	qi ta mei you	4211
 其他计划	qi ta ji hua	4211
-其实现在	qi shi xian zai	4211
 发生什么	fa sheng shen me	4211
 只有学习	zhi you xue xi	4211
 可以学习	ke yi xue xi	4211
@@ -1079,7 +1064,6 @@
 主要不是	zhu yao bu shi	4185
 主要就是	zhu yao jiu shi	4185
 主要工作	zhu yao gong zuo	4185
-主要现在	zhu yao xian zai	4185
 什么地方	shen me di fang	4185
 今天下班	jin tian xia ban	4185
 但是你们	dan shi ni men	4185
@@ -1091,7 +1075,6 @@
 你们公司	ni men gong si	4185
 你们可以	ni men ke yi	4185
 你们可能	ni men ke neng	4185
-你们如果	ni men ru guo	4185
 你们就是	ni men jiu shi	4185
 你们工作	ni men gong zuo	4185
 你们已经	ni men yi jing	4185
@@ -1100,7 +1083,6 @@
 你们怎么	ni men zen me	4185
 你们怎么	ni men zen mo	4185
 你们没有	ni men mei you	4185
-你们现在	ni men xian zai	4185
 你们睡觉	ni men shui jiao	4185
 你们知道	ni men zhi dao	4185
 你们自己	ni men zi ji	4185
@@ -2282,7 +2264,6 @@
 微信还是	wei xin hai shi	4053
 德国故事	de guo gu shi	4053
 必须回家	bi xu hui jia	4053
-怎么一直	zen me yi zhi	4053
 怎么不行	zen me bu xing	4053
 怎么不行	zen mo bu xing	4053
 怎么吃饭	zen me chi fan	4053
@@ -2298,26 +2279,18 @@
 怎么获得	zen me huo de	4053
 怎么表示	zen me biao shi	4053
 成为朋友	cheng wei peng you	4053
-我们一直	wo men yi zhi	4053
 我们不行	wo men bu xing	4053
 我们两个	wo men liang ge	4053
-我们作业	wo men zuo ye	4053
 我们吃饭	wo men chi fan	4053
 我们同学	wo men tong xue	4053
 我们回家	wo men hui jia	4053
-我们最后	wo men zui hou	4053
 我们朋友	wo men peng you	4053
-我们正在	wo men zheng zai	4053
 我们没事	wo men mei shi	4053
-我们目前	wo men mu qian	4053
 我们等下	wo men deng xia	4053
 我们继续	wo men ji xu	4053
-我们这是	wo men zhe shi	4053
-我们马上	wo men ma shang	4053
 我并不是	wo bing bu shi	4053
 我并没有	wo bing mei you	4053
 我还需要	wo hai xu yao	4053
-所以这是	suo yi zhe shi	4053
 所有资料	suo you zi liao	4053
 技术不行	ji shu bu xing	4053
 技术资料	ji shu zi liao	4053

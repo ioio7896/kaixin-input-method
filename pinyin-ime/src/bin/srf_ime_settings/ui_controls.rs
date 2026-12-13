@@ -36,7 +36,7 @@ pub(super) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> Respon
         TactileIndustrial => vec2(38.0, 20.0),
         Win11Mica => vec2(40.0, 20.0),
         MacosBento => vec2(42.0, 24.0),
-        LinearDark => vec2(36.0, 18.0),
+        LinearDark => vec2(40.0, 22.0),
         OrientalInk => vec2(38.0, 20.0),
     };
     let row_height = pinyin_ime::ui_theme::active_layout_metrics().row_height;
@@ -147,18 +147,16 @@ pub(super) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> Respon
             12.0
         }
         LinearDark => {
-            painter.rect(track, 5.0, p.app_bg, Stroke::new(1.0_f32, p.border));
-            let knob = Rect::from_center_size(knob_center(8.5), vec2(13.0, 11.0));
-            if *value {
-                painter.add(shadow(0.0, 7.0, accent.gamma_multiply(0.48)).as_shape(knob, 3.0));
-            }
-            painter.rect(
-                knob,
-                3.0,
-                if *value { p.info_soft } else { p.control_hover },
-                Stroke::new(1.0_f32, if *value { accent } else { p.border }),
-            );
-            5.0
+            let fill = if *value {
+                p.primary_fill()
+            } else if response.hovered() {
+                p.muted
+            } else {
+                Color32::from_rgb(89, 89, 105)
+            };
+            painter.rect_filled(track, 11.0, fill);
+            painter.circle_filled(knob_center(10.5), 8.0, Color32::WHITE);
+            11.0
         }
         OrientalInk => {
             painter.rect(track, 3.0, p.surface_alt, Stroke::new(1.0_f32, p.border));
@@ -224,7 +222,7 @@ pub(super) fn button(label: &str, kind: ButtonKind) -> impl egui::Widget + '_ {
             ButtonKind::Key(true) | ButtonKind::Tab(true) | ButtonKind::Compact(true)
         );
         let text_color = if primary {
-            p.accent_text
+            p.primary_text()
         } else if danger {
             p.danger
         } else {
@@ -302,7 +300,10 @@ fn button_face(
     let down = response.is_pointer_button_down_on();
     let hover = response.hovered();
     let tab = matches!(kind, ButtonKind::Tab(_));
-    let fill = if primary {
+    let fill = if primary && p.style == LinearDark {
+        p.primary_fill()
+            .gamma_multiply(if down { 0.83 } else { 1.0 })
+    } else if primary {
         match (down, hover) {
             (true, _) => p.accent_pressed,
             (false, true) => p.accent_hover,
@@ -379,13 +380,6 @@ fn button_face(
             rect
         }
         LinearDark => {
-            let glow_color = if danger { p.danger } else { p.accent };
-            if hover {
-                painter.add(
-                    shadow(0.0, 8.0, glow_color.gamma_multiply(0.30))
-                        .as_shape(rect, p.control_radius),
-                );
-            }
             if !tab || selected || hover {
                 painter.rect(
                     rect,
@@ -395,6 +389,8 @@ fn button_face(
                         1.0_f32,
                         if danger {
                             p.danger
+                        } else if primary && !hover {
+                            p.primary_fill()
                         } else if hover || selected {
                             p.accent
                         } else {
@@ -484,7 +480,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
     let title = RichText::new(title)
         .strong()
         .size(SETTINGS_FONT_SECTION_TITLE);
-    if p.style == Win11Mica {
+    if matches!(p.style, Win11Mica | LinearDark) {
         ui.label(title.clone().color(p.text));
     }
     let card = egui::Frame::none().fill(p.surface);
@@ -537,14 +533,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
                 MacosBento => {
                     ui.label(title.clone().size(16.0).color(p.text));
                 }
-                LinearDark => {
-                    ui.horizontal(|ui| {
-                        ui.label(title.clone().color(p.text));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            indicator(ui, p.accent, false);
-                        });
-                    });
-                }
+                LinearDark => {}
                 OrientalInk => {
                     ui.horizontal(|ui| {
                         let (mark, _) = ui.allocate_exact_size(vec2(6.0, 14.0), Sense::hover());
@@ -559,7 +548,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
                 }
                 Win11Mica => {}
             }
-            if p.style != Win11Mica {
+            if !matches!(p.style, Win11Mica | LinearDark) {
                 ui.add_space(if p.style == MacosBento {
                     metrics.section_gap.max(6.0)
                 } else {
@@ -574,7 +563,7 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         match p.style {
-            LinearDark => horizontal_line(painter, rect, rect.top() + 1.0, 5.0, p.bevel_highlight),
+            LinearDark => {}
             OrientalInk => {
                 painter.rect_stroke(
                     rect.shrink(3.5),
@@ -746,9 +735,7 @@ pub(super) fn checkbox(ui: &mut egui::Ui, value: &mut bool, label: &str) -> Resp
             vec2(box_size, box_size),
         );
         let fill = if *value {
-            if p.style == LinearDark {
-                p.info_soft
-            } else if response.hovered() {
+            if response.hovered() {
                 p.accent_hover
             } else {
                 p.accent
@@ -765,11 +752,7 @@ pub(super) fn checkbox(ui: &mut egui::Ui, value: &mut bool, label: &str) -> Resp
         };
         painter.rect(box_rect, rounding, fill, Stroke::new(1.0_f32, border));
         if *value {
-            let check_color = if p.style == LinearDark {
-                p.accent
-            } else {
-                p.accent_text
-            };
+            let check_color = p.accent_text;
             let stroke = Stroke::new(1.8_f32, check_color);
             let p1 = pos2(box_rect.left() + 3.8, box_rect.center().y + 0.3);
             let p2 = pos2(box_rect.center().x - 0.8, box_rect.bottom() - 4.0);
@@ -928,7 +911,7 @@ pub(super) fn menu_button(
 
 pub(super) fn menu_item_button(ui: &mut egui::Ui, label: &str, danger: bool) -> Response {
     let p = fluent_palette(ui);
-    let height = (pinyin_ime::ui_theme::active_layout_metrics().row_height - 4.0).max(26.0);
+    let height = super::settings_row_height();
     let width = ui.available_width().max(132.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
@@ -973,7 +956,7 @@ pub(super) fn navigation(
     let p = fluent_palette(ui);
     let metrics = pinyin_ime::ui_theme::active_layout_metrics();
     let height = match p.style {
-        LinearDark => (metrics.nav_item_height - 2.0).max(24.0),
+        LinearDark => metrics.nav_item_height.max(30.0),
         MacosBento => metrics.nav_item_height + 1.0,
         _ => metrics.nav_item_height,
     };
@@ -1040,33 +1023,33 @@ pub(super) fn navigation(
         }
         LinearDark => {
             if selected || hover {
-                painter.rect_filled(rect, p.control_radius, p.nav_hover);
-            }
-            if selected {
-                let bar = Rect::from_center_size(
-                    pos2(rect.left() + 2.0, rect.center().y),
-                    vec2(2.0, (rect.height() * 0.52).clamp(12.0, 18.0)),
+                painter.rect_filled(
+                    rect,
+                    p.control_radius,
+                    if selected {
+                        p.nav_selected
+                    } else {
+                        p.nav_hover
+                    },
                 );
-                painter.add(shadow(0.0, 6.0, p.accent.gamma_multiply(0.5)).as_shape(bar, 1.0));
-                painter.rect_filled(bar, 1.0, p.accent);
             }
-            if selected || hover {
+            if hover && rect.width() >= 160.0 {
                 for (index, key) in ["G", nav_key(section).name()].into_iter().enumerate() {
                     let badge = Rect::from_center_size(
-                        pos2(rect.right() - 25.0 + index as f32 * 16.0, rect.center().y),
-                        vec2(14.0, 16.0),
+                        pos2(rect.right() - 31.0 + index as f32 * 17.0, rect.center().y),
+                        vec2(15.0, 17.0),
                     );
-                    painter.rect(badge, 2.0, p.app_bg, Stroke::new(1.0_f32, p.border));
+                    painter.rect(badge, 3.0, p.control_bg, Stroke::new(1.0_f32, p.border));
                     painter.text(
                         badge.center(),
                         Align2::CENTER_CENTER,
                         key,
-                        FontId::monospace(10.0),
-                        p.muted,
+                        FontId::monospace(11.0),
+                        p.text,
                     );
                 }
             }
-            (17.0, 33.0)
+            (19.0, 38.0)
         }
         OrientalInk => {
             if selected || hover {
@@ -1092,11 +1075,13 @@ pub(super) fn navigation(
             (22.0, 40.0)
         }
     };
-    let icon_color = if selected
-        && matches!(
-            p.style,
-            TactileIndustrial | MacosBento | LinearDark | OrientalInk
-        ) {
+    let icon_color = if p.style == LinearDark {
+        if selected {
+            Color32::WHITE
+        } else {
+            p.accent
+        }
+    } else if selected && matches!(p.style, TactileIndustrial | MacosBento | OrientalInk) {
         p.accent
     } else {
         p.text
@@ -1112,7 +1097,11 @@ pub(super) fn navigation(
         Align2::LEFT_CENTER,
         section.label(),
         FontId::proportional(SETTINGS_FONT_NAV_TITLE),
-        p.text,
+        if p.style == LinearDark && selected {
+            p.primary_text()
+        } else {
+            p.text
+        },
     );
     focus_ring(painter, rect, p.control_radius, p.accent, &response);
     response
@@ -1245,9 +1234,7 @@ pub(super) fn slider<T: egui::emath::Numeric>(
             );
         }
         LinearDark => {
-            let cap = Rect::from_center_size(center, vec2(8.0, 14.0));
-            painter.add(shadow(0.0, 6.0, accent.gamma_multiply(0.36)).as_shape(cap, 2.0));
-            painter.rect(cap, 2.0, p.info_soft, Stroke::new(1.0_f32, accent));
+            painter.circle(center, 6.0, Color32::WHITE, Stroke::new(1.5_f32, accent));
         }
         OrientalInk => {
             let seal = Rect::from_center_size(center, vec2(9.0, 11.0));
@@ -1284,7 +1271,16 @@ impl SettingsComboBoxExt for ComboBox {
         ui: &mut egui::Ui,
         menu: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::InnerResponse<Option<R>> {
-        self.show_ui(ui, menu)
+        // Leave room for the popup frame and scroll long menus on small windows.
+        let screen = ui.ctx().screen_rect();
+        let anchor = ui.next_widget_position().y;
+        let spacing = ui.spacing();
+        let available = (anchor - screen.top())
+            .max(screen.bottom() - anchor - spacing.interact_size.y)
+            - spacing.menu_margin.sum().y
+            - 2.0 * ui.visuals().window_stroke.width;
+        self.height(spacing.combo_height.min(available.max(1.0)))
+            .show_ui(ui, menu)
     }
 }
 
@@ -1301,10 +1297,7 @@ pub(super) fn header_frame(p: FluentPalette) -> egui::Frame {
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.0_f32, p.border_subtle))
             .shadow(shadow(2.0, 8.0, p.shadow_color)),
-        LinearDark => frame
-            .fill(p.surface)
-            .rounding(p.control_radius)
-            .stroke(Stroke::new(1.0_f32, p.border)),
+        LinearDark => egui::Frame::none(),
         OrientalInk => frame
             .fill(p.surface_alt)
             .rounding(p.control_radius)
@@ -1320,10 +1313,6 @@ pub(super) fn page_title(ui: &mut egui::Ui, section: SettingsSection, p: FluentP
             ui.painter().rect_filled(mark, 1.5, p.accent);
             p.text
         }
-        LinearDark => {
-            ui.label(RichText::new(">").monospace().strong().color(p.accent));
-            p.text
-        }
         OrientalInk => {
             indicator(ui, p.accent, false);
             p.text
@@ -1332,7 +1321,7 @@ pub(super) fn page_title(ui: &mut egui::Ui, section: SettingsSection, p: FluentP
     };
     let size = match p.style {
         MacosBento => 23.0,
-        LinearDark => 18.0,
+        LinearDark => 23.0,
         _ => SETTINGS_FONT_PAGE_TITLE,
     };
     ui.label(
@@ -1430,7 +1419,7 @@ pub(super) fn footer_readout(
         LinearDark | OrientalInk => {
             ui.horizontal_top(|ui| {
                 if p.style == LinearDark {
-                    ui.label(RichText::new(">").monospace().strong().color(p.accent));
+                    indicator(ui, if dirty { p.warning } else { p.muted }, true);
                 } else {
                     egui::Frame::none()
                         .fill(p.accent)
@@ -1444,7 +1433,7 @@ pub(super) fn footer_readout(
                             );
                         });
                 }
-                footer_status(ui, text, color, p.style == LinearDark);
+                footer_status(ui, text, color, false);
             });
         }
         _ => footer_status(ui, text, color, false),

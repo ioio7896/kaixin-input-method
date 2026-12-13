@@ -28,8 +28,7 @@ pub(super) fn responsive_settings_row(
     let controls = |ui: &mut egui::Ui, width: f32| {
         ui.set_width(width);
         ui.set_max_width(width);
-        ui.spacing_mut().item_spacing.x = ui.spacing().item_spacing.x.max(6.0);
-        ui.spacing_mut().item_spacing.y = ui.spacing().item_spacing.y.max(4.0);
+        ui.spacing_mut().item_spacing = egui::vec2(metrics.item_spacing_x, metrics.item_spacing_y);
         add_control(ui);
     };
     if text_width < SETTINGS_TEXT_MIN_WIDTH {

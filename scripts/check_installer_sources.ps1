@@ -23,6 +23,7 @@ $required = @(
     "export_diagnostics.ps1",
     "kaixin.iss",
     "kaixin-user.iss",
+    "kaixin-payload.iss",
     "kaixin-common-code.iss",
     "srf_ime_desktop.exe.manifest"
 )
@@ -67,9 +68,7 @@ Assert-PathContains -Path $winSystem -Needle "remove_tip_from_loaded_user_regist
 Assert-PathContains -Path (Join-Path $installer "kaixin.iss") -Needle "ArchitecturesAllowed=x64os"
 Assert-PathContains -Path (Join-Path $installer "kaixin.iss") -Needle "RemoveCurrentUserData()"
 Assert-PathContains -Path (Join-Path $installer "kaixin.iss") -Needle "srf_ime_setup.exe"
-Assert-PathContains -Path (Join-Path $installer "kaixin-user.iss") -Needle "ArchitecturesAllowed=x64os"
-Assert-PathContains -Path (Join-Path $installer "kaixin-user.iss") -Needle "RemoveCurrentUserData()"
-Assert-PathContains -Path (Join-Path $installer "kaixin-user.iss") -Needle "srf_ime_setup.exe"
+Assert-PathContains -Path (Join-Path $installer "kaixin.iss") -Needle "PrivilegesRequired=admin"
 
 [xml]$settingsManifest = Get-Content -LiteralPath (Join-Path $installer "srf_ime_desktop.exe.manifest") -Raw
 [xml]$trayManifest = Get-Content -LiteralPath (Join-Path $installer "srf_ime_desktop.exe.manifest") -Raw

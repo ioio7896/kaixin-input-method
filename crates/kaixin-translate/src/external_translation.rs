@@ -2,7 +2,7 @@
 use crate::win_handle::OwnedWinHandle;
 use crate::{app_paths, runtime_log};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(not(windows))]
@@ -178,6 +178,9 @@ struct LanguageCatalogItem {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExternalTranslationRequest {
+    pub style: String,
+    pub performance: String,
+    pub no_history: bool,
     pub protocol_version: u32,
     pub request_id: String,
     pub action: String,
@@ -237,6 +240,10 @@ impl Default for ExternalTranslationRequest {
 
 #[derive(Debug, Deserialize)]
 struct ExternalTranslationResponse {
+    #[serde(default)]
+    revision: Option<String>,
+    #[serde(default)]
+    terms: Vec<Term>,
     ok: bool,
     #[serde(default)]
     request_id: String,
@@ -304,7 +311,7 @@ pub struct TranslatorStatusSnapshot {
 pub struct TranslationCallbackEvent {
     #[serde(rename = "event")]
     pub event_name: String,
-    request_id: String,
+    pub request_id: String,
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
@@ -439,6 +446,9 @@ impl ExternalTranslationRequest {
                 GENERATION.fetch_add(1, SessionOrdering::Relaxed)
             },
             bypass_cache: false,
+            style: String::new(),
+            performance: String::new(),
+            no_history: true,
             ephemeral: false,
             stream_preview: false,
             duplex: false,
@@ -794,12 +804,44 @@ pub fn add_glossary_term(
     request.target = target_language.to_string();
     request.glossary_source = Some(source.to_string());
     request.glossary_translation = Some(translation.to_string());
+    #[cfg(windows)]
+    let response = if pipe_available() {
+        send_request_once_for_response(&request)?
+    } else {
+        send_request_for_response(&request)?
+    };
+    #[cfg(not(windows))]
     let response = send_request_for_response(&request)?;
     let target = response
         .target_language
         .unwrap_or_else(|| target_language.to_string());
     let count = response.count.unwrap_or(0);
     Ok(format!("已加入 {target} 术语表（当前共 {count} 条）"))
+}
+
+#[cfg(windows)]
+pub fn present_preview(
+    mut request: ExternalTranslationRequest,
+    result: String,
+) -> Result<(), String> {
+    let old_id = request.request_id.clone();
+    request.request_id = fresh_request_id();
+    request.action = "present_preview".into();
+    request.presentation = "compact".into();
+    request.target_hwnd = None;
+    request.target_process_id = None;
+    request.reply_pipe = None;
+    request.duplex = false;
+    let mut value = serde_json::to_value(&request).map_err(|e| e.to_string())?;
+    value["preview_text"] = result.into();
+    if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() >= 1024 * 1024 {
+        return present_result(&old_id);
+    }
+    match send_pipe_json(&request, &value) {
+        Ok(_) => Ok(()),
+        Err(e) if e.contains("不支持") => present_result(&old_id),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn present_result(id: &str) -> Result<(), String> {
@@ -836,77 +878,6 @@ pub fn preferred_result_action() -> String {
     .to_string()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AppTranslationPreference {
-    pub language: String,
-    pub action: String,
-}
-
-pub fn app_preferences_path() -> PathBuf {
-    app_paths::local_data_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("translation-apps.json")
-}
-
-pub fn load_app_preferences() -> BTreeMap<String, AppTranslationPreference> {
-    std::fs::read(app_preferences_path())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-pub fn save_app_preference(
-    exe: &str,
-    preference: Option<AppTranslationPreference>,
-) -> Result<(), String> {
-    use fs2::FileExt;
-    let path = app_preferences_path();
-    let parent = path
-        .parent()
-        .ok_or("Preference path has no parent directory")?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("创建偏好目录失败：{e}"))?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .map_err(|e| format!("打开偏好锁文件失败：{e}"))?;
-    lock.lock_exclusive()
-        .map_err(|e| format!("锁定应用偏好失败：{e}"))?;
-    let mut values = load_app_preferences();
-    if let Some(value) = preference {
-        values.insert(exe.to_owned(), value);
-    } else {
-        values.remove(exe);
-    }
-    let temporary = path.with_extension("tmp");
-    let encoded =
-        serde_json::to_vec_pretty(&values).map_err(|e| format!("序列化应用偏好失败：{e}"))?;
-    std::fs::write(&temporary, encoded).map_err(|e| format!("写入应用偏好失败：{e}"))?;
-    std::fs::rename(temporary, path).map_err(|e| format!("保存应用偏好失败：{e}"))
-}
-
-pub fn clear_app_preferences() -> Result<(), String> {
-    use fs2::FileExt;
-    let path = app_preferences_path();
-    let Some(parent) = path.parent() else {
-        return Ok(());
-    };
-    std::fs::create_dir_all(parent).map_err(|e| format!("创建偏好目录失败：{e}"))?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .map_err(|e| format!("打开偏好锁文件失败：{e}"))?;
-    lock.lock_exclusive()
-        .map_err(|e| format!("锁定应用偏好失败：{e}"))?;
-    if path.exists() {
-        std::fs::remove_file(path).map_err(|e| format!("清空应用偏好失败：{e}"))?;
-    }
-    Ok(())
-}
-
 fn continuous_mode_flag_path() -> PathBuf {
     app_paths::local_data_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -920,6 +891,7 @@ pub fn continuous_translate_enabled() -> bool {
 pub fn set_continuous_translate_enabled(enabled: bool) -> Result<(), String> {
     let path = continuous_mode_flag_path();
     if enabled {
+        preload_translator_async();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -1321,7 +1293,9 @@ enum DuplexOutcome {
 }
 
 #[cfg(windows)]
-fn open_request_pipe_with_autostart() -> Result<(OwnedWinHandle, &'static str), String> {
+fn open_request_pipe_with_autostart(
+    stop: &AtomicBool,
+) -> Result<(OwnedWinHandle, &'static str), String> {
     let try_open = |pipe_str: &str| -> Result<OwnedWinHandle, String> {
         let mut pipe_name: Vec<u16> = pipe_str.encode_utf16().collect();
         pipe_name.push(0);
@@ -1358,9 +1332,12 @@ fn open_request_pipe_with_autostart() -> Result<(OwnedWinHandle, &'static str), 
     }
     let path = translator_path()
         .ok_or_else(|| "未找到翻译程序；请安装 HY-MT2 或在翻译设置中选择程序路径。".to_string())?;
+    if stop.load(SessionOrdering::Acquire) {
+        return Err("已取消".into());
+    }
     spawn_translator(&path)?;
     let started = Instant::now();
-    while started.elapsed() < CONNECT_TIMEOUT {
+    while started.elapsed() < CONNECT_TIMEOUT && !stop.load(SessionOrdering::Acquire) {
         thread::sleep(Duration::from_millis(120));
         let pipe_str = request_pipe_path();
         if let Ok(handle) = try_open(pipe_str) {
@@ -1373,10 +1350,10 @@ fn open_request_pipe_with_autostart() -> Result<(OwnedWinHandle, &'static str), 
 #[cfg(windows)]
 fn run_duplex_preview_stream(
     mut request: ExternalTranslationRequest,
-    tx: &mpsc::Sender<TranslationCallbackEvent>,
-    stop: &Arc<AtomicBool>,
+    tx: &PreviewSender,
+    stop: &AtomicBool,
 ) -> DuplexOutcome {
-    let (handle, pipe_str) = match open_request_pipe_with_autostart() {
+    let (handle, pipe_str) = match open_request_pipe_with_autostart(stop) {
         Ok(pair) => pair,
         Err(error) => return DuplexOutcome::Failed(error),
     };
@@ -1556,7 +1533,7 @@ fn run_duplex_preview_stream(
             event.event_name.as_str(),
             "completed" | "failed" | "cancelled"
         );
-        let _ = tx.send(event);
+        tx.send(event);
         if terminal {
             return DuplexOutcome::Done;
         }
@@ -1567,9 +1544,16 @@ fn run_duplex_preview_stream(
 /// on HY-MT2 and falls back to v2 callback pipes for older builds / WinTranslator.
 #[cfg(windows)]
 pub fn preview_stream(
-    mut request: ExternalTranslationRequest,
+    request: ExternalTranslationRequest,
 ) -> (mpsc::Receiver<TranslationCallbackEvent>, Arc<AtomicBool>) {
-    let (tx, rx) = mpsc::channel();
+    preview_stream_notify(request, || {})
+}
+#[cfg(windows)]
+pub fn preview_stream_notify(
+    mut request: ExternalTranslationRequest,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> (mpsc::Receiver<TranslationCallbackEvent>, Arc<AtomicBool>) {
+    let (sender, rx) = mpsc::sync_channel(4);
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = stop.clone();
     request.result_action = "show".into();
@@ -1577,6 +1561,28 @@ pub fn preview_stream(
     request.presentation = "background".into();
     request.stream_preview = true;
     thread::spawn(move || {
+        let key = cache_key(&request);
+        let tx = PreviewSender {
+            sender,
+            wake: Arc::new(wake),
+            terminal_only: false,
+            key,
+        };
+        if worker_stop.load(SessionOrdering::Acquire) {
+            return;
+        }
+        if let Some(key) = &tx.key {
+            let hit = HOT.lock().ok().and_then(|mut c| {
+                let i = c.iter().position(|(k, _)| k == key)?;
+                c.remove(i).map(|(_, v)| v)
+            });
+            if !request.bypass_cache {
+                if let Some(event) = hit {
+                    tx.send(event);
+                    return;
+                }
+            }
+        }
         match run_duplex_preview_stream(request.clone(), &tx, &worker_stop) {
             DuplexOutcome::Done => return,
             DuplexOutcome::Failed(error) => {
@@ -1584,7 +1590,7 @@ pub fn preview_stream(
                 if let Ok(event) = serde_json::from_value(serde_json::json!({
                     "event": "failed", "request_id": request.request_id, "message": error,
                 })) {
-                    let _ = tx.send(event);
+                    tx.send(event);
                 }
                 return;
             }
@@ -1605,7 +1611,7 @@ pub fn preview_stream(
                 listener_request.clone(),
                 ready_tx,
                 |event| {
-                    let _ = events.send(event.clone());
+                    events.send(event.clone());
                 },
                 listener_stop,
             );
@@ -1631,7 +1637,7 @@ pub fn preview_stream(
             if let Ok(event) = serde_json::from_value(serde_json::json!({
                 "event": "failed", "request_id": request.request_id, "message": error,
             })) {
-                let _ = tx.send(event);
+                tx.send(event);
             }
         }
     });
@@ -1967,7 +1973,15 @@ fn send_request_once(request: &ExternalTranslationRequest) -> Result<(), String>
 fn send_request_once_for_response(
     request: &ExternalTranslationRequest,
 ) -> Result<ExternalTranslationResponse, String> {
-    let mut payload = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    send_pipe_json(request, request)
+}
+
+#[cfg(windows)]
+fn send_pipe_json(
+    request: &ExternalTranslationRequest,
+    value: &impl Serialize,
+) -> Result<ExternalTranslationResponse, String> {
+    let mut payload = serde_json::to_vec(value).map_err(|error| error.to_string())?;
     payload.push(b'\n');
     let mut pipe_name = request_pipe_path().encode_utf16().collect::<Vec<_>>();
     pipe_name.push(0);
@@ -2332,4 +2346,52 @@ mod live_tests {
         }
         assert!(names.iter().any(|event| event == "started"));
     }
+}
+
+#[path = "hy2.rs"]
+mod hy2;
+pub use hy2::*;
+
+/// Runs on a module-pinned TSF background worker. No detached Rust work may outlive the DLL.
+#[cfg(windows)]
+pub fn inline_translation(
+    text: String,
+    target: isize,
+    language: String,
+    stop: &AtomicBool,
+) -> Option<String> {
+    if stop.load(SessionOrdering::Acquire) || privacy_block_reason_for_window(target).is_some() {
+        return None;
+    }
+    let prefs = TranslationPrefs::load();
+    if !prefs.inline
+        || unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } != target
+    {
+        return None;
+    }
+    let mut r = ExternalTranslationRequest::new(text, "kaixin-inline");
+    r.style = prefs.style;
+    if !language.is_empty() {
+        r.target = language;
+    }
+    r.target_hwnd = Some(target);
+    r.target_process_id = process_id_for_window(target);
+    r.session = format!("inline-{}-{target}", std::process::id());
+    r.presentation = "background".into();
+    r.no_history = true;
+    r.generation = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    let (sender, rx) = mpsc::sync_channel(4);
+    let tx = PreviewSender {
+        sender,
+        wake: Arc::new(|| {}),
+        key: None,
+        terminal_only: true,
+    };
+    if !matches!(run_duplex_preview_stream(r, &tx, stop), DuplexOutcome::Done) {
+        return None;
+    }
+    rx.try_iter()
+        .find(|e| e.event_name == "completed")?
+        .text
+        .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))
 }

@@ -25,8 +25,8 @@ SHORT_REJECTIONS = {
     for reason, phrases in SHORT_POLICY["rejected_groups"].items()
     for phrase in phrases
 }
-if any(not 3 <= len(phrase) <= 5 for phrase in SHORT_REJECTIONS):
-    raise ValueError("Short-phrase review contains an entry outside three to five characters")
+if any(not 2 <= len(phrase) <= 5 for phrase in SHORT_REJECTIONS):
+    raise ValueError("Short-phrase review contains an entry outside two to five characters")
 REJECTED_PHRASES = {**POLICY.get("rejected_phrases", {}), **SHORT_REJECTIONS}
 SPELLING_CORRECTIONS = {rule["phrase"]: rule for rule in POLICY.get("spelling_corrections", [])}
 RETAINED_READINGS = {

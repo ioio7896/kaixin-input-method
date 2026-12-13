@@ -174,6 +174,11 @@ typedef struct KxTranslationRequestParams {
 bool kx_tip_translation_response_accepted(const uint8_t* resp, size_t resp_len,
                                           const uint8_t* expected_id, size_t expected_id_len,
                                           bool require_hy_mt);
+void* kx_inline_new();
+void kx_inline_cancel(const void* token);
+void kx_inline_free(void* token);
+void kx_inline_translate(const void* token, const uint16_t* text, size_t len, intptr_t hwnd,
+                         const uint16_t* lang, size_t lang_len, KxUtf16Sink sink, void* ctx);
 bool kx_tip_build_translation_request_json(const KxTranslationRequestParams* params,
                                            KxBytesSink sink, void* ctx);
 

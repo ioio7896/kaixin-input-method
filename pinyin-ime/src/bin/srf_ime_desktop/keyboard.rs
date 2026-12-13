@@ -318,13 +318,13 @@ impl KeyboardApp {
                                 .size(13.0)
                                 .strong()
                                 .color(if selected {
-                                    palette.accent_text
+                                    palette.primary_text()
                                 } else {
                                     palette.text
                                 }),
                         )
                         .fill(if selected {
-                            palette.accent
+                            palette.primary_fill()
                         } else {
                             palette.control_bg
                         })
@@ -1356,7 +1356,11 @@ fn key_colors(
         KeyTone::Vowel => (palette.info_soft, palette.border, palette.text),
         KeyTone::Modifier => (palette.control_bg, palette.border, palette.text),
         KeyTone::Punctuation => (palette.surface_alt, palette.border_subtle, palette.text),
-        KeyTone::Accent => (palette.accent, palette.accent, palette.accent_text),
+        KeyTone::Accent => (
+            palette.primary_fill(),
+            palette.primary_fill(),
+            palette.primary_text(),
+        ),
     }
 }
 

@@ -427,3 +427,57 @@ mod tests {
         assert!(build_translation_request_json(&bad_params).is_none());
     }
 }
+
+#[cfg(windows)]
+mod inline {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[no_mangle]
+    pub extern "C" fn kx_inline_new() -> *mut AtomicBool {
+        Box::into_raw(Box::new(AtomicBool::new(false)))
+    }
+    // The owning C++ shared pointer holds the token through the worker callback.
+    #[no_mangle]
+    pub unsafe extern "C" fn kx_inline_cancel(p: *const AtomicBool) {
+        if let Some(stop) = unsafe { p.as_ref() } {
+            stop.store(true, Ordering::Release);
+        }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn kx_inline_free(p: *mut AtomicBool) {
+        if !p.is_null() {
+            drop(unsafe { Box::from_raw(p) });
+        }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn kx_inline_translate(
+        p: *const AtomicBool,
+        text: *const u16,
+        len: usize,
+        hwnd: isize,
+        lang: *const u16,
+        lang_len: usize,
+        sink: crate::KxUtf16Sink,
+        ctx: *mut c_void,
+    ) {
+        ffi_guard((), || {
+            let Some(stop) = (unsafe { p.as_ref() }) else {
+                return;
+            };
+            let Some(src) = (unsafe { slice_from_raw(text, len) }) else {
+                return;
+            };
+            let Some(language) = (unsafe { slice_from_raw(lang, lang_len) }) else {
+                return;
+            };
+            if let Some(value) = kaixin_translate::external_translation::inline_translation(
+                String::from_utf16_lossy(src),
+                hwnd,
+                String::from_utf16_lossy(language),
+                stop,
+            ) {
+                crate::emit_utf16_str(sink, ctx, &value);
+            }
+        })
+    }
+}

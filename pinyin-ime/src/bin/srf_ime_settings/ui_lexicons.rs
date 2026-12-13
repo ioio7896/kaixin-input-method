@@ -84,6 +84,89 @@ pub(super) fn user_lexicon_controls(ui: &mut egui::Ui, app: &mut SettingsApp) {
             }
         },
     );
+    ui.collapsing("HY2 术语表 · 手动同步", |ui| {
+        ui.label(
+            "填写上方短语和下方英文译名，仅同步选中的词条。导入到短语框后填写编码并点击添加。",
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                TextEdit::singleline(&mut app.hy.term)
+                    .hint_text("英文译名")
+                    .desired_width(140.),
+            );
+            if ui
+                .add_enabled(
+                    !app.user_phrase_text.trim().is_empty()
+                        && !app.hy.term.trim().is_empty()
+                        && app.translation_check_rx.is_none(),
+                    egui::Button::new("写入 HY2"),
+                )
+                .clicked()
+            {
+                let (src, dst) = (app.user_phrase_text.clone(), app.hy.term.clone());
+                let (tx, rx) = mpsc::channel();
+                app.translation_check_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(
+                        external_translation::add_glossary_term("en", &src, &dst)
+                            .unwrap_or_else(|e| e),
+                    );
+                });
+            }
+            if ui
+                .add_enabled(
+                    app.hy.term_rx.is_none(),
+                    egui::Button::new("读取 HY2 术语表"),
+                )
+                .clicked()
+            {
+                let (tx, rx) = mpsc::channel();
+                app.hy.term_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(external_translation::terms());
+                });
+            }
+        });
+        if let Some(Ok(result)) = app.hy.term_rx.as_ref().map(|rx| rx.try_recv()) {
+            app.hy.term_rx = None;
+            match result {
+                Ok(items) => {
+                    app.status = format!("读取 {} 条术语", items.len());
+                    app.hy.terms = items;
+                }
+                Err(e) => app.status = e,
+            }
+        }
+        if app.hy.term_rx.is_some() {
+            ui.spinner();
+        }
+        if !app.hy.terms.is_empty() {
+            ui.add(TextEdit::singleline(&mut app.hy.search).hint_text("查找原文或译文"));
+            egui::ScrollArea::vertical()
+                .id_salt("hyterms")
+                .max_height(160.)
+                .show(ui, |ui| {
+                    for term in app.hy.terms.iter().filter(|t| {
+                        t.source.contains(&app.hy.search) || t.translation.contains(&app.hy.search)
+                    }) {
+                        if ui
+                            .button(format!(
+                                "{} → {}  ·  {}",
+                                term.source, term.translation, term.language
+                            ))
+                            .clicked()
+                        {
+                            app.user_phrase_text = term.source.clone();
+                            app.hy.term = if term.language == "English" {
+                                term.translation.clone()
+                            } else {
+                                String::new()
+                            };
+                        }
+                    }
+                });
+        }
+    });
     setting_path_row(
         ui,
         "永远不学",

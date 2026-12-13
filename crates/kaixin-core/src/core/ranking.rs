@@ -1071,6 +1071,9 @@ impl PinyinEngine {
         current_key: &str,
         ranked: &mut [RankedCandidate],
     ) -> bool {
+        if self.last_lookup.as_ref().is_none_or(|last| last.key == current_key) {
+            return false;
+        }
         let mut changed = false;
         for candidate in ranked {
             let bonus = stability_bonus_from_state(
@@ -1091,6 +1094,9 @@ impl PinyinEngine {
         current_key: &str,
         ranked: &mut [RankedCandidate],
     ) -> bool {
+        if self.last_lookup.as_ref().is_none_or(|last| last.key == current_key) {
+            return false;
+        }
         let mut changed = false;
         for candidate in ranked {
             let bonus = stability_bonus_from_state(
@@ -1115,7 +1121,8 @@ fn stability_bonus_from_state(
     let Some(prev) = previous else {
         return 0.0;
     };
-    if current_key.is_empty() || prev.key.is_empty() {
+    // Stability is for edits, not duplicate refreshes of the same reading.
+    if current_key.is_empty() || prev.key.is_empty() || current_key == prev.key {
         return 0.0;
     }
     let Some(prev_rank) = prev
@@ -1459,8 +1466,16 @@ pub(super) fn merge_user_entries<'a>(
     let hotword_prefs = user_hotword_prefs::get_user_hotword_prefs();
     for (rank, entry) in entries.take(limit).enumerate() {
         let phrase_chars = phrase_char_count(&entry.phrase);
-        let exact_hotword =
-            is_exact_user_hotword(entry, meta, phrase_chars, exact_hotword_syllables);
+        // Old prefix/suffix guesses were stored as weak exact entries.
+        // Keep them recoverable without giving them the recent hotword boost.
+        let weak_short = meta == Some(USER_CANDIDATE_META)
+            && (2..=4).contains(&phrase_chars)
+            && !entry.pinned
+            && entry.observation_count > 0
+            && entry.selection_count == 0
+            && source_lexicon.is_some_and(|lex| lex.phrase_frequency(&entry.phrase) == 0);
+        let exact_hotword = !weak_short
+            && is_exact_user_hotword(entry, meta, phrase_chars, exact_hotword_syllables);
         let mut trust = user_entry_lexicon_trust(entry, now, source_lexicon);
         if exact_hotword {
             trust = if phrase_chars == 1 {
@@ -1475,7 +1490,8 @@ pub(super) fn merge_user_entries<'a>(
             effective_bonus_base *= hotword_prefs.exact_bonus_scale;
             learned_bonus *= hotword_prefs.signal_scale;
         }
-        let confidence_scale = entry.suggestion_score_scale();
+        let confidence_scale = entry.suggestion_score_scale()
+            * if weak_short { 0.25 } else { 1.0 };
         effective_bonus_base *= confidence_scale;
         learned_bonus *= confidence_scale;
         let effective_bonus = if entry.is_pinned_exact_input() {

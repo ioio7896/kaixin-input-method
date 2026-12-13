@@ -7,29 +7,29 @@ struct CandidateColors {
   COLORREF headerBgTo = CLR_INVALID;  // Gradient end color
   COLORREF border = RGB(214, 209, 201);
   COLORREF divider = CLR_INVALID;  // Divider line color
-  COLORREF itemBg = RGB(255, 255, 255);
-  COLORREF itemBorder = RGB(229, 224, 216);
+  COLORREF itemBg = RGB(252, 250, 247);
+  COLORREF itemBorder = RGB(242, 239, 234);
   COLORREF hoverBg = RGB(255, 241, 232);
   COLORREF hoverText = CLR_INVALID;
   COLORREF hoverBorder = RGB(233, 190, 167);
   COLORREF selectedBg = RGB(255, 226, 208);
   COLORREF selectedBorder = RGB(196, 58, 0);
   COLORREF pressedBg = RGB(255, 212, 186);
-  COLORREF pressedBorder = RGB(169, 54, 8);
+  COLORREF pressedBorder = RGB(219, 188, 169);
   COLORREF text = RGB(24, 25, 26);
   COLORREF mutedText = RGB(98, 95, 89);
   COLORREF selectedText = RGB(24, 25, 26);
   COLORREF selectedMutedText = RGB(85, 73, 65);
   COLORREF selectedOutline = RGB(196, 58, 0);
-  COLORREF badgeBg = RGB(243, 240, 235);
-  COLORREF badgeBorder = RGB(214, 209, 201);
+  COLORREF badgeBg = RGB(252, 250, 247);
+  COLORREF badgeBorder = RGB(242, 239, 234);
   COLORREF badgeText = RGB(80, 74, 69);
   COLORREF chipBg = RGB(252, 250, 247);
   COLORREF chipBorder = RGB(229, 224, 216);
   COLORREF chipText = RGB(98, 95, 89);
   COLORREF chipActiveBg = RGB(255, 226, 208);
-  COLORREF chipActiveBorder = RGB(196, 58, 0);
-  COLORREF chipActiveText = RGB(143, 52, 11);
+  COLORREF chipActiveBorder = RGB(230, 201, 185);
+  COLORREF chipActiveText = RGB(85, 73, 65);
   float borderOpacity = 0.86f;
   float dividerOpacity = 0.48f;
   float shadowOpacity = 0.08f;
@@ -187,6 +187,7 @@ CandidateColors ResolveColors(const SrfUIStyle& style,
   } else {
     // Light: divider defaults
     colors.divider = RGB(229, 224, 216);
+    colors.dividerOpacity = 0.20f;
     colors.selectedOutline = RGB(196, 58, 0);
   }
 

@@ -2,7 +2,7 @@
 //! Runs as a single persistent warm window accepting handoffs over a current-user named pipe.
 use eframe::egui;
 use pinyin_ime::{
-    external_translation as bridge, tool_prefs, ui_theme, win_handle::OwnedWinHandle, win_paste,
+    external_translation as bridge, ui_theme, win_handle::OwnedWinHandle, win_paste,
     win_single_instance, windows_security::LocalLogonPipeSecurity,
 };
 use std::{
@@ -202,8 +202,8 @@ fn clamp_position_for_window(hwnd: isize, screen_x: i32, screen_y: i32) -> Optio
         } else {
             1.0
         };
-        let w = (540.0 * scale) as i32;
-        let h = (460.0 * scale) as i32;
+        let w = (560.0 * scale) as i32;
+        let h = (500.0 * scale) as i32;
         let x = screen_x
             .max(info.rcWork.left)
             .min((info.rcWork.right - w).max(info.rcWork.left));
@@ -241,25 +241,14 @@ fn compute_anchor_position(hwnd: isize, explicit_caret: Option<[i32; 4]>) -> Opt
 }
 
 fn apply_saved_theme(ctx: &egui::Context) {
-    let style = ui_theme::UiDesignStyle::from_config(&tool_prefs::ui_design_style());
-    ui_theme::set_active_design_style(style);
+    ui_theme::sync_theme_from_prefs(ctx);
     ui_theme::apply_tool_style(ctx);
-    let pref = tool_prefs::ui_theme_preference().to_ascii_lowercase();
-    match pref.as_str() {
-        "dark" => ctx.set_theme(egui::Theme::Dark),
-        "system" => {
-            // Fall back to system theme when supported; otherwise light.
-            if let Some(system_theme) = ctx.system_theme() {
-                ctx.set_theme(system_theme);
-            } else {
-                ctx.set_theme(egui::Theme::Light);
-            }
-        }
-        _ => ctx.set_theme(egui::Theme::Light),
-    }
 }
 
-fn spawn_control_pipe_listener(tx: mpsc::Sender<bridge::ExternalTranslationRequest>) {
+fn spawn_control_pipe_listener(
+    tx: mpsc::SyncSender<bridge::ExternalTranslationRequest>,
+    ctx: egui::Context,
+) {
     std::thread::Builder::new()
         .name("kaixin-preview-control".into())
         .spawn(move || {
@@ -375,6 +364,7 @@ fn spawn_control_pipe_listener(tx: mpsc::Sender<bridge::ExternalTranslationReque
                     if tx.send(req).is_err() {
                         return;
                     }
+                    ctx.request_repaint();
                 }
             }
         })
@@ -399,9 +389,17 @@ struct Preview {
     target: isize,
     original: Option<Caret>,
     unsafe_target: bool,
-    exe: String,
+    ctx: egui::Context,
+    prefs: bridge::TranslationPrefs,
+    started: Instant,
+    elapsed: u128,
+    edited_at: Option<Instant>,
+    initial: String,
+    pending: Option<Receiver<Result<String, String>>>,
+    presenting: Option<Receiver<Result<(), String>>>,
+    expanded: bool,
+    auto_pending: bool,
     action: String,
-    remember: bool,
     language_switched: bool,
     language_filter: String,
     source_window: isize,
@@ -427,6 +425,7 @@ impl Preview {
         instance_guard: win_single_instance::SingleInstanceGuard,
         incoming: Receiver<bridge::ExternalTranslationRequest>,
         initial_request: bridge::ExternalTranslationRequest,
+        ctx: egui::Context,
     ) -> Self {
         let (_dummy_tx, dummy_rx) = mpsc::channel();
         let mut preview = Self {
@@ -447,9 +446,17 @@ impl Preview {
             target: 0,
             original: None,
             unsafe_target: false,
-            exe: String::new(),
+            ctx,
+            prefs: Default::default(),
+            started: Instant::now(),
+            elapsed: 0,
+            edited_at: None,
+            initial: String::new(),
+            pending: None,
+            presenting: None,
+            expanded: false,
+            auto_pending: false,
             action: "show".into(),
-            remember: false,
             language_switched: false,
             language_filter: String::new(),
             source_window: 0,
@@ -474,38 +481,31 @@ impl Preview {
         self.stop.store(true, Ordering::Release);
         self.hooks = None;
 
-        // Wait briefly for triggering modifier keys to be released (up to 150ms max).
-        for _ in 0..15 {
-            if ![0x10, 0x11, 0x12, 0x0D]
-                .iter()
-                .any(|key| unsafe { GetAsyncKeyState(*key) } < 0)
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-
         let target = request.target_hwnd.unwrap_or(0);
         // Stable session key (without temporary process PID) so HY2 deduplicates & cancels old tasks.
         request.session = format!("kaixin-preview-{}-{target}", request.origin);
 
         let original = caret(target);
-        let exe = bridge::process_image_path_for_window(target);
-        let saved = if exe.is_empty() {
-            None
+        self.prefs = bridge::TranslationPrefs::load();
+        self.initial = request.text.clone();
+        let term = request.origin == "kaixin-ime-term";
+        self.expanded = term || !self.prefs.compact || request.text.chars().count() > 140;
+        self.pending = None;
+        self.presenting = None;
+        request.style = self.prefs.style.clone();
+        request.no_history = !self.prefs.history;
+        let action = if term {
+            "show".into()
+        } else if self.prefs.bilingual {
+            "bilingual".to_string()
         } else {
-            bridge::load_app_preferences().get(&exe).cloned()
+            request.result_action.clone()
         };
-        let mut action = request.result_action.clone();
-        if let Some(value) = &saved {
-            if request.target == "auto-opposite" || !request.origin.contains("vv-") {
-                request.target = value.language.clone();
-            }
-            action = value.action.clone();
-        }
+        self.resize();
         let target_valid = target != 0 && unsafe { IsWindow(target) } != 0;
         let is_ocr = request.origin.contains("ocr");
-        let unsafe_target = !target_valid
+        let unsafe_target = term
+            || !target_valid
             || (!is_ocr && unsafe { GetForegroundWindow() } != target)
             || (original.is_some() && caret(target) != original);
         let source_window = if is_ocr {
@@ -517,13 +517,11 @@ impl Preview {
         self.target = target;
         self.original = original;
         self.unsafe_target = unsafe_target;
-        self.exe = exe;
         self.action = action;
-        self.remember = saved.is_some();
         self.source_window = source_window;
         self.language_switched = false;
         self.language_filter.clear();
-        self.show_glossary_editor = false;
+        self.show_glossary_editor = term;
         self.glossary_source = request.text.trim().chars().take(80).collect();
         self.glossary_translation.clear();
         self.continuous_mode = bridge::continuous_translate_enabled();
@@ -531,6 +529,16 @@ impl Preview {
         self.visible = true;
         self.hidden_since = None;
         self.hooks = Some(InputHooks::install(target));
+        if let Some(reason) = bridge::privacy_block_reason_for_window(target) {
+            self.stop.store(true, Ordering::Release);
+            self.result.clear();
+            self.done = true;
+            self.completed = false;
+            self.auto_pending = false;
+            self.status = reason;
+            self.hide(&self.ctx.clone());
+            return;
+        }
 
         if let Some(ctx) = ctx {
             apply_saved_theme(ctx);
@@ -547,17 +555,46 @@ impl Preview {
         self.stop.store(true, Ordering::Release);
         self.hooks = None;
         self.visible = false;
+        self.auto_pending = false;
+        self.edited_at = None;
+        self.pending = None;
+        self.presenting = None;
+        self.events = mpsc::channel().1;
+        self.result.clear();
+        self.request.text.clear();
+        self.initial.clear();
+        self.glossary_source.clear();
+        self.glossary_translation.clear();
         self.hidden_since = Some(Instant::now());
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
     }
 
+    fn resize(&self) {
+        let size = if self.expanded {
+            [560., 500.]
+        } else {
+            [520., 380.]
+        };
+        self.ctx
+            .send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+    }
+
     fn start(&mut self, bypass_cache: bool) {
+        KEY_READY.store(false, Ordering::Release);
+        self.auto_pending = false;
+        self.presenting = None;
+        self.edited_at = None;
+        self.started = Instant::now();
+        self.elapsed = 0;
+        self.glossary_source = self.request.text.trim().chars().take(80).collect();
+        let ctx = self.ctx.clone();
         self.stop.store(true, Ordering::Release);
         self.request.request_id = bridge::fresh_request_id();
         self.generation = next_preview_generation(self.generation, unsafe { GetTickCount64() });
         self.request.generation = self.generation;
         self.request.bypass_cache = bypass_cache;
-        (self.events, self.stop) = bridge::preview_stream(self.request.clone());
+        (self.events, self.stop) =
+            bridge::preview_stream_notify(self.request.clone(), move || ctx.request_repaint());
         self.result.clear();
         self.done = false;
         self.completed = false;
@@ -594,7 +631,8 @@ impl Preview {
     }
 
     fn insert_text(&mut self, text: &str) -> Result<(), String> {
-        if !self.can_insert() {
+        self.guard();
+        if text.trim().is_empty() || KEY_CANCEL.load(Ordering::Acquire) || !self.can_insert() {
             return Err("编辑位置已变化或目标窗口不可用，请复制译文后手动粘贴。".into());
         }
         if bridge::process_id_for_window(self.target) != self.request.target_process_id {
@@ -664,14 +702,55 @@ impl eframe::App for Preview {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 return;
             }
-            ctx.request_repaint_after(Duration::from_millis(120));
+            ctx.request_repaint_after(
+                IDLE_EXIT_TIMEOUT
+                    .saturating_sub(self.hidden_since.map(|t| t.elapsed()).unwrap_or_default()),
+            );
             return;
         }
 
+        if KEY_CANCEL.swap(false, Ordering::AcqRel)
+            || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.hide(ctx);
+            return;
+        }
+
+        if let Some(t) = self.edited_at {
+            if t.elapsed() >= Duration::from_millis(self.prefs.delay.clamp(100, 1000))
+                && !self.request.text.trim().is_empty()
+            {
+                self.start(false);
+            }
+        }
+        if let Some(Ok(result)) = self.pending.as_ref().map(|rx| rx.try_recv()) {
+            self.pending = None;
+            match result {
+                Ok(msg) => {
+                    self.status = msg;
+                    self.show_glossary_editor = false;
+                }
+                Err(e) => self.status = e,
+            }
+        }
+        if let Some(Ok(result)) = self.presenting.as_ref().map(|rx| rx.try_recv()) {
+            self.presenting = None;
+            match result {
+                Ok(()) => {
+                    self.hide(ctx);
+                    return;
+                }
+                Err(e) => self.status = format!("无法打开 HY2：{e}"),
+            }
+        }
         let confirm_key = KEY_CONFIRM.swap(false, Ordering::AcqRel);
         self.guard();
 
         while let Ok(event) = self.events.try_recv() {
+            if self.edited_at.is_some() {
+                continue;
+            }
+            self.request.request_id = event.request_id.clone();
             if let Some(msg) = event.message.clone().filter(|m| !m.is_empty()) {
                 self.status = msg;
             }
@@ -689,6 +768,11 @@ impl eframe::App for Preview {
                 "completed" => {
                     self.result = event.text.unwrap_or_default();
                     self.done = true;
+                    self.elapsed = self.started.elapsed().as_millis();
+                    if self.result.trim().is_empty() {
+                        self.status = "译文为空，请重试或插入原文".into();
+                        continue;
+                    }
                     self.completed = true;
                     self.streaming_preview = false;
                     self.glossary_translation = self.result.trim().chars().take(80).collect();
@@ -697,24 +781,7 @@ impl eframe::App for Preview {
                     } else {
                         "翻译完成，可复制译文后手动粘贴；Esc 关闭".into()
                     };
-                    let automatic =
-                        !self.language_switched && clipboard_sequence() == self.clipboard;
-                    if self.action == "copy" && automatic {
-                        self.copy(false);
-                    }
-                    if self.action == "paste" && automatic {
-                        let text = self.result.clone();
-                        match self.insert_text(&text) {
-                            Ok(()) => {
-                                self.hide(ctx);
-                                return;
-                            }
-                            Err(error) => self.status = error,
-                        }
-                    }
-                    if !automatic && self.action != "show" {
-                        self.status = "语言已临时切换或剪贴板已变化，请确认译文后手动操作。".into();
-                    }
+                    self.auto_pending = matches!(self.action.as_str(), "paste" | "copy");
                 }
                 "failed" | "cancelled" => {
                     self.done = true;
@@ -724,13 +791,40 @@ impl eframe::App for Preview {
             }
         }
 
-        if KEY_CANCEL.swap(false, Ordering::AcqRel)
-            || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        if self.auto_pending
+            && !unsafe {
+                [0x10, 0x11, 0x12, 0x0D]
+                    .iter()
+                    .any(|key| GetAsyncKeyState(*key) < 0)
+            }
         {
-            self.hide(ctx);
-            return;
+            self.auto_pending = false;
+            self.guard();
+            if self.language_switched
+                || clipboard_sequence() != self.clipboard
+                || self.unsafe_target
+                || KEY_CANCEL.load(Ordering::Acquire)
+                || self.started.elapsed() > Duration::from_secs(30)
+            {
+                self.status = "输入状态已变化，请手动确认。".into();
+            } else if self.action == "copy" {
+                self.copy(false);
+            } else if self.action == "paste" {
+                match self.insert_text(&self.result.clone()) {
+                    Ok(()) => {
+                        self.hide(ctx);
+                        return;
+                    }
+                    Err(e) => self.status = e,
+                }
+            }
         }
-
+        if !self.done
+            && self.started.elapsed() > Duration::from_secs(3)
+            && self.status.starts_with("正在连接")
+        {
+            self.status = "等待 HY2 启动或加载模型，Esc 可取消".into();
+        }
         let mut confirm_insert = false;
         let mut insert_bilingual = false;
         let mut insert_original = false;
@@ -801,7 +895,10 @@ impl eframe::App for Preview {
                     retry_bypass = true;
                 }
                 if ui
-                    .button("在 HY-MT2 中打开")
+                    .add_enabled(
+                        self.presenting.is_none() && self.completed,
+                        egui::Button::new("在 HY-MT2 中打开"),
+                    )
                     .on_hover_text("在 HY-MT2 桌面主窗口中查看、编辑或保留此译文")
                     .clicked()
                 {
@@ -812,6 +909,7 @@ impl eframe::App for Preview {
             ui.horizontal_wrapped(|ui| {
                 egui::ComboBox::from_id_salt("action")
                     .selected_text(match self.action.as_str() {
+                        "bilingual" => "确认双语输出",
                         "copy" => "完成后复制",
                         "paste" => "完成后粘贴",
                         _ => "预览后确认",
@@ -819,35 +917,43 @@ impl eframe::App for Preview {
                     .show_ui(ui, |ui| {
                         for (v, l) in [
                             ("show", "预览后确认"),
+                            ("bilingual", "确认双语输出"),
                             ("copy", "完成后复制"),
                             ("paste", "完成后粘贴"),
                         ] {
                             ui.selectable_value(&mut self.action, v.into(), l);
                         }
                     });
-                if !self.exe.is_empty() {
-                    let label = std::path::Path::new(&self.exe)
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy();
-                    ui.checkbox(&mut self.remember, format!("记住 {label}"));
-                    if ui.small_button("保存偏好").clicked() {
-                        self.status = match bridge::save_app_preference(
-                            &self.exe,
-                            self.remember.then(|| bridge::AppTranslationPreference {
-                                language: self.request.target.clone(),
-                                action: self.action.clone(),
-                            }),
-                        ) {
-                            Ok(()) => if self.remember {
-                                "已保存此应用的语言和操作"
-                            } else {
-                                "已恢复此应用的全局默认设置"
-                            }
-                            .into(),
-                            Err(e) => format!("保存失败：{e}"),
-                        };
-                    }
+                let before = self.request.style.clone();
+                egui::ComboBox::from_id_salt("style")
+                    .selected_text(
+                        bridge::STYLES
+                            .iter()
+                            .find(|v| v.0 == before)
+                            .map_or("自然", |v| v.1),
+                    )
+                    .show_ui(ui, |ui| {
+                        for &(code, label) in bridge::STYLES {
+                            ui.selectable_value(&mut self.request.style, code.into(), label);
+                        }
+                    });
+                if self.request.style != before {
+                    self.language_switched = true;
+                    switched_language = true;
+                }
+                if ui
+                    .button(if self.expanded {
+                        "收起"
+                    } else {
+                        "展开编辑"
+                    })
+                    .clicked()
+                {
+                    self.expanded = !self.expanded;
+                    self.resize();
+                }
+                if self.completed {
+                    ui.small(format!("{} ms", self.elapsed));
                 }
             });
 
@@ -876,7 +982,31 @@ impl eframe::App for Preview {
                 .max_height(scroll_max)
                 .show(ui, |ui| {
                     ui.small("原文");
-                    ui.add(egui::Label::new(&self.request.text).selectable(true));
+                    if self.expanded {
+                        let changed = ui
+                            .add(
+                                egui::TextEdit::multiline(&mut self.request.text)
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(2),
+                            )
+                            .changed();
+                        let reset = ui.small_button("恢复初始原文").clicked();
+                        if reset {
+                            self.request.text = self.initial.clone();
+                        }
+                        if changed || reset {
+                            self.stop.store(true, Ordering::Release);
+                            self.edited_at = Some(Instant::now());
+                            self.completed = false;
+                            self.done = true;
+                            self.auto_pending = false;
+                            self.language_switched = true;
+                            self.result.clear();
+                            self.status = "编辑后将自动重新翻译".into();
+                        }
+                    } else {
+                        ui.add(egui::Label::new(&self.request.text).selectable(true));
+                    }
                     ui.separator();
                     ui.small(if self.streaming_preview {
                         "译文（流式生成中…）"
@@ -886,10 +1016,25 @@ impl eframe::App for Preview {
                     if self.result.is_empty() && !self.done {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(&self.status);
+                            ui.add(egui::Label::new(&self.status).truncate())
+                                .on_hover_text(&self.status);
                         });
                     } else {
-                        ui.add(egui::Label::new(&self.result).selectable(true));
+                        if self.expanded && self.completed {
+                            if ui
+                                .add(
+                                    egui::TextEdit::multiline(&mut self.result)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(2),
+                                )
+                                .changed()
+                            {
+                                self.glossary_translation =
+                                    self.result.trim().chars().take(80).collect();
+                            }
+                        } else {
+                            ui.add(egui::Label::new(&self.result).selectable(true));
+                        }
                     }
                 });
 
@@ -908,47 +1053,61 @@ impl eframe::App for Preview {
                             .hint_text("固定译法")
                             .desired_width(130.0),
                     );
-                    if ui.small_button("保存术语").clicked() {
-                        match bridge::add_glossary_term(
-                            &self.request.target,
-                            &self.glossary_source,
-                            &self.glossary_translation,
-                        ) {
-                            Ok(msg) => {
-                                self.status = msg;
-                                self.show_glossary_editor = false;
-                            }
-                            Err(err) => self.status = format!("术语保存失败：{err}"),
-                        }
+                    if ui
+                        .add_enabled(self.pending.is_none(), egui::Button::new("保存术语"))
+                        .clicked()
+                    {
+                        let (tx, rx) = mpsc::channel();
+                        self.pending = Some(rx);
+                        let (lang, source, translation) = (
+                            self.request.target.clone(),
+                            self.glossary_source.clone(),
+                            self.glossary_translation.clone(),
+                        );
+                        let ctx = ctx.clone();
+                        std::thread::spawn(move || {
+                            let _ =
+                                tx.send(bridge::add_glossary_term(&lang, &source, &translation));
+                            ctx.request_repaint();
+                        });
                     }
                 });
             }
 
             ui.separator();
-            ui.label(&self.status);
-            if self.unsafe_target {
+            let palette = ui_theme::UiPalette::from_visuals(ui.visuals());
+            ui.add(egui::Label::new(&self.status).truncate())
+                .on_hover_text(&self.status);
+            if self.unsafe_target && self.request.origin != "kaixin-ime-term" {
                 ui.colored_label(
-                    egui::Color32::from_rgb(185, 110, 30),
+                    palette.warning,
                     "输入位置已变化，本次只展示结果，可复制后手动粘贴。",
                 );
             }
             ui.horizontal_wrapped(|ui| {
-                let can_confirm = self.completed && self.can_insert();
+                let can_confirm =
+                    self.completed && !self.result.trim().is_empty() && self.can_insert();
                 confirm_insert = ui
                     .add_enabled(
                         can_confirm,
-                        egui::Button::new(if self.request.replace_selection {
-                            "确认替换 · Enter"
-                        } else {
-                            "插入译文 · Enter"
-                        }),
+                        egui::Button::new(
+                            egui::RichText::new(if self.action == "bilingual" {
+                                "确认双语 · Enter"
+                            } else if self.request.replace_selection {
+                                "确认替换 · Enter"
+                            } else {
+                                "插入译文 · Enter"
+                            })
+                            .color(palette.accent_text),
+                        )
+                        .fill(palette.accent),
                     )
                     .clicked();
                 insert_bilingual = ui
                     .add_enabled(can_confirm, egui::Button::new("双语插入"))
                     .on_hover_text("同时插入原文与译文（换行对照）")
                     .clicked();
-                if self.request.origin.contains("candidate") {
+                if !self.request.replace_selection && self.request.origin != "kaixin-ime-term" {
                     insert_original = ui
                         .add_enabled(self.can_insert(), egui::Button::new("插入原文"))
                         .on_hover_text("恢复插入刚才输入的原中文候选")
@@ -968,6 +1127,8 @@ impl eframe::App for Preview {
                     .clicked()
                 {
                     self.show_glossary_editor = !self.show_glossary_editor;
+                    self.expanded = true;
+                    self.resize();
                 }
                 if ui.button("取消 · Esc").clicked() {
                     self.hide(ctx);
@@ -981,16 +1142,19 @@ impl eframe::App for Preview {
             self.start(true);
         }
 
-        if open_in_hymt {
-            match bridge::present_result(&self.request.request_id) {
-                Ok(()) => {
-                    self.hide(ctx);
-                    return;
-                }
-                Err(err) => {
-                    self.status = format!("无法在 HY-MT2 中打开：{err}");
-                }
-            }
+        if !self.visible {
+            return;
+        }
+        if open_in_hymt && self.completed {
+            let (tx, rx) = mpsc::channel();
+            self.presenting = Some(rx);
+            let request = self.request.clone();
+            let result = self.result.clone();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(bridge::present_preview(request, result));
+                ctx.request_repaint();
+            });
         }
 
         KEY_READY.store(self.completed && self.can_insert(), Ordering::Release);
@@ -1006,7 +1170,14 @@ impl eframe::App for Preview {
             }
         }
 
-        if insert_bilingual && self.completed {
+        if (insert_bilingual
+            || (self.action == "bilingual"
+                && (confirm_insert
+                    || confirm_key
+                    || (!ctx.wants_keyboard_input()
+                        && ctx.input(|i| i.key_pressed(egui::Key::Enter))))))
+            && self.completed
+        {
             let text = format!("{}\n{}", self.request.text.trim(), self.result.trim());
             match self.insert_text(&text) {
                 Ok(()) => {
@@ -1018,6 +1189,7 @@ impl eframe::App for Preview {
         }
 
         if self.completed
+            && self.action != "bilingual"
             && (confirm_insert
                 || confirm_key
                 || (!ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Enter))))
@@ -1032,7 +1204,13 @@ impl eframe::App for Preview {
             }
         }
 
-        ctx.request_repaint_after(Duration::from_millis(45));
+        ctx.request_repaint_after(Duration::from_millis(
+            if self.auto_pending || self.edited_at.is_some() {
+                16
+            } else {
+                60
+            },
+        ));
     }
 }
 
@@ -1059,8 +1237,7 @@ pub fn run() -> Result<(), String> {
         return Err("已有翻译预览实例正在运行，但无法投递请求。".into());
     };
 
-    let (incoming_tx, incoming_rx) = mpsc::channel();
-    spawn_control_pipe_listener(incoming_tx);
+    let (incoming_tx, incoming_rx) = mpsc::sync_channel(4);
 
     let target = request.target_hwnd.unwrap_or(0);
     let mut viewport = egui::ViewportBuilder::default()
@@ -1081,7 +1258,13 @@ pub fn run() -> Result<(), String> {
         Box::new(move |cc| {
             fonts::install_cjk_fonts(&cc.egui_ctx);
             apply_saved_theme(&cc.egui_ctx);
-            Ok(Box::new(Preview::new(instance_guard, incoming_rx, request)))
+            spawn_control_pipe_listener(incoming_tx, cc.egui_ctx.clone());
+            Ok(Box::new(Preview::new(
+                instance_guard,
+                incoming_rx,
+                request,
+                cc.egui_ctx.clone(),
+            )))
         }),
     )
     .map_err(|e| e.to_string())

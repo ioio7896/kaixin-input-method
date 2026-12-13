@@ -627,6 +627,7 @@ pub(super) fn footer_test_app() -> SettingsApp {
         appearance_page: AppearanceSettingsPage::Layout,
         lexicon_page: LexiconSettingsPage::Learning,
         tool_page: ToolSettingsPage::Clipboard,
+        clipboard_panel: Default::default(),
         system_page: SystemSettingsPage::General,
         settings_search: String::new(),
         search_focus_target: None,
@@ -639,10 +640,12 @@ pub(super) fn footer_test_app() -> SettingsApp {
         diagnostics_rx: None,
         performance_export_rx: None,
         translation_check_rx: None,
+            hy:Default::default(),
         applied_style_key: None,
         pending_design_style: None,
         pending_theme_preference: None,
         pending_layout_density: None,
+        last_auto_density: None,
         pending_zoom_scale: None,
         appearance_config_writer: None,
         pending_style_settle_frames: 0,
@@ -757,14 +760,17 @@ fn export_hotkeys_layout_preview() {
         UiDesignStyle::from_config(&std::env::var("KX_SETTINGS_PREVIEW_STYLE").unwrap_or_default());
     pinyin_ime::ui_theme::set_active_design_style(style);
     let ctx = egui::Context::default();
-    ctx.set_theme(if style == UiDesignStyle::LinearDark {
-        egui::ThemePreference::Dark
-    } else {
-        egui::ThemePreference::Light
-    });
+    ctx.set_theme(
+        if std::env::var("KX_SETTINGS_PREVIEW_THEME").as_deref() == Ok("dark") {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::Light
+        },
+    );
     fonts::install_cjk_fonts(&ctx);
     enforce_settings_min_font_size(&ctx);
     let mut app = footer_test_app();
+    app.available_skins = discover_skin_previews();
     app.active_section = SettingsSection::ALL
         .into_iter()
         .find(|section| {
@@ -811,6 +817,9 @@ fn export_hotkeys_layout_preview() {
                     )
                     .show(ctx, |ui| {
                         fluent_nav_header(ui);
+                        if style == UiDesignStyle::LinearDark {
+                            settings_search_field(ui, &mut app, false);
+                        }
                         ui.add_space(8.0);
                         let mut group = "";
                         for section in SettingsSection::ALL {
@@ -895,6 +904,11 @@ fn footer_save_button_does_not_move_when_status_wraps_or_dirty_state_changes() {
                     painted_text(&clipped.shape, &mut texts);
                 }
                 let save_rect = texts.iter().find(|(text, _)| text == SAVE_CN).unwrap().1;
+                let more_rect = texts.iter().find(|(text, _)| text == "更多").unwrap().1;
+                assert!(
+                    (save_rect.center().y - more_rect.center().y).abs() <= 2.0,
+                    "footer actions wrapped at width {width}"
+                );
                 let bounds = egui::Rect::from_min_max(
                     egui::pos2(18.0, 18.0),
                     egui::pos2(width + 18.0, 600.0),
@@ -923,7 +937,9 @@ fn footer_save_button_does_not_move_when_status_wraps_or_dirty_state_changes() {
 
 #[test]
 fn compact_groups_stack_or_share_columns_without_overflow() {
-    for width in [320.0, 480.0, 899.0, 900.0, 1200.0] {
+    for width in [
+        320.0, 480.0, 819.0, 820.0, 899.0, 900.0, 979.0, 980.0, 1200.0,
+    ] {
         for scale in [1.0, 1.5, 2.0] {
             with_layout(width, 4.0, scale, |ui| {
                 let bounds = ui.available_rect_before_wrap();
@@ -968,7 +984,7 @@ fn compact_groups_stack_or_share_columns_without_overflow() {
                 for pane in panes {
                     assert_inside(pane, bounds);
                 }
-                if width >= 900.0 {
+                if width >= pinyin_ime::ui_theme::active_layout_metrics().two_column_threshold {
                     assert!(panes[0].right() <= panes[1].left() + 1.0);
                     assert!((panes[0].top() - panes[1].top()).abs() <= 1.0);
                 } else {
@@ -1243,7 +1259,7 @@ fn style_packs_sync_candidate_skin_and_omit_legacy_style_numbers() {
         apply_style_pack_with_candidate_skin(&mut app, style, false, None);
         app.apply_pending_appearance_changes_inner(&ctx, false);
         enforce_settings_min_font_size(&ctx);
-        let expected_dark = style == UiDesignStyle::LinearDark;
+        let expected_dark = false;
         assert_eq!(
             app.model.candidate_skin_file,
             style.matched_candidate_skin(expected_dark)
@@ -1318,15 +1334,10 @@ fn style_switch_covers_viewport_edges_without_black_clear_leaks() {
             app.config.get("style", "ui_design_style"),
             Some(style.as_config())
         );
-        if style == UiDesignStyle::LinearDark {
-            assert!(visuals.dark_mode);
-        } else {
-            assert!(
-                !visuals.dark_mode,
-                "leaving LinearDark must restore saved light preference for {style:?}"
-            );
-        }
-
+        assert!(
+            !visuals.dark_mode,
+            "saved light mode must apply to {style:?}"
+        );
         let clear = pinyin_ime::ui_theme::clear_color_for_visuals(&visuals);
         assert_eq!(clear, palette.app_bg.to_normalized_gamma_f32());
         assert_eq!(clear[3], 1.0, "clear_color must be opaque for {style:?}");
@@ -1387,4 +1398,67 @@ fn style_switch_covers_viewport_edges_without_black_clear_leaks() {
         }
     }
     pinyin_ime::ui_theme::set_active_design_style(previous_style);
+}
+
+#[test]
+fn raycast_screenshot_preview_tracks_capture_options_without_changing_them() {
+    let _style = DESIGN_STYLE_LOCK.write().unwrap();
+    let previous = pinyin_ime::ui_theme::active_design_style();
+    pinyin_ime::ui_theme::set_active_design_style(UiDesignStyle::LinearDark);
+    let ctx = egui::Context::default();
+    fonts::install_cjk_fonts(&ctx);
+    enforce_settings_min_font_size(&ctx);
+    let mut app = footer_test_app();
+    app.model.screenshot_translate_after_capture = false;
+    for (mode, release, quick, hint) in [
+        ("manual_region", false, true, "960 × 540"),
+        ("manual_region", false, false, "960 × 540"),
+        ("manual_region", true, true, "松开鼠标立即完成"),
+        ("current_window", false, true, "当前窗口"),
+    ] {
+        app.model.screenshot_mode = mode.to_owned();
+        app.model.screenshot_confirm_on_release = release;
+        app.model.screenshot_show_quick_actions = quick;
+        let before = app.model.clone();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(740.0, 980.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    screenshot_settings_ui(ui, &mut app);
+                });
+            },
+        );
+        let mut texts = Vec::new();
+        for shape in output.shapes {
+            painted_text(&shape.shape, &mut texts);
+        }
+        let has_toolbar = mode == "manual_region" && !release;
+        assert!(texts
+            .iter()
+            .any(|(label, rect)| label == hint && rect.top() < 100.0));
+        assert_eq!(texts.iter().any(|(label, _)| label == "完成"), has_toolbar);
+        assert_eq!(
+            texts
+                .iter()
+                .any(|(label, _)| label.starts_with("复制   另存")),
+            has_toolbar && quick
+        );
+        assert!(app.model == before);
+    }
+    pinyin_ime::ui_theme::set_active_design_style(previous);
+}
+
+#[test]
+fn first_run_uses_light_compact_candidates() {
+    let model = SettingsModel::default();
+    assert_eq!(model.candidate_skin_file, "raycast-light");
+    assert_eq!(model.theme, "light");
+    assert_eq!(model.candidate_density, "compact");
+    assert!(model.candidate_horizontal_compact);
 }

@@ -26,7 +26,7 @@ pub fn set_ui_theme_preference(value: &str) -> Result<(), String> {
 }
 
 pub fn ui_design_style() -> String {
-    config_value("style", "ui_design_style").unwrap_or_else(|| "tactile".to_string())
+    config_value("style", "ui_design_style").unwrap_or_else(|| "linear_dark".to_string())
 }
 
 pub fn set_ui_design_style(value: &str) -> Result<(), String> {
@@ -37,7 +37,7 @@ pub fn set_ui_design_style(value: &str) -> Result<(), String> {
 }
 
 pub fn ui_layout_density() -> String {
-    config_value("style", "ui_layout_density").unwrap_or_else(|| "auto".to_string())
+    config_value("style", "ui_layout_density").unwrap_or_else(|| "compact".to_string())
 }
 
 pub fn set_ui_layout_density(value: &str) -> Result<(), String> {

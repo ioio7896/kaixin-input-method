@@ -115,11 +115,14 @@ impl eframe::App for SettingsApp {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
-        let screen_height = ctx.screen_rect().height();
-        if pinyin_ime::ui_theme::active_layout_density() == UiLayoutDensity::Auto
-            && screen_height > 100.0
-        {
-            pinyin_ime::ui_theme::set_reference_logical_height(screen_height);
+        if pinyin_ime::ui_theme::active_layout_density() == UiLayoutDensity::Auto {
+            let height = ctx.screen_rect().height();
+            if height.is_finite() && height > 100.0 && !ctx.memory(|m| m.any_popup_open()) {
+                pinyin_ime::ui_theme::update_auto_density(height, self.last_auto_density);
+                self.last_auto_density = Some(UiLayoutDensity::Auto.resolved());
+            }
+        } else {
+            self.last_auto_density = None;
         }
         let low_dpi = ctx.pixels_per_point() <= 1.05;
         let current_style_key = (
@@ -147,7 +150,11 @@ impl eframe::App for SettingsApp {
             {
                 let _ = self.save();
             }
-            if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            if ctx.input_mut(|input| {
+                input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
+                    || (palette.style == UiDesignStyle::LinearDark
+                        && input.consume_key(egui::Modifiers::COMMAND, egui::Key::K))
+            }) {
                 self.focus_search_requested = true;
             }
             if let Some(section) = controls::navigation_shortcut(ctx) {
@@ -273,6 +280,10 @@ impl eframe::App for SettingsApp {
                         Stroke::new(1.0_f32, palette.border_subtle),
                     );
                     fluent_nav_header(ui);
+                    if palette.style == UiDesignStyle::LinearDark {
+                        ui.add_space(6.0);
+                        settings_search_field(ui, self, false);
+                    }
                     let metrics = pinyin_ime::ui_theme::active_layout_metrics();
                     ui.add_space(metrics.section_gap);
 
@@ -407,7 +418,7 @@ fn apply_style_pack_with_candidate_skin(
     dark_mode: bool,
     status: Option<String>,
 ) {
-    let effective_dark = style == UiDesignStyle::LinearDark || dark_mode;
+    let effective_dark = dark_mode;
     app.model.candidate_skin_file = style.matched_candidate_skin(effective_dark).to_string();
     app.queue_design_style_change(style, status);
 }
@@ -420,7 +431,7 @@ fn settings_density_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32)
     } else {
         format!("布局：{}", selected.label())
     };
-    ComboBox::from_id_salt("settings_layout_density")
+    let response = ComboBox::from_id_salt("settings_layout_density")
         .selected_text(label)
         .width(width)
         .truncate()
@@ -429,7 +440,13 @@ fn settings_density_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32)
                 ui.selectable_value(&mut selected, candidate, candidate.label())
                     .on_hover_text(candidate.subtitle());
             }
-        });
+        })
+        .response;
+    response.on_hover_text(format!(
+        "{}\n当前布局：{}",
+        selected.subtitle(),
+        selected.resolved().label()
+    ));
     if selected != previous {
         app.queue_layout_density_change(selected);
         ui.ctx().request_repaint();
@@ -461,31 +478,33 @@ fn settings_zoom_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32) {
 }
 
 fn settings_theme_picker(ui: &mut egui::Ui, app: &mut SettingsApp, width: f32) {
-    let active_style = pinyin_ime::ui_theme::active_design_style();
-    let is_forced_dark = active_style == UiDesignStyle::LinearDark;
     let previous_pref = ui.ctx().options(|options| options.theme_preference);
     let mut preference = app.pending_theme_preference.unwrap_or(previous_pref);
-    ui.add_enabled_ui(!is_forced_dark, |ui| {
-        let label = if is_forced_dark {
-            "明暗：深色（固定）"
-        } else {
-            match preference {
-                egui::ThemePreference::System => "明暗：跟随系统",
-                egui::ThemePreference::Dark => "明暗：深色",
-                egui::ThemePreference::Light => "明暗：浅色",
-            }
-        };
-        ComboBox::from_id_salt("settings_theme")
-            .selected_text(label)
-            .width(width)
-            .truncate()
-            .show_settings(ui, |ui| {
-                ui.selectable_value(&mut preference, egui::ThemePreference::System, "跟随系统");
-                ui.selectable_value(&mut preference, egui::ThemePreference::Dark, "深色");
-                ui.selectable_value(&mut preference, egui::ThemePreference::Light, "浅色");
-            });
-    });
-    if !is_forced_dark && preference != previous_pref {
+    let label = match preference {
+        egui::ThemePreference::System => "明暗：跟随系统",
+        egui::ThemePreference::Dark => "明暗：深色",
+        egui::ThemePreference::Light => "明暗：日间",
+    };
+    ComboBox::from_id_salt("settings_theme")
+        .selected_text(label)
+        .width(width)
+        .truncate()
+        .show_settings(ui, |ui| {
+            ui.selectable_value(&mut preference, egui::ThemePreference::System, "跟随系统");
+            ui.selectable_value(&mut preference, egui::ThemePreference::Dark, "深色");
+            ui.selectable_value(&mut preference, egui::ThemePreference::Light, "日间");
+        });
+    if preference != previous_pref {
+        let style = pinyin_ime::ui_theme::active_design_style();
+        let was_dark = ui.visuals().dark_mode;
+        if app.model.candidate_skin_file == style.matched_candidate_skin(was_dark) {
+            let dark = match preference {
+                egui::ThemePreference::Dark => true,
+                egui::ThemePreference::Light => false,
+                egui::ThemePreference::System => ui.ctx().system_theme() == Some(egui::Theme::Dark),
+            };
+            app.model.candidate_skin_file = style.matched_candidate_skin(dark).to_owned();
+        }
         app.queue_theme_preference_change(preference);
         ui.ctx().request_repaint();
     }
@@ -538,7 +557,13 @@ fn settings_content_ui(
                 app.lexicon_page = LexiconSettingsPage::Learning;
             }
             section_header(ui, app);
-            settings_search_ui(ui, app, true);
+            if fluent_palette(ui).style == UiDesignStyle::LinearDark
+                && ui.ctx().screen_rect().width() >= SETTINGS_MIN_WINDOW_SIZE[0]
+            {
+                settings_search_results(ui, app);
+            } else {
+                settings_search_ui(ui, app, true);
+            }
             ui.add_space(metrics.section_gap * 0.5);
             match app.active_section {
                 SettingsSection::Appearance => appearance_page_tabs(ui, app),
@@ -699,7 +724,8 @@ fn settings_footer_ui(
         )
     };
     let width = ui.available_width();
-    let actions_width = 272.0_f32.min(width);
+    let actions_width =
+        (2.0 * SETTINGS_BUTTON_WIDTH + 104.0 + 2.0 * ui.spacing().item_spacing.x + 4.0).min(width);
     let status_height = if palette.style == UiDesignStyle::TactileIndustrial {
         44.0
     } else {
@@ -761,20 +787,38 @@ fn fluent_nav_header(ui: &mut egui::Ui) {
                 Stroke::new(1.2_f32, palette.plate_border),
             );
         }
-        ui.painter().text(
-            mark.center(),
-            egui::Align2::CENTER_CENTER,
-            "开",
-            FontId::proportional(16.0),
-            palette.accent_text,
-        );
+        if palette.style == UiDesignStyle::LinearDark {
+            let painter = ui.painter();
+            painter.rect_filled(mark, 8.0, palette.primary_fill());
+            for dx in [-5.0, 5.0] {
+                painter.circle_filled(
+                    mark.center() + egui::vec2(dx, -3.0),
+                    1.6,
+                    palette.primary_text(),
+                );
+            }
+            painter.add(egui::Shape::line(
+                (-6..=6)
+                    .map(|x| mark.center() + egui::vec2(x as f32, 6.0 - (x * x) as f32 * 0.08))
+                    .collect(),
+                Stroke::new(1.7_f32, palette.primary_text()),
+            ));
+        } else {
+            ui.painter().text(
+                mark.center(),
+                egui::Align2::CENTER_CENTER,
+                "开",
+                FontId::proportional(16.0),
+                palette.accent_text,
+            );
+        }
         ui.vertical(|ui| {
             ui.label(
                 RichText::new("开心输入法")
                     .strong()
                     .size(SETTINGS_FONT_BRAND_TITLE),
             );
-            let sub = format!("设置 · v{}", env!("CARGO_PKG_VERSION"));
+            let sub = format!("v{}", env!("CARGO_PKG_VERSION"));
             ui.label(RichText::new(sub).small().color(palette.muted));
         });
     });
@@ -985,6 +1029,8 @@ pub(super) fn enforce_settings_min_font_size(ctx: &egui::Context) {
             style.interaction.tooltip_delay = 0.35;
             style.spacing.tooltip_width = 420.0;
             style.spacing.interact_size.y = metrics.row_height;
+            style.spacing.menu_margin =
+                egui::Margin::symmetric(metrics.button_pad_x, metrics.row_pad_y);
             style.spacing.scroll.bar_width = match active_style {
                 UiDesignStyle::MacosBento => 7.0,
                 UiDesignStyle::LinearDark => 5.0,
@@ -1178,7 +1224,7 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry {
         title: "整套主题风格",
         hint: "设置页、工具窗与候选栏一体化风格",
-        keywords: "style design 风格 工业 云母 bento linear 水墨",
+        keywords: "style design 风格 工业 云母 bento linear raycast 效率 暗色 水墨",
         section: SettingsSection::Appearance,
         tool_page: None,
         system_page: None,
@@ -1217,8 +1263,8 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     },
     SettingsSearchEntry {
         title: "剪贴板历史",
-        hint: "采集、上限和敏感应用",
-        keywords: "clipboard",
+        hint: "采集、上限、敏感应用和剪贴板诊断",
+        keywords: "clipboard 剪贴板诊断 运行状态 保存失败",
         section: SettingsSection::Clipboard,
         tool_page: Some(ToolSettingsPage::Clipboard),
         system_page: None,
@@ -1338,7 +1384,11 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
 ];
 
 fn settings_search_ui(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
-    let palette = fluent_palette(ui);
+    settings_search_field(ui, app, compact);
+    settings_search_results(ui, app);
+}
+
+fn settings_search_field(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
     ui.horizontal(|ui| {
         let clear_space = if app.settings_search.is_empty() {
             0.0
@@ -1351,7 +1401,11 @@ fn settings_search_ui(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
         let search_response = ui.add_sized(
             [width, settings_row_height()],
             text_field(
-                TextEdit::singleline(&mut app.settings_search).hint_text("搜索设置 (Ctrl+F)"),
+                TextEdit::singleline(&mut app.settings_search).hint_text(if compact {
+                    "搜索设置 (Ctrl+F)"
+                } else {
+                    "搜索设置    Ctrl K"
+                }),
             ),
         );
         if app.focus_search_requested {
@@ -1367,6 +1421,10 @@ fn settings_search_ui(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool) {
             app.settings_search.clear();
         }
     });
+}
+
+fn settings_search_results(ui: &mut egui::Ui, app: &mut SettingsApp) {
+    let palette = fluent_palette(ui);
     let query = app.settings_search.trim().to_lowercase();
     if query.is_empty() {
         return;
@@ -1849,7 +1907,11 @@ impl<'a> SettingSpec<'a> {
 }
 
 fn setting_toggle(ui: &mut egui::Ui, title: &str, description: &str, value: &mut bool) {
-    setting_row(ui, title, description, |ui| {
+    let mut spec = SettingSpec::new(title, description);
+    if fluent_palette(ui).style == UiDesignStyle::LinearDark {
+        spec.control_width = 40.0;
+    }
+    setting_spec_row(ui, spec, |ui| {
         controls::switch(ui, title, value);
     });
 }
@@ -2251,7 +2313,9 @@ fn input_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 }
 
 fn tools_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
-    tool_hotkey_link(ui, app);
+    if app.tool_page != ToolSettingsPage::Screenshot {
+        tool_hotkey_link(ui, app);
+    }
     match app.tool_page {
         ToolSettingsPage::Handwrite => handwrite_settings_ui(ui, app),
         ToolSettingsPage::Commands => command_settings_ui(ui, app),
@@ -2465,7 +2529,7 @@ fn command_help_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
         egui::Grid::new("vv_command_help")
             .num_columns(4)
             .striped(true)
-            .spacing([18.0, 7.0])
+            .spacing([18.0, ui.spacing().item_spacing.y])
             .show(ui, |ui| {
                 ui.strong("命令");
                 ui.strong("用途");

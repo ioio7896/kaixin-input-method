@@ -603,14 +603,14 @@
       "group": "通用补充",
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 25013,
-      "sha256": "30f0bcbc82931ba0a7b53bfef0523cbfe1884a1ca0499ecc0410195ee748b9af",
+      "rows": 24986,
+      "sha256": "762bcaac820342791aab60f7c92a3f36cb1922beedcdc8c4306508b5a63a342c",
       "score_min": 2000,
       "score_max": 6103,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 39,
-        "2500-4999": 24961,
+        "2500-4999": 24934,
         "100-2499": 13,
         "1-99": 0
       }

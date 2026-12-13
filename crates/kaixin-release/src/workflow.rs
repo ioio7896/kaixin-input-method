@@ -93,7 +93,7 @@ fn describe(options: &Options) -> String {
         steps.push_str("; enforce both input P99 limits");
     }
     if options.release {
-        steps.push_str("; publish two Shanghai-timestamped installers and a source ZIP");
+        steps.push_str("; publish a Shanghai-timestamped administrator installer and a source ZIP");
     }
     steps
 }
@@ -227,8 +227,7 @@ impl Build<'_> {
             let output_root = dist.join(format!("kaixin-package-{}", variant.name()));
             let prepared_lexicon_dir =
                 prepared_variant.map(|prev| dist.join(format!("kaixin-package-{prev}/lexicon")));
-            let runtime_profile =
-                self.options.release && self.options.smoke && *variant == Variant::Ime;
+            let runtime_profile = self.options.release && self.options.smoke;
             stage::stage_package(&stage::StageOptions {
                 repo: &self.repo,
                 output_root: &output_root,
@@ -272,15 +271,7 @@ impl Build<'_> {
             } else {
                 "skipped_by_request"
             };
-            publish::publish_release(
-                &self.repo,
-                work,
-                release_ver,
-                stamp,
-                verification,
-                self.options.user_installer,
-                signing,
-            )?;
+            publish::publish_release(&self.repo, work, release_ver, stamp, verification, signing)?;
         }
         Ok(())
     }

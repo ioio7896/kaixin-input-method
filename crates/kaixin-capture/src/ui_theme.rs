@@ -1,8 +1,8 @@
 //! Shared visual language for the egui-based settings and companion tools.
-//! Supports 5 distinct UI design styles with Style 5 (Tactile Industrial) as the default.
+//! Supports 5 distinct UI design styles with Raycast as the default.
 
 use egui::{epaint::Shadow, vec2, Color32, FontId, Frame, Margin, RichText, Stroke, TextStyle, Ui};
-use std::sync::atomic::{AtomicU16, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_SM: f32 = 8.0;
@@ -21,23 +21,23 @@ pub enum UiDesignStyle {
     Win11Mica = 0,
     /// Style 2: macOS Sequoia / Apple Bento Grid
     MacosBento = 1,
-    /// Style 3: Linear / Raycast Pro Dark Utility
+    /// Raycast (legacy config name: linear_dark)
+    #[default]
     LinearDark = 2,
     /// Style 4: Modern Oriental Ink & Warm Rice Paper
     OrientalInk = 3,
-    /// Style 5 (Default): Teenage Engineering Tactile Industrial Minimalist
-    #[default]
+    /// Style 5: Teenage Engineering Tactile Industrial Minimalist
     TactileIndustrial = 4,
 }
 
-static ACTIVE_DESIGN_STYLE: AtomicU8 = AtomicU8::new(UiDesignStyle::TactileIndustrial as u8);
+static ACTIVE_DESIGN_STYLE: AtomicU8 = AtomicU8::new(UiDesignStyle::LinearDark as u8);
 
 impl UiDesignStyle {
     pub const ALL: [Self; 5] = [
-        Self::TactileIndustrial,
+        Self::LinearDark,
         Self::Win11Mica,
         Self::MacosBento,
-        Self::LinearDark,
+        Self::TactileIndustrial,
         Self::OrientalInk,
     ];
 
@@ -47,7 +47,10 @@ impl UiDesignStyle {
             "macos_bento" | "bento" | "macos" | "apple" | "style2" | "2" => Self::MacosBento,
             "linear_dark" | "linear" | "raycast" | "pro_dark" | "style3" | "3" => Self::LinearDark,
             "oriental_ink" | "ink" | "paper" | "oriental" | "style4" | "4" => Self::OrientalInk,
-            _ => Self::TactileIndustrial,
+            "tactile" | "tactile_industrial" | "industrial" | "style5" | "5" => {
+                Self::TactileIndustrial
+            }
+            _ => Self::default(),
         }
     }
 
@@ -63,10 +66,10 @@ impl UiDesignStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::TactileIndustrial => "工业硬件风（默认）",
+            Self::TactileIndustrial => "工业硬件风",
             Self::Win11Mica => "Win11 云母风",
             Self::MacosBento => "Apple Bento 便当盒",
-            Self::LinearDark => "Linear 极客暗黑",
+            Self::LinearDark => "Raycast 效率工具风（默认）",
             Self::OrientalInk => "东方宣纸水墨",
         }
     }
@@ -76,7 +79,7 @@ impl UiDesignStyle {
             Self::TactileIndustrial => "工业硬件风",
             Self::Win11Mica => "Win11 云母",
             Self::MacosBento => "Apple Bento",
-            Self::LinearDark => "Linear 暗黑",
+            Self::LinearDark => "Raycast 紫",
             Self::OrientalInk => "宣纸水墨",
         }
     }
@@ -86,7 +89,7 @@ impl UiDesignStyle {
             Self::TactileIndustrial => "Teenage Engineering 阳极铝面板 · 工业橙点缀 · 机械键帽质感",
             Self::Win11Mica => "Windows 11 云母暖灰侧栏 · 纯净分层卡片 · 胶囊高亮条",
             Self::MacosBento => "12px 大圆角便当盒网格 · 柔和高亮 · 苹果人机界面质感",
-            Self::LinearDark => "深曜石黑底 · 1px 锐利微边框 · 霓虹青高密度极客控制台",
+            Self::LinearDark => "日夜双色 · 紫色高亮 · 紧凑工具布局",
             Self::OrientalInk => "温润宣纸米白 · 浓墨灰字 · 朱砂印章与玉石青东方美学",
         }
     }
@@ -95,7 +98,7 @@ impl UiDesignStyle {
         match self {
             Self::Win11Mica => 4.0,
             Self::MacosBento => 8.0,
-            Self::LinearDark => 5.0,
+            Self::LinearDark => 6.0,
             Self::OrientalInk => 3.0,
             Self::TactileIndustrial => 3.0,
         }
@@ -105,7 +108,7 @@ impl UiDesignStyle {
         match self {
             Self::Win11Mica => 6.0,
             Self::MacosBento => 12.0,
-            Self::LinearDark => 6.0,
+            Self::LinearDark => 9.0,
             Self::OrientalInk => 4.0,
             Self::TactileIndustrial => 4.0,
         }
@@ -142,7 +145,13 @@ impl UiDesignStyle {
                     "silver-cloud"
                 }
             }
-            Self::LinearDark => "neon-night",
+            Self::LinearDark => {
+                if dark_mode {
+                    "raycast"
+                } else {
+                    "raycast-light"
+                }
+            }
             Self::OrientalInk => {
                 if dark_mode {
                     "moon-ink"
@@ -187,8 +196,8 @@ pub fn save_design_style(style: UiDesignStyle) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum UiLayoutDensity {
-    #[default]
     Auto = 3,
+    #[default]
     Compact = 0,
     Standard = 1,
     Relaxed = 2,
@@ -217,16 +226,19 @@ pub struct UiLayoutMetrics {
     pub section_gap: f32,
 }
 
-static ACTIVE_LAYOUT_DENSITY: AtomicU8 = AtomicU8::new(UiLayoutDensity::Auto as u8);
-static REFERENCE_LOGICAL_HEIGHT: AtomicU16 = AtomicU16::new(760);
+static ACTIVE_LAYOUT_DENSITY: AtomicU8 = AtomicU8::new(UiLayoutDensity::Compact as u8);
+static AUTO_LAYOUT_DENSITY: AtomicU8 = AtomicU8::new(UiLayoutDensity::Standard as u8);
+const COMPACT_HEIGHT: f32 = 680.0;
+const RELAXED_HEIGHT: f32 = 900.0;
+const DENSITY_HYSTERESIS: f32 = 20.0;
 
 impl UiLayoutDensity {
     pub const ALL: [Self; 4] = [Self::Auto, Self::Compact, Self::Standard, Self::Relaxed];
 
     pub fn from_config(value: &str) -> Self {
         match value.trim().to_ascii_lowercase().as_str() {
-            "compact" | "tight" | "dense" | "紧凑" => Self::Compact,
-            "standard" | "normal" | "标准" => Self::Standard,
+            "" | "compact" | "tight" | "dense" | "紧凑" => Self::Compact,
+            "standard" | "normal" | "标准" | "正常" => Self::Standard,
             "relaxed" | "comfortable" | "spacious" | "loose" | "宽松" | "舒适" => Self::Relaxed,
             _ => Self::Auto,
         }
@@ -252,7 +264,7 @@ impl UiLayoutDensity {
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Auto => "按当前屏幕逻辑高度自动切换紧凑、标准或宽松",
+            Self::Auto => "随设置窗口高度调整布局，下拉菜单关闭后再切换密度",
             Self::Compact => "更小行高与留白，一屏展示更多设置项",
             Self::Standard => "信息密度与视觉呼吸感均衡",
             Self::Relaxed => "更大行高与卡片留白，宽屏浏览更舒展",
@@ -262,9 +274,9 @@ impl UiLayoutDensity {
     pub fn resolve_for_height(self, logical_height: f32) -> Self {
         match self {
             Self::Auto => {
-                if logical_height <= 680.0 {
+                if logical_height <= COMPACT_HEIGHT {
                     Self::Compact
-                } else if logical_height >= 900.0 {
+                } else if logical_height >= RELAXED_HEIGHT {
                     Self::Relaxed
                 } else {
                     Self::Standard
@@ -275,8 +287,11 @@ impl UiLayoutDensity {
     }
 
     pub fn resolved(self) -> Self {
-        let height = REFERENCE_LOGICAL_HEIGHT.load(Ordering::Acquire) as f32;
-        self.resolve_for_height(height)
+        if self == Self::Auto {
+            Self::from_u8(AUTO_LAYOUT_DENSITY.load(Ordering::Acquire))
+        } else {
+            self
+        }
     }
 
     pub fn metrics(self) -> UiLayoutMetrics {
@@ -357,10 +372,19 @@ impl UiLayoutDensity {
     }
 }
 
-pub fn set_reference_logical_height(height: f32) {
+pub fn update_auto_density(height: f32, previous: Option<UiLayoutDensity>) {
     if height.is_finite() && height > 100.0 {
-        let clamped = height.round().clamp(240.0, 4096.0) as u16;
-        REFERENCE_LOGICAL_HEIGHT.store(clamped, Ordering::Release);
+        let height = height.round();
+        let density = match previous {
+            Some(UiLayoutDensity::Compact) if height < COMPACT_HEIGHT + DENSITY_HYSTERESIS => {
+                UiLayoutDensity::Compact
+            }
+            Some(UiLayoutDensity::Relaxed) if height > RELAXED_HEIGHT - DENSITY_HYSTERESIS => {
+                UiLayoutDensity::Relaxed
+            }
+            _ => UiLayoutDensity::Auto.resolve_for_height(height),
+        };
+        AUTO_LAYOUT_DENSITY.store(density as u8, Ordering::Release);
     }
 }
 
@@ -544,7 +568,13 @@ pub fn cursor_monitor_dpi() -> u32 {
     96
 }
 
-pub fn window_placement_for_cursor(default_size: [f32; 2], min_size: [f32; 2]) -> WindowPlacement {
+struct MonitorWorkArea {
+    bounds_px: egui::Rect,
+    chrome_px: [f32; 2],
+    scale: f32,
+}
+
+fn cursor_work_area() -> Option<MonitorWorkArea> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -633,26 +663,75 @@ pub fn window_placement_for_cursor(default_size: [f32; 2], min_size: [f32; 2]) -
                         egui::pos2(info.rcWork.left as f32, info.rcWork.top as f32),
                         vec2(work_w, work_h),
                     );
-                    let placement = compute_window_placement(
-                        work_area,
-                        [chrome_w, chrome_h],
-                        dpi_scale,
-                        default_size,
-                        min_size,
-                    );
-                    set_reference_logical_height(placement.work_logical_height);
-                    return placement;
+                    return Some(MonitorWorkArea {
+                        bounds_px: work_area,
+                        chrome_px: [chrome_w, chrome_h],
+                        scale: dpi_scale,
+                    });
                 }
             }
         }
     }
 
+    None
+}
+
+fn default_window_placement(default_size: [f32; 2], min_size: [f32; 2]) -> WindowPlacement {
     WindowPlacement {
         inner_size: default_size,
         min_inner_size: min_size,
         position: None,
         work_logical_height: 760.0,
     }
+}
+
+pub fn window_placement_for_cursor(default_size: [f32; 2], min_size: [f32; 2]) -> WindowPlacement {
+    let Some(work) = cursor_work_area() else {
+        return default_window_placement(default_size, min_size);
+    };
+    let placement = compute_window_placement(
+        work.bounds_px,
+        work.chrome_px,
+        work.scale,
+        default_size,
+        min_size,
+    );
+    update_auto_density(placement.work_logical_height, None);
+    placement
+}
+
+pub fn full_height_window_for_cursor(
+    default_size: [f32; 2],
+    min_size: [f32; 2],
+) -> (WindowPlacement, Option<egui::Rect>) {
+    let Some(work) = cursor_work_area() else {
+        return (default_window_placement(default_size, min_size), None);
+    };
+    let mut placement = compute_window_placement(
+        work.bounds_px,
+        work.chrome_px,
+        work.scale,
+        default_size,
+        min_size,
+    );
+    let inner_height = (work.bounds_px.height() - work.chrome_px[1]).max(1.0) / work.scale;
+    placement.inner_size[1] = inner_height;
+    placement.min_inner_size[1] = min_size[1].min(inner_height);
+    let width =
+        (placement.inner_size[0] * work.scale + work.chrome_px[0]).min(work.bounds_px.width());
+    let top_left = egui::pos2(
+        (work.bounds_px.center().x - width * 0.5).round(),
+        work.bounds_px.top(),
+    );
+    placement.position = Some(top_left / work.scale);
+    update_auto_density(inner_height, None);
+    (
+        placement,
+        Some(egui::Rect::from_min_size(
+            top_left,
+            vec2(width, work.bounds_px.height()),
+        )),
+    )
 }
 
 pub fn apply_window_placement(
@@ -711,6 +790,23 @@ pub struct UiPalette {
 }
 
 impl UiPalette {
+    // Separate solid action fills from the brighter accent used for text and icons.
+    pub fn primary_fill(&self) -> Color32 {
+        if self.style == UiDesignStyle::LinearDark {
+            Color32::from_rgb(103, 65, 220)
+        } else {
+            self.accent
+        }
+    }
+
+    pub fn primary_text(&self) -> Color32 {
+        if self.style == UiDesignStyle::LinearDark {
+            Color32::WHITE
+        } else {
+            self.accent_text
+        }
+    }
+
     pub fn from_visuals(visuals: &egui::Visuals) -> Self {
         Self::for_style(active_design_style(), visuals.dark_mode)
     }
@@ -891,50 +987,86 @@ impl UiPalette {
                     }
                 }
             }
-            UiDesignStyle::LinearDark => {
-                // Linear / Raycast Pro Utility — always high-contrast obsidian slate
-                let _ = dark_mode;
-                Self {
-                    style,
-                    dark_mode: true,
-                    control_radius,
-                    card_radius,
-                    badge_radius,
-                    border_width,
-                    app_bg: Color32::from_rgb(13, 15, 19),
-                    nav_bg: Color32::from_rgb(10, 12, 16),
-                    command_bar: Color32::from_rgb(16, 19, 24),
-                    surface: Color32::from_rgb(21, 24, 31),
-                    surface_alt: Color32::from_rgb(26, 30, 39),
-                    control_bg: Color32::from_rgb(30, 35, 45),
-                    control_hover: Color32::from_rgb(39, 46, 60),
-                    nav_hover: Color32::from_rgb(28, 33, 44),
-                    nav_selected: Color32::from_rgb(94, 106, 210),
-                    border: Color32::from_rgb(52, 60, 76),
-                    border_subtle: Color32::from_rgb(35, 41, 53),
-                    text: Color32::from_rgb(242, 244, 248),
-                    muted: Color32::from_rgb(154, 164, 182),
-                    accent: Color32::from_rgb(56, 189, 248),
-                    accent_hover: Color32::from_rgb(103, 210, 255),
-                    accent_pressed: Color32::from_rgb(14, 165, 233),
-                    accent_soft: Color32::from_rgb(25, 52, 78),
-                    accent_text: Color32::from_rgb(10, 14, 20),
-                    warning: Color32::from_rgb(251, 191, 36),
-                    warning_soft: Color32::from_rgb(62, 46, 16),
-                    danger: Color32::from_rgb(248, 113, 113),
-                    danger_soft: Color32::from_rgb(68, 26, 30),
-                    success: Color32::from_rgb(52, 211, 153),
-                    success_soft: Color32::from_rgb(18, 58, 46),
-                    info_soft: Color32::from_rgb(24, 46, 68),
-                    row_hover: Color32::from_rgb(29, 34, 45),
-                    plate_bg: Color32::from_rgb(18, 21, 28),
-                    plate_text: Color32::from_rgb(242, 244, 248),
-                    plate_border: Color32::from_rgb(52, 60, 76),
-                    bevel_highlight: Color32::from_white_alpha(36),
-                    bevel_shadow: Color32::from_black_alpha(64),
-                    shadow_color: Color32::from_black_alpha(72),
-                }
-            }
+            UiDesignStyle::LinearDark if !dark_mode => Self {
+                style,
+                dark_mode: false,
+                control_radius,
+                card_radius,
+                badge_radius,
+                border_width,
+                app_bg: Color32::from_rgb(247, 247, 251),
+                nav_bg: Color32::from_rgb(239, 237, 246),
+                command_bar: Color32::from_rgb(247, 247, 251),
+                surface: Color32::from_rgb(255, 255, 255),
+                surface_alt: Color32::from_rgb(246, 245, 251),
+                control_bg: Color32::from_rgb(250, 249, 254),
+                control_hover: Color32::from_rgb(237, 232, 255),
+                nav_hover: Color32::from_rgb(228, 223, 248),
+                nav_selected: Color32::from_rgb(96, 66, 203),
+                border: Color32::from_rgb(201, 198, 217),
+                border_subtle: Color32::from_rgb(225, 222, 234),
+                text: Color32::from_rgb(32, 30, 46),
+                muted: Color32::from_rgb(96, 94, 114),
+                accent: Color32::from_rgb(91, 54, 196),
+                accent_hover: Color32::from_rgb(72, 37, 171),
+                accent_pressed: Color32::from_rgb(56, 29, 139),
+                accent_soft: Color32::from_rgb(234, 228, 255),
+                accent_text: Color32::from_rgb(255, 255, 255),
+                warning: Color32::from_rgb(137, 84, 0),
+                warning_soft: Color32::from_rgb(255, 243, 216),
+                danger: Color32::from_rgb(178, 38, 67),
+                danger_soft: Color32::from_rgb(255, 232, 238),
+                success: Color32::from_rgb(18, 103, 78),
+                success_soft: Color32::from_rgb(226, 247, 237),
+                info_soft: Color32::from_rgb(236, 233, 255),
+                row_hover: Color32::from_rgb(241, 238, 253),
+                plate_bg: Color32::from_rgb(246, 244, 251),
+                plate_text: Color32::from_rgb(32, 30, 46),
+                plate_border: Color32::from_rgb(201, 198, 217),
+                bevel_highlight: Color32::from_white_alpha(36),
+                bevel_shadow: Color32::from_black_alpha(64),
+                shadow_color: Color32::from_black_alpha(24),
+            },
+            UiDesignStyle::LinearDark => Self {
+                style,
+                dark_mode: true,
+                control_radius,
+                card_radius,
+                badge_radius,
+                border_width,
+                app_bg: Color32::from_rgb(20, 20, 28),
+                nav_bg: Color32::from_rgb(28, 28, 39),
+                command_bar: Color32::from_rgb(25, 25, 34),
+                surface: Color32::from_rgb(31, 31, 41),
+                surface_alt: Color32::from_rgb(38, 38, 50),
+                control_bg: Color32::from_rgb(45, 45, 59),
+                control_hover: Color32::from_rgb(57, 56, 75),
+                nav_hover: Color32::from_rgb(48, 46, 66),
+                nav_selected: Color32::from_rgb(83, 57, 173),
+                border: Color32::from_rgb(81, 80, 97),
+                border_subtle: Color32::from_rgb(56, 56, 70),
+                text: Color32::from_rgb(245, 244, 251),
+                muted: Color32::from_rgb(182, 181, 199),
+                accent: Color32::from_rgb(197, 173, 255),
+                accent_hover: Color32::from_rgb(217, 201, 255),
+                accent_pressed: Color32::from_rgb(166, 138, 248),
+                accent_soft: Color32::from_rgb(59, 48, 92),
+                accent_text: Color32::from_rgb(25, 17, 43),
+                warning: Color32::from_rgb(249, 194, 105),
+                warning_soft: Color32::from_rgb(72, 54, 34),
+                danger: Color32::from_rgb(255, 145, 158),
+                danger_soft: Color32::from_rgb(75, 37, 52),
+                success: Color32::from_rgb(100, 220, 178),
+                success_soft: Color32::from_rgb(23, 60, 54),
+                info_soft: Color32::from_rgb(50, 48, 82),
+                row_hover: Color32::from_rgb(43, 42, 60),
+                plate_bg: Color32::from_rgb(36, 36, 49),
+                plate_text: Color32::from_rgb(245, 244, 251),
+                plate_border: Color32::from_rgb(81, 80, 97),
+                bevel_highlight: Color32::from_white_alpha(36),
+                bevel_shadow: Color32::from_black_alpha(64),
+                shadow_color: Color32::from_black_alpha(72),
+            },
             UiDesignStyle::OrientalInk => {
                 if dark_mode {
                     // Night ink stone (端砚夜墨)
@@ -1125,12 +1257,8 @@ pub fn saved_theme_preference() -> egui::ThemePreference {
     }
 }
 
-pub fn effective_theme_preference(style: UiDesignStyle) -> egui::ThemePreference {
-    if style == UiDesignStyle::LinearDark {
-        egui::ThemePreference::Dark
-    } else {
-        saved_theme_preference()
-    }
+pub fn effective_theme_preference(_style: UiDesignStyle) -> egui::ThemePreference {
+    saved_theme_preference()
 }
 
 pub fn theme_preference_as_config(pref: egui::ThemePreference) -> &'static str {
@@ -1292,12 +1420,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_design_style_is_tactile_industrial() {
-        assert_eq!(UiDesignStyle::default(), UiDesignStyle::TactileIndustrial);
-        assert_eq!(
-            UiDesignStyle::from_config(""),
-            UiDesignStyle::TactileIndustrial
-        );
+    fn raycast_is_default_and_keeps_saved_styles() {
+        for name in ["", "raycast", "linear_dark", "unknown"] {
+            assert_eq!(UiDesignStyle::from_config(name), UiDesignStyle::default());
+        }
+        let style = UiDesignStyle::default();
+        assert_eq!(style, UiDesignStyle::LinearDark);
+        assert_eq!(style.matched_candidate_skin(false), "raycast-light");
+        assert_eq!(style.matched_candidate_skin(true), "raycast");
+        let palette = UiPalette::for_style(style, false);
+        assert!(!palette.dark_mode);
+        assert!(UiPalette::for_style(style, true).dark_mode);
+        assert_eq!(palette.primary_text(), Color32::WHITE);
+        assert_ne!(palette.primary_fill(), palette.accent);
         assert_eq!(
             UiDesignStyle::from_config("tactile"),
             UiDesignStyle::TactileIndustrial
@@ -1336,8 +1471,8 @@ mod tests {
 
     #[test]
     fn layout_density_roundtrips_and_scales_monotonically() {
-        assert_eq!(UiLayoutDensity::default(), UiLayoutDensity::Auto);
-        assert_eq!(UiLayoutDensity::from_config(""), UiLayoutDensity::Auto);
+        assert_eq!(UiLayoutDensity::default(), UiLayoutDensity::Compact);
+        assert_eq!(UiLayoutDensity::from_config(""), UiLayoutDensity::Compact);
         for density in UiLayoutDensity::ALL {
             assert_eq!(UiLayoutDensity::from_config(density.as_config()), density);
         }

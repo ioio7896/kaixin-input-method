@@ -1937,7 +1937,7 @@ fn clipboard_entry_matches_filter(entry: &clipboard_store::ClipboardEntry, filte
             return false;
         }
     }
-    !matched_text_token || !entry.text.trim().is_empty()
+    !matched_text_token || !entry.text.is_empty()
 }
 
 fn quick_clipboard_candidates_from_snapshot(
@@ -1955,7 +1955,7 @@ fn quick_clipboard_candidates_from_snapshot(
         .iter()
         .chain(snapshot.pinned.iter())
         .filter(|entry| {
-            !entry.text.trim().is_empty() && clipboard_entry_matches_filter(entry, filter)
+            !entry.text.is_empty() && clipboard_entry_matches_filter(entry, filter)
         })
         .collect::<Vec<_>>();
     ordered.sort_by_key(|a| std::cmp::Reverse(a.captured_at));
@@ -1967,7 +1967,7 @@ fn quick_clipboard_candidates_from_snapshot(
     let offset = page.saturating_mul(CLIPBOARD_QUICK_LIMIT);
     let mut out = Vec::new();
     for entry in ordered.into_iter().skip(offset).take(CLIPBOARD_QUICK_LIMIT) {
-        if entry.text.trim().is_empty() {
+        if entry.text.is_empty() {
             continue;
         }
         let preview = clipboard_candidate_preview_text(entry.text.as_str());
@@ -2112,7 +2112,7 @@ fn clipboard_text_direct_candidates(
         .collect::<HashSet<_>>();
     let mut out = Vec::new();
     for (idx, entry) in entries.into_iter().enumerate() {
-        if entry.text.trim().is_empty() {
+        if entry.text.is_empty() {
             continue;
         }
         let preview = if clipboard_store::clipboard_candidate_preview_enabled() {

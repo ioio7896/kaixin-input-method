@@ -218,7 +218,10 @@ fn composed_phrase_respects_hotword_front_policy_on_the_next_full_pinyin_lookup(
     // Standard learning deliberately observes a two-character composition
     // once before promoting it. Assert both sides of that confidence gate.
     let observed = engine.lookup_full_explain("shishi").0;
-    assert!(observed.iter().any(|(phrase, _, _)| phrase == "湿十"));
+    // One observation is persisted but must not pollute the candidate list.
+    assert!(!observed.iter().any(|(phrase, _, _)| phrase == "湿十"));
+    assert!(engine.user_lexicon.lookup_observed_input("shishi").unwrap()
+        .iter().any(|entry| entry.phrase == "湿十" && entry.freq == 1));
     engine
         .learn_commit_with_flags("shishi", "湿十", LEARN_FLAG_COMPOSED_PHRASE)
         .expect("confirm composed user phrase");
@@ -682,4 +685,269 @@ fn common_people_names_are_recalled_via_full_pinyin_without_hijacking_short_abbr
             .any(|(phrase, _)| phrase == "敬请知悉"),
         "daily four-char abbrev regressed: {daily:?}"
     );
+}
+
+// ============================================================================
+// Extended Boundary Condition Tests
+// ============================================================================
+
+#[test]
+fn lookup_handles_empty_input_gracefully() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    let candidates = engine.lookup_full("").0;
+    assert!(candidates.is_empty(), "Empty input should return no candidates");
+}
+
+#[test]
+fn lookup_handles_very_long_input() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    // Test with extremely long input (100+ characters)
+    let long_input = "a".repeat(200);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.lookup_full(&long_input)
+    }));
+    assert!(result.is_ok(), "Engine should handle very long input without panicking");
+}
+
+#[test]
+fn lookup_handles_special_characters_in_input() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    for input in ["ni@hao", "hello!", "测试123", "a-b-c", "x_y_z"] {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.lookup_full(input)
+        }));
+        assert!(result.is_ok(), "Engine should handle special characters: {}", input);
+    }
+}
+
+#[test]
+fn lookup_handles_unicode_edge_cases() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    // Test various Unicode edge cases
+    for input in ["café", "naïve", "resumé", "🚀", "你好", "こんにちは"] {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.lookup_full(input)
+        }));
+        assert!(result.is_ok(), "Engine should handle Unicode: {}", input);
+    }
+}
+
+#[test]
+fn lookup_maintains_consistency_across_multiple_calls() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    engine.clear_user_lexicon_for_eval();
+
+    let inputs = ["nihao", "xihuan", "pengyou"];
+
+    for input in &inputs {
+        let first = engine.lookup_full(input).0;
+        let second = engine.lookup_full(input).0;
+        let third = engine.lookup_full(input).0;
+
+        assert_eq!(first, second, "Consecutive lookups should be consistent: {}", input);
+        assert_eq!(second, third, "Third lookup should match previous: {}", input);
+    }
+}
+
+#[test]
+fn lookup_handles_rapid_sequential_queries() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    // Simulate rapid typing with incremental input
+    let sequence = ["n", "ni", "nih", "niha", "nihao"];
+    for input in sequence {
+        let start = std::time::Instant::now();
+        let _ = engine.lookup_full(input);
+        let elapsed = start.elapsed();
+
+        // Each lookup should complete within reasonable time (< 100ms)
+        assert!(
+            elapsed.as_millis() < 100,
+            "Rapid lookup took too long: {} - {:?}",
+            input,
+            elapsed
+        );
+    }
+}
+
+#[test]
+fn lookup_handles_mixed_case_input() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    // Input should be case-insensitive
+    let variants = ["nihao", "NIHAO", "NiHao", "nIhAo"];
+    let first_result = engine.lookup_full(variants[0]).0;
+
+    for variant in &variants[1..] {
+        let result = engine.lookup_full(variant).0;
+        assert_eq!(
+            result, first_result,
+            "Case variants should produce same results: {}",
+            variant
+        );
+    }
+}
+
+#[test]
+fn lookup_handles_whitespace_in_input() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    for input in [" nihao", "nihao ", " nihao ", "ni hao", "  nihao  "] {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.lookup_full(input)
+        }));
+        assert!(result.is_ok(), "Engine should handle whitespace: '{}'", input);
+    }
+}
+
+#[test]
+fn lookup_returns_reasonable_candidate_count() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    for input in ["a", "ni", "nihao", "zhongguoren"] {
+        let candidates = engine.lookup_full(input).0;
+
+        // Should return at least some candidates for valid pinyin
+        assert!(
+            !candidates.is_empty() || input.len() > 15,
+            "Should return candidates for: {}",
+            input
+        );
+
+        // Should not return excessive candidates (reasonable upper bound)
+        assert!(
+            candidates.len() < 10000,
+            "Too many candidates for: {} (got {})",
+            input,
+            candidates.len()
+        );
+    }
+}
+
+#[test]
+fn lookup_handles_concurrent_access_to_different_inputs() {
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    let engine = Arc::new(Mutex::new(PinyinEngine::with_phrase_dir(None)));
+    let mut handles = vec![];
+
+    let test_inputs = vec!["nihao", "xihuan", "pengyou", "gongzuo"];
+
+    for input in test_inputs {
+        let engine_clone = Arc::clone(&engine);
+        let handle = thread::spawn(move || {
+            let mut eng = engine_clone.lock().unwrap();
+            let result = eng.lookup_full(input);
+            assert!(!result.0.is_empty(), "Thread lookup failed for: {}", input);
+        });
+        handles.push(handle);
+    }
+
+    for handle in handles {
+        handle.join().expect("Thread panicked during concurrent lookup");
+    }
+}
+
+#[test]
+fn lookup_candidate_scores_are_monotonic_decreasing() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    for input in ["ni", "nihao", "zhongguo"] {
+        let candidates = engine.lookup_full(input).0;
+
+        if candidates.len() > 1 {
+            for i in 0..candidates.len() - 1 {
+                assert!(
+                    candidates[i].1 >= candidates[i + 1].1,
+                    "Candidate scores should be monotonic for {}: candidates[{}]={:.2} < candidates[{}]={:.2}",
+                    input,
+                    i,
+                    candidates[i].1,
+                    i + 1,
+                    candidates[i + 1].1
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lookup_handles_numeric_input_gracefully() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    for input in ["123", "456789", "0", "12345"] {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.lookup_full(input)
+        }));
+        assert!(result.is_ok(), "Engine should handle numeric input: {}", input);
+    }
+}
+
+#[test]
+fn lookup_handles_repeated_characters() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+
+    for input in ["aaa", "nnn", "zzz", "nininini"] {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.lookup_full(input)
+        }));
+        assert!(result.is_ok(), "Engine should handle repeated chars: {}", input);
+    }
+}
+
+#[test]
+fn lookup_performance_does_not_degrade_over_time() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    let test_input = "nihao";
+
+    let mut timings = Vec::new();
+
+    // Perform 100 lookups and measure timing
+    for _ in 0..100 {
+        let start = std::time::Instant::now();
+        let _ = engine.lookup_full(test_input);
+        timings.push(start.elapsed());
+    }
+
+    // Calculate average for first 10 and last 10
+    let first_avg: std::time::Duration = timings.iter().take(10).sum::<std::time::Duration>() / 10;
+    let last_avg: std::time::Duration = timings.iter().skip(90).sum::<std::time::Duration>() / 10;
+
+    // Last batch should not be significantly slower (allow 2x degradation)
+    assert!(
+        last_avg < first_avg * 2,
+        "Performance degradation detected: first={:?}, last={:?}",
+        first_avg,
+        last_avg
+    );
+}
+
+#[test]
+fn short_exact_first_page_has_a_complete_retry() {
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    engine.clear_user_lexicon_for_eval();
+    let mut lexicon = AbbrevLexicon::default();
+    let words = ["事实", "实施", "实时", "试试", "时事", "事事", "逝世", "失事",
+        "史诗", "时时", "实事", "石狮", "世事", "诗史", "识时", "誓师"];
+    for (i, word) in words.iter().enumerate() {
+        assert!(lexicon.insert_parsed_with_layer(
+            ThuoclEntry {
+                phrase: word.to_string(),
+                code: Some("shi shi".into()),
+                freq: 9000 - i as u64,
+                pronunciation_kind: Default::default(),
+            },
+            LexiconLayer::Base,
+        ));
+    }
+    engine.phrase_lexicon = Some(Arc::new(lexicon));
+    let (first, error) = engine.lookup_full_detailed_with_request_id("shishi", u64::MAX);
+    assert!(error.is_none(), "{error:?}");
+    assert!(engine.has_pending_full_lookup_retry("shishi"));
+    assert!(!first.is_empty() && first.len() <= TSF_PAGE_SIZE);
+    let (complete, error) = engine.lookup_full_detailed_with_request_id("shishi", u64::MAX);
+    assert!(error.is_none(), "{error:?}");
+    assert!(!engine.has_pending_full_lookup_retry("shishi"));
+    assert!(complete.len() > first.len());
 }

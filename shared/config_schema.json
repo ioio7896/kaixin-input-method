@@ -20,6 +20,10 @@
       }
     },
     "key": {
+      "CANDIDATE_SKIN_FILE": {
+        "type": "&str",
+        "expression": "\"candidate_skin_file\""
+      },
       "THEME": {
         "type": "&str",
         "expression": "\"theme\""
@@ -152,12 +156,35 @@
         "type": "&str",
         "expression": "\"long_lookup_min_first_batch_candidates\""
       },
+      "BEAM_SIZE_SHORT": {
+        "type": "&str",
+        "expression": "\"beam_size_short\""
+      },
+      "BEAM_SIZE_MEDIUM": {
+        "type": "&str",
+        "expression": "\"beam_size_medium\""
+      },
+      "BEAM_SIZE_LONG": {
+        "type": "&str",
+        "expression": "\"beam_size_long\""
+      },
+      "INCREMENTAL_CACHE_CAPACITY": {
+        "type": "&str",
+        "expression": "\"incremental_cache_capacity\""
+      },
       "GAME_INPUT_MODE": {
         "type": "&str",
         "expression": "\"game_input_mode\""
       }
     },
     "default": {
+      "CANDIDATE_SKIN_FILE": {
+        "type": "&str",
+        "entry": [
+          "style",
+          "candidate_skin_file"
+        ]
+      },
       "THEME": {
         "type": "&str",
         "entry": [
@@ -272,6 +299,34 @@
           "long_lookup_min_first_batch_candidates"
         ]
       },
+      "BEAM_SIZE_SHORT": {
+        "type": "usize",
+        "entry": [
+          "engine",
+          "beam_size_short"
+        ]
+      },
+      "BEAM_SIZE_MEDIUM": {
+        "type": "usize",
+        "entry": [
+          "engine",
+          "beam_size_medium"
+        ]
+      },
+      "BEAM_SIZE_LONG": {
+        "type": "usize",
+        "entry": [
+          "engine",
+          "beam_size_long"
+        ]
+      },
+      "INCREMENTAL_CACHE_CAPACITY": {
+        "type": "usize",
+        "entry": [
+          "engine",
+          "incremental_cache_capacity"
+        ]
+      },
       "GAME_INPUT_MODE": {
         "type": "&str",
         "entry": [
@@ -337,6 +392,7 @@
   "cpp_namespaces": {
     "key": {
       "kTheme": "theme",
+      "kCandidateSkinFile": "candidate_skin_file",
       "kCandidateMaterial": "candidate_material",
       "kCandidateDensity": "candidate_density",
       "kCandidateLayoutVariant": "candidate_layout_variant",
@@ -366,6 +422,7 @@
     },
     "defaults": {
       "kTheme": "auto",
+      "kCandidateSkinFile": "raycast",
       "kCandidateMaterial": "auto",
       "kCandidateDensity": "standard",
       "kCandidateLayoutVariant": "compact",
@@ -397,7 +454,7 @@
     {
       "section": "style",
       "key": "candidate_density",
-      "default": "standard",
+      "default": "compact",
       "type": "string",
       "aliases": [],
       "options": [
@@ -525,7 +582,7 @@
     {
       "section": "clipboard",
       "key": "max_text_utf16_units",
-      "default": "20000",
+      "default": "1000000",
       "type": "integer",
       "aliases": []
     },
@@ -1001,7 +1058,7 @@
     {
       "section": "style",
       "key": "candidate_horizontal_compact",
-      "default": "0",
+      "default": "1",
       "type": "bool",
       "aliases": []
     },
@@ -1197,7 +1254,7 @@
     {
       "section": "style",
       "key": "theme",
-      "default": "auto",
+      "default": "light",
       "type": "string",
       "aliases": [],
       "options": [
@@ -1254,6 +1311,34 @@
       "type": "integer",
       "aliases": [],
       "default": "192"
+    },
+    {
+      "section": "engine",
+      "key": "beam_size_short",
+      "type": "integer",
+      "aliases": [],
+      "default": "24"
+    },
+    {
+      "section": "engine",
+      "key": "beam_size_medium",
+      "type": "integer",
+      "aliases": [],
+      "default": "56"
+    },
+    {
+      "section": "engine",
+      "key": "beam_size_long",
+      "type": "integer",
+      "aliases": [],
+      "default": "80"
+    },
+    {
+      "section": "engine",
+      "key": "incremental_cache_capacity",
+      "type": "integer",
+      "aliases": [],
+      "default": "48"
     },
     {
       "section": "engine",
@@ -1351,7 +1436,7 @@
       "key": "candidate_skin_file",
       "type": "string",
       "aliases": [],
-      "default": ""
+      "default": "raycast-light"
     },
     {
       "section": "style",
@@ -1457,6 +1542,10 @@
     }
   ],
   "cpp_default_entries": {
+    "kCandidateSkinFile": [
+      "style",
+      "candidate_skin_file"
+    ],
     "kTheme": [
       "style",
       "theme"

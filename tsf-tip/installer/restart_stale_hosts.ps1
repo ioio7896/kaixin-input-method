@@ -1,5 +1,7 @@
 ﻿param(
-    [string]$InstallationRoot = $PSScriptRoot
+    [string]$InstallationRoot = $PSScriptRoot,
+    [string]$PreviousDllPaths = '',
+    [switch]$DetectOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +23,8 @@ function Get-CurrentRuntimeRoot {
 function Get-StaleRuntimeHosts {
     param(
         [string]$Root,
-        [string]$CurrentRuntimeRoot
+        [string]$CurrentRuntimeRoot,
+        [string[]]$RegisteredPaths
     )
 
     $runtimeRoot = [System.IO.Path]::GetFullPath((Join-Path $Root 'runtime')).TrimEnd('\') + '\'
@@ -35,18 +38,20 @@ function Get-StaleRuntimeHosts {
         'SystemSettings'
     )
     $hosts = @{}
+    $sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
 
     foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
-        if ($protectedNames -contains $process.ProcessName) { continue }
         try {
+            if ($process.SessionId -ne $sessionId -or $protectedNames -contains $process.ProcessName) { continue }
             foreach ($module in @($process.Modules)) {
                 $fileName = [string]$module.FileName
                 if ([string]::IsNullOrWhiteSpace($fileName)) { continue }
-                if (-not [System.IO.Path]::GetFileName($fileName).Equals('srf_tsf_tip.dll', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-
+                $isVersionedTip = $fileName.StartsWith($runtimeRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
+                    [System.IO.Path]::GetFileName($fileName).Equals('srf_tsf_tip.dll', [System.StringComparison]::OrdinalIgnoreCase)
+                if (-not $isVersionedTip -and $RegisteredPaths -notcontains $fileName) { continue }
                 $loadedDll = [System.IO.Path]::GetFullPath($fileName)
-                if (-not $loadedDll.StartsWith($runtimeRoot, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
                 if ($loadedDll.StartsWith($currentPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($DetectOnly) { return $true }
 
                 $cim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = {0}" -f $process.Id) -ErrorAction SilentlyContinue
                 $commandLine = if ($cim) { [string]$cim.CommandLine } else { '' }
@@ -58,6 +63,7 @@ function Get-StaleRuntimeHosts {
                 $hosts[$process.Id] = [pscustomobject]@{
                     Id = [int]$process.Id
                     ProcessName = [string]$process.ProcessName
+                    Started = $process.StartTime
                     ExecutablePath = $executablePath
                     CommandLine = $commandLine
                     LoadedDll = $loadedDll
@@ -75,6 +81,7 @@ function Restart-SelectedHost {
 
     $process = Get-Process -Id $HostInfo.Id -ErrorAction SilentlyContinue
     if (-not $process) { return '应用已经退出。' }
+    if ($process.StartTime -ne $HostInfo.Started) { return '原来的应用已经退出。' }
     if ($process.MainWindowHandle -eq 0) { return '没有可正常关闭的窗口，已保持运行。' }
 
     $commandLine = [string]$HostInfo.CommandLine
@@ -99,7 +106,11 @@ function Restart-SelectedHost {
 
 $InstallationRoot = [System.IO.Path]::GetFullPath($InstallationRoot)
 $currentRuntimeRoot = Get-CurrentRuntimeRoot -Root $InstallationRoot
-$hosts = @(Get-StaleRuntimeHosts -Root $InstallationRoot -CurrentRuntimeRoot $currentRuntimeRoot)
+$hosts = @(Get-StaleRuntimeHosts -Root $InstallationRoot -CurrentRuntimeRoot $currentRuntimeRoot -RegisteredPaths ($PreviousDllPaths -split '\|'))
+if ($DetectOnly) {
+    if ($hosts.Count -gt 0) { exit 20 }
+    exit 0
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -145,6 +156,13 @@ $restartButton.Location = New-Object System.Drawing.Point(420, 378)
 $restartButton.Size = New-Object System.Drawing.Size(150, 34)
 $restartButton.Add_Click({ $form.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.Close() })
 $form.Controls.Add($restartButton)
+
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $restartButton.Enabled = $false
+    $intro.Text = '以下应用仍在使用旧版输入法。可保存工作后自行重新打开，也可以继续使用至正常退出。'
+}
 
 $cancelButton = New-Object System.Windows.Forms.Button
 $cancelButton.Text = '暂不重启'

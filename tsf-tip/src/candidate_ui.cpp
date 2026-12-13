@@ -889,7 +889,8 @@ void CSrfCandidateListUIElement::RefreshWindow() {
   const CandidatePageNavigation pages(clampedPage, totalPages,
                                       hasClipboardPage && clipboardPage > 0 ? clipboardPage - 1 : 0,
                                       hasClipboardPage ? clipboardPages : 1);
-  const std::wstring title = m_tip->CandidateBarMainTitle();
+  std::wstring title = m_tip->CandidateBarMainTitle();
+  if (const auto caption = m_tip->InlineCaption(); !caption.empty()) title += L"   " + caption;
   std::vector<std::wstring> modeTags = m_tip->CandidateBarModeTags();
   const bool interactive = m_tip->CandidateViewInteractive();
   const bool pendingVisual = m_tip->CandidateViewPendingVisual();

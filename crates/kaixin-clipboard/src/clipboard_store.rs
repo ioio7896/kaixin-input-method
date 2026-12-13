@@ -20,11 +20,20 @@ const BACKGROUND_POLL_TICK: Duration = Duration::from_millis(250);
 const CLIPBOARD_READ_MAX_ATTEMPTS: usize = 3;
 const MAX_PENDING_RECORDS: usize = 128;
 const STORE_WRITE_DEBOUNCE: Duration = Duration::from_millis(50);
-const SYSTEM_CLIPBOARD_DUPLICATE_WINDOW_SECS: u64 = 2;
+const MAX_PENDING_BYTES: usize = 32 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES: usize = 96 * 1024 * 1024;
+
+#[path = "clipboard_diagnostics.rs"]
+mod diagnostics;
+pub use diagnostics::{capture_diagnostics, ClipboardDiagnostics};
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
 const MAX_HISTORY_ITEMS: usize = 60;
 const MAX_PINNED_ITEMS: usize = 24;
-const MAX_TEXT_UTF16_UNITS: usize = 20_000;
-const HARD_MAX_TEXT_UTF16_UNITS: usize = 1_000_000;
+const MAX_TEXT_UTF16_UNITS: usize = HARD_MAX_TEXT_UTF16_UNITS;
+pub const HARD_MAX_TEXT_UTF16_UNITS: usize = 1_000_000;
 const MAX_AGE_DAYS: usize = 0;
 
 static STORE_OWNER: AtomicBool = AtomicBool::new(false);
@@ -34,7 +43,7 @@ static SNAPSHOT_REFRESH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT_CAPTURE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static CLIPBOARD_EVENT_MODE: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
-static CLIPBOARD_WORKER_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CAPTURE_THREAD: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
 #[cfg(windows)]
 static COM_WARNING_LOGGED: AtomicBool = AtomicBool::new(false);
 // Serialize capture/record boundaries, including synchronous GUI and candidate
@@ -57,16 +66,28 @@ fn pending_ops() -> &'static (Mutex<VecDeque<StoreOp>>, Condvar) {
 }
 
 fn drain_pending_ops() -> Vec<StoreOp> {
-    match pending_ops().0.lock() {
-        Ok(mut queue) => queue.drain(..).collect(),
-        Err(_) => Vec::new(),
+    lock(&pending_ops().0).drain(..).collect()
+}
+
+// Keep ownership until commit, including during unwinding. The store mutex
+// serializes drains, so earlier records always precede later enqueues.
+struct PendingBatch(Vec<StoreOp>);
+
+impl PendingBatch {
+    fn committed(&mut self) {
+        diagnostics::saved(self.0.len());
+        self.0.clear();
     }
 }
 
-fn requeue_store_ops(ops: Vec<StoreOp>) {
-    if let Ok(mut queue) = pending_ops().0.lock() {
-        for op in ops.into_iter().rev() {
-            queue.push_front(op);
+impl Drop for PendingBatch {
+    fn drop(&mut self) {
+        if !self.0.is_empty() {
+            let mut queue = lock(&pending_ops().0);
+            for op in self.0.drain(..).rev() {
+                queue.push_front(op);
+            }
+            pending_ops().1.notify_one();
         }
     }
 }
@@ -82,10 +103,7 @@ fn apply_store_ops(snapshot: &mut ClipboardSnapshot, ops: &[StoreOp], prefs: &Cl
 /// Used by read paths so returned snapshots include not-yet-flushed records;
 /// the queue stays intact for the writer thread.
 fn merge_pending_ops_into(snapshot: &mut ClipboardSnapshot, prefs: &ClipboardPrefs) {
-    let ops: Vec<StoreOp> = match pending_ops().0.lock() {
-        Ok(queue) => queue.iter().cloned().collect(),
-        Err(_) => return,
-    };
+    let ops: Vec<_> = lock(&pending_ops().0).iter().cloned().collect();
     apply_store_ops(snapshot, &ops, prefs);
 }
 
@@ -94,9 +112,7 @@ fn merge_pending_ops_into(snapshot: &mut ClipboardSnapshot, prefs: &ClipboardPre
 /// optimistic cache update can never be dropped by the replace.
 fn publish_snapshot_with_pending(mut snapshot: ClipboardSnapshot) {
     let prefs = clipboard_prefs();
-    let Ok(mut runtime) = runtime().lock() else {
-        return;
-    };
+    let mut runtime = lock(runtime());
     merge_pending_ops_into(&mut snapshot, &prefs);
     replace_runtime_snapshot(&mut runtime, snapshot);
 }
@@ -105,66 +121,84 @@ fn replace_runtime_snapshot(runtime: &mut ClipboardRuntime, snapshot: ClipboardS
     runtime.snapshot_cache = Some(Arc::new(snapshot));
 }
 
-static STORE_WRITER_STARTED: OnceLock<()> = OnceLock::new();
-
-// Only the engine process owns the journal and in-memory committed state.
 static STORE_IO: Mutex<Option<ClipboardJournal>> = Mutex::new(None);
 
+fn ensure_thread(slot: &Mutex<Option<std::thread::JoinHandle<()>>>, name: &str, run: fn()) -> bool {
+    let mut handle = lock(slot);
+    if handle.as_ref().is_some_and(|thread| !thread.is_finished()) {
+        return true;
+    }
+    if handle.take().is_some() {
+        diagnostics::fault("后台线程退出，正在恢复");
+    }
+    match std::thread::Builder::new().name(name.into()).spawn(run) {
+        Ok(thread) => {
+            *handle = Some(thread);
+            true
+        }
+        Err(_) => {
+            diagnostics::fault("后台线程启动失败，请重新启用");
+            false
+        }
+    }
+}
+
 fn kick_store_writer() {
-    STORE_WRITER_STARTED.get_or_init(|| {
-        let _ = std::thread::Builder::new()
-            .name("kaixin-clipboard-store-writer".to_string())
-            .spawn(store_writer_loop);
-    });
-    pending_ops().1.notify_one();
+    static WRITER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    if ensure_thread(&WRITER, "kaixin-clipboard-store-writer", store_writer_loop) {
+        pending_ops().1.notify_one();
+    }
 }
 
 fn store_writer_loop() {
     let (ops, wake) = pending_ops();
+    let mut delay = STORE_WRITE_DEBOUNCE;
     loop {
         {
-            let Ok(mut queue) = ops.lock() else {
-                return;
-            };
+            let mut queue = lock(ops);
             while queue.is_empty() {
-                queue = match wake.wait(queue) {
-                    Ok(queue) => queue,
-                    Err(_) => return,
-                };
+                queue = wake
+                    .wait(queue)
+                    .unwrap_or_else(|poison| poison.into_inner());
             }
         }
-        std::thread::sleep(STORE_WRITE_DEBOUNCE);
-        if let Err(err) = flush_pending_store_ops() {
-            runtime_log::log_clipboard(
-                RuntimeLogLevel::Error,
-                "clipboard_store_flush",
-                format!("status=failed reason={err}"),
-            );
-            std::thread::sleep(STORE_WRITE_DEBOUNCE);
+        std::thread::sleep(delay);
+        let result = std::panic::catch_unwind(flush_pending_store_ops);
+        if matches!(result, Ok(Ok(()))) {
+            delay = STORE_WRITE_DEBOUNCE;
+        } else {
+            if result.is_err() {
+                diagnostics::save_failed("写入线程异常，正在重试");
+            }
+            delay = (delay * 2).min(Duration::from_secs(5));
         }
     }
 }
 
-/// Flushes queued records to disk. Failed saves requeue the ops so a transient
-/// write error does not lose captures; the loop backs off between attempts.
 fn flush_pending_store_ops() -> Result<(), String> {
-    let mut journal = STORE_IO
-        .lock()
-        .map_err(|_| "lock clipboard store".to_owned())?;
-    let ops = {
-        let Ok(mut queue) = pending_ops().0.lock() else {
-            return Err("lock clipboard store op queue".to_string());
-        };
-        if queue.is_empty() {
+    if lock(&pending_ops().0).is_empty() {
+        // A concurrent drain can still be writing. Synchronize with it
+        // before deciding that a shutdown flush is complete.
+        let _store = lock(&STORE_IO);
+        if lock(&pending_ops().0).is_empty() {
             return Ok(());
         }
-        queue.drain(..).collect::<Vec<_>>()
-    };
-    if let Err(err) = flush_store_ops(&mut journal, &ops) {
-        requeue_store_ops(ops);
-        return Err(err);
     }
-    Ok(())
+    with_journal(&store_path(), |journal| {
+        let mut batch = PendingBatch(drain_pending_ops());
+        if batch.0.is_empty() {
+            return Ok(());
+        }
+        let prefs = clipboard_prefs();
+        let mut snapshot = journal.snapshot.clone();
+        prune_snapshot(&mut snapshot, &prefs);
+        apply_store_ops(&mut snapshot, &batch.0, &prefs);
+        prune_snapshot(&mut snapshot, &prefs);
+        journal.commit(snapshot, false)?;
+        batch.committed();
+        publish_snapshot_with_pending(journal.snapshot.clone());
+        Ok(())
+    })
 }
 
 /// Persists queued records on the graceful shutdown path so a user quit never
@@ -180,27 +214,10 @@ pub fn flush_pending_ops_sync() {
             std::thread::sleep(STORE_WRITE_DEBOUNCE);
             continue;
         }
-        if pending_ops()
-            .0
-            .lock()
-            .map(|queue| queue.is_empty())
-            .unwrap_or(true)
-        {
+        if lock(&pending_ops().0).is_empty() {
             break;
         }
     }
-}
-
-fn flush_store_ops(journal: &mut Option<ClipboardJournal>, ops: &[StoreOp]) -> Result<(), String> {
-    let prefs = clipboard_prefs();
-    let draft = clipboard_journal(journal, &store_path())?;
-    let mut snapshot = draft.snapshot.clone();
-    prune_snapshot(&mut snapshot, &prefs);
-    apply_store_ops(&mut snapshot, ops, &prefs);
-    prune_snapshot(&mut snapshot, &prefs);
-    draft.commit(snapshot, false)?;
-    publish_snapshot_with_pending(draft.snapshot.clone());
-    Ok(())
 }
 
 #[derive(Clone)]
@@ -268,12 +285,6 @@ struct ClipboardRuntime {
     snapshot_cache: Option<Arc<ClipboardSnapshot>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DuplicateRecordMode {
-    Count,
-    CoalesceRecentSystemEvent,
-}
-
 impl Drop for ClipboardRuntime {
     fn drop(&mut self) {
         if let Some(text) = &mut self.last_seen_text {
@@ -309,10 +320,7 @@ pub fn cached_snapshot() -> Option<Arc<ClipboardSnapshot>> {
     if clipboard_prefs().privacy_enabled {
         return None;
     }
-    runtime()
-        .lock()
-        .ok()
-        .and_then(|runtime| runtime.snapshot_cache.clone())
+    lock(runtime()).snapshot_cache.clone()
 }
 
 fn refresh_snapshot_cache(capture_system: bool) {
@@ -341,7 +349,9 @@ fn refresh_snapshot_cache_async(capture_system: bool) {
         .spawn(move || {
             loop {
                 let capture_system = SNAPSHOT_CAPTURE_REQUESTED.swap(false, Ordering::AcqRel);
-                refresh_snapshot_cache(capture_system);
+                if std::panic::catch_unwind(|| refresh_snapshot_cache(capture_system)).is_err() {
+                    diagnostics::fault("刷新历史异常，请重新启用");
+                }
                 if !SNAPSHOT_CAPTURE_REQUESTED.load(Ordering::Acquire) {
                     break;
                 }
@@ -376,14 +386,24 @@ fn next_clipboard_request_id() -> u64 {
 
 #[cfg(windows)]
 fn clipboard_background_worker_loop() {
+    *lock(&CAPTURE_THREAD) = Some(std::thread::current());
     let _com = ComGuard::init();
-    // The listener captures complete text immediately; this only retries
-    // busy or delayed-render reads, without queuing bare notification ids.
     loop {
         if BACKGROUND_POLLING_ENABLED.load(Ordering::Acquire) {
-            let _ = poll_system_clipboard_if_due(false);
+            let attempt = std::panic::catch_unwind(|| poll_system_clipboard_if_due(false));
+            if attempt.is_err() {
+                diagnostics::read_failed("读取线程异常，正在恢复");
+            }
+            diagnostics::heartbeat();
         }
-        std::thread::sleep(BACKGROUND_POLL_TICK);
+        std::thread::park_timeout(BACKGROUND_POLL_TICK);
+    }
+}
+
+#[cfg(windows)]
+fn wake_capture() {
+    if let Some(worker) = lock(&CAPTURE_THREAD).as_ref() {
+        worker.unpark();
     }
 }
 
@@ -434,21 +454,18 @@ impl Drop for ComGuard {
 
 #[cfg(windows)]
 fn run_clipboard_listener_or_poll() {
-    // The message-pump thread must initialise COM (apartment-threaded) so
-    // OLE clipboard data from Chrome, Edge, etc. can be read.
-    let _com = ComGuard::init();
-    // Compile the privacy rules before receiving the first clipboard event.
-    let _ = sensitive_clipboard_patterns();
-
+    // The window procedure must never wait for a clipboard owner or enter
+    // OLE. Delayed rendering may dispatch nested window messages.
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::DataExchange::{
         AddClipboardFormatListener, RemoveClipboardFormatListener,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, IsWindow,
-        RegisterClassW, TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, HWND_MESSAGE,
-        MSG, WM_CLIPBOARDUPDATE, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IsWindow,
+        MsgWaitForMultipleObjectsEx, PeekMessageW, RegisterClassW, TranslateMessage, CS_HREDRAW,
+        CS_VREDRAW, HWND_MESSAGE, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+        WM_CLIPBOARDUPDATE, WM_QUIT, WNDCLASSW,
     };
 
     unsafe extern "system" fn wnd_proc(
@@ -459,34 +476,14 @@ fn run_clipboard_listener_or_poll() {
     ) -> LRESULT {
         if msg == WM_CLIPBOARDUPDATE {
             if BACKGROUND_POLLING_ENABLED.load(Ordering::Acquire) {
-                let request_id = next_clipboard_request_id();
-                let worker_active = CLIPBOARD_WORKER_ACTIVE.load(Ordering::Acquire);
-                runtime_log::log_clipboard_lazy(
-                    RuntimeLogLevel::Verbose,
-                    "clipboard_update",
-                    || {
-                        format!(
-                            "status=received request_id={} worker_active={}",
-                            request_id,
-                            if worker_active { 1 } else { 0 }
-                        )
-                    },
-                );
-                // Capture now, before a later copy replaces the text.
-                // Persistence already queues a complete ClipboardEntry.
-                let _ = poll_system_clipboard_changed_event_with_request(request_id);
+                wake_capture();
             }
             return 0;
         }
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }
 
-    let worker_started = std::thread::Builder::new()
-        .name("srf-clipboard-worker".to_string())
-        .spawn(clipboard_background_worker_loop)
-        .is_ok();
-    CLIPBOARD_WORKER_ACTIVE.store(worker_started, Ordering::Release);
-
+    static WORKER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
     let class_name: Vec<u16> = format!(
         "ClipboardListener_{:x}_{:x}",
         std::process::id(),
@@ -535,45 +532,73 @@ fn run_clipboard_listener_or_poll() {
     };
 
     let mut hwnd = 0;
+    let mut last_tick = SystemTime::now();
+    let mut rebuild = false;
     loop {
-        if hwnd == 0 || unsafe { IsWindow(hwnd) == 0 } {
-            if hwnd != 0 {
-                unsafe { RemoveClipboardFormatListener(hwnd) };
-            }
-            hwnd = create_listener();
-            CLIPBOARD_EVENT_MODE.store(hwnd != 0, Ordering::Release);
+        let resumed = last_tick
+            .elapsed()
+            .map_or(true, |gap| gap > Duration::from_secs(4));
+        last_tick = SystemTime::now();
+        let prefs = clipboard_prefs();
+        let enabled = prefs.background_enabled && !prefs.privacy_enabled;
+        let changed = BACKGROUND_POLLING_ENABLED.swap(enabled, Ordering::AcqRel) != enabled;
+        diagnostics::monitor(enabled);
+        if !lock(&pending_ops().0).is_empty() {
+            kick_store_writer();
         }
-
-        if hwnd == 0 {
-            if !worker_started && BACKGROUND_POLLING_ENABLED.load(Ordering::Acquire) {
-                let _ = poll_system_clipboard_if_due(false);
-            }
-            std::thread::sleep(BACKGROUND_POLL_TICK);
-            continue;
-        }
-
-        let mut msg: MSG = unsafe { std::mem::zeroed() };
-        let result = unsafe { GetMessageW(&mut msg, 0, 0, 0) };
-        if result > 0 {
+        if hwnd != 0 && (!enabled || resumed || rebuild || unsafe { IsWindow(hwnd) == 0 }) {
             unsafe {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+                RemoveClipboardFormatListener(hwnd);
+                DestroyWindow(hwnd);
             }
+            hwnd = 0;
+            CLIPBOARD_EVENT_MODE.store(false, Ordering::Release);
+        }
+        rebuild = false;
+        if enabled {
+            ensure_thread(
+                &WORKER,
+                "srf-clipboard-worker",
+                clipboard_background_worker_loop,
+            );
+            if hwnd == 0 {
+                hwnd = create_listener();
+                CLIPBOARD_EVENT_MODE.store(hwnd != 0, Ordering::Release);
+            }
+            if resumed || changed {
+                wake_capture();
+            }
+        }
+        if hwnd == 0 {
+            std::thread::sleep(Duration::from_secs(1));
             continue;
         }
         unsafe {
-            RemoveClipboardFormatListener(hwnd);
-            DestroyWindow(hwnd);
+            let wait = MsgWaitForMultipleObjectsEx(
+                0,
+                std::ptr::null(),
+                1000,
+                QS_ALLINPUT,
+                MWMO_INPUTAVAILABLE,
+            );
+            if wait == u32::MAX {
+                rebuild = true;
+                std::thread::sleep(BACKGROUND_POLL_TICK);
+                continue;
+            }
+            let mut msg: MSG = std::mem::zeroed();
+            for _ in 0..64 {
+                if PeekMessageW(&mut msg, 0, 0, 0, PM_REMOVE) == 0 {
+                    break;
+                }
+                if msg.message == WM_QUIT {
+                    rebuild = true;
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
-        hwnd = 0;
-        CLIPBOARD_EVENT_MODE.store(false, Ordering::Release);
-        if result == 0 && worker_started {
-            break;
-        }
-        std::thread::sleep(BACKGROUND_POLL_TICK);
-    }
-    if class_registered {
-        unsafe { UnregisterClassW(class_name.as_ptr(), instance) };
     }
 }
 
@@ -588,19 +613,12 @@ fn run_clipboard_listener_or_poll() {
 }
 
 fn ensure_background_poller_started() {
-    static STARTED: OnceLock<()> = OnceLock::new();
-    STARTED.get_or_init(|| {
-        if let Err(err) = std::thread::Builder::new()
-            .name("srf-clipboard-listener".to_string())
-            .spawn(run_clipboard_listener_or_poll)
-        {
-            runtime_log::log_clipboard(
-                RuntimeLogLevel::Error,
-                "clipboard_background_worker",
-                format!("status=failed reason={err}"),
-            );
-        }
-    });
+    static LISTENER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    ensure_thread(
+        &LISTENER,
+        "srf-clipboard-listener",
+        run_clipboard_listener_or_poll,
+    );
 }
 
 pub fn set_background_polling_enabled(enabled: bool) {
@@ -614,54 +632,25 @@ pub fn set_background_polling_enabled(enabled: bool) {
 }
 
 pub fn observe_engine_mode(background_enabled: bool) {
-    if background_enabled
-        && STORE_OWNER.load(Ordering::Acquire)
-        && !BACKGROUND_POLLING_ENABLED.load(Ordering::Relaxed)
-    {
-        let prefs = clipboard_prefs();
-        if prefs.privacy_enabled || !prefs.background_enabled {
-            return;
-        }
-        if !BACKGROUND_POLLING_ENABLED.swap(true, Ordering::AcqRel) {
-            ensure_background_poller_started();
-        }
+    if background_enabled && STORE_OWNER.load(Ordering::Acquire) {
+        ensure_background_poller_started();
     }
 }
 
 #[cfg(windows)]
 pub fn start_store_owner() {
     STORE_OWNER.store(true, Ordering::Release);
-    if clipboard_prefs().background_enabled {
-        std::thread::spawn(|| set_owner_polling(true));
-    }
+    ensure_background_poller_started();
 }
 
 fn set_owner_polling(enabled: bool) {
     let enabled = enabled && !clipboard_prefs().privacy_enabled;
-    let previous = BACKGROUND_POLLING_ENABLED.swap(enabled, Ordering::AcqRel);
-    if previous == enabled {
-        return;
-    }
-    runtime_log::log_clipboard(
-        RuntimeLogLevel::Basic,
-        "clipboard_background",
-        format!(
-            "status=ok enabled={} {}",
-            if enabled { 1 } else { 0 },
-            diagnostics_fields()
-        ),
-    );
+    BACKGROUND_POLLING_ENABLED.store(enabled, Ordering::Release);
+    diagnostics::monitor(enabled);
+    ensure_background_poller_started();
+    #[cfg(windows)]
     if enabled {
-        // Warm once so per-copy records never need a cold disk read.
-        let _ = snapshot();
-        ensure_background_poller_started();
-        if let Err(err) = poll_system_clipboard(true, false, true) {
-            runtime_log::log_clipboard(
-                RuntimeLogLevel::Error,
-                "clipboard_background_capture",
-                format!("status=failed reason={err}"),
-            );
-        }
+        wake_capture();
     }
 }
 
@@ -847,9 +836,17 @@ fn clipboard_prefs() -> ClipboardPrefs {
                 return cached.prefs.clone();
             }
         }
-        let prefs = std::fs::read_to_string(&path)
-            .map(|text| parse_clipboard_prefs(&text))
-            .unwrap_or_default();
+        let prefs = match std::fs::read_to_string(&path) {
+            Ok(text) => parse_clipboard_prefs(&text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => ClipboardPrefs::default(),
+            Err(_) => {
+                // Fail closed and retry instead of caching a failed read.
+                return ClipboardPrefs {
+                    privacy_enabled: true,
+                    ..Default::default()
+                };
+            }
+        };
         *cache = Some(CachedPrefs {
             stamp,
             checked_at: Instant::now(),
@@ -919,33 +916,19 @@ fn new_clipboard_entry_id(captured_at: u64) -> String {
 }
 
 fn normalize_text_with_limit(text: &str, max_text_utf16_units: usize) -> Option<String> {
-    let normalized = text
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .trim_matches('\0')
-        .trim_matches('\u{feff}')
-        .to_string();
-    if normalized.trim().is_empty() {
+    if text.is_empty() || text.encode_utf16().count() > max_text_utf16_units {
         return None;
     }
-
-    if max_text_utf16_units == 0 {
-        return None;
-    }
-
-    // Never present a shortened copy as a complete saved entry.
-    if normalized.encode_utf16().count() > max_text_utf16_units {
-        return None;
-    }
-    Some(normalized)
+    Some(text.to_owned())
 }
 
 fn normalize_text(text: &str) -> Option<String> {
     let prefs = clipboard_prefs();
     let units = text.encode_utf16().count();
     if units > prefs.max_text_utf16_units {
+        diagnostics::fault("文本超过单条上限，未保存");
         set_capture_notice(format!(
-            "文本过长，未保存历史（{units} / {} UTF-16 单元）。原剪贴板保持完整，可在设置中提高上限。",
+            "文本超过单条上限（{} 个 UTF-16 单元），本次未保存，系统剪贴板保持完整。",
             prefs.max_text_utf16_units
         ));
         return None;
@@ -975,14 +958,12 @@ pub fn capture_status() -> (bool, bool, usize, Option<String>) {
         prefs.background_enabled,
         prefs.privacy_enabled,
         prefs.max_text_utf16_units,
-        CAPTURE_NOTICE.lock().ok().and_then(|notice| notice.clone()),
+        diagnostics::warning().or_else(|| lock(&CAPTURE_NOTICE).clone()),
     )
 }
 
 fn set_capture_notice(message: String) {
-    if let Ok(mut notice) = CAPTURE_NOTICE.lock() {
-        *notice = (!message.is_empty()).then_some(message);
-    }
+    *lock(&CAPTURE_NOTICE) = (!message.is_empty()).then_some(message);
 }
 
 fn sensitive_clipboard_patterns() -> &'static RegexSet {
@@ -1170,10 +1151,22 @@ fn with_journal<R>(
     if path != store_path() {
         return f(&mut ClipboardJournal::open(path)?);
     }
-    let mut journal = STORE_IO
-        .lock()
-        .map_err(|_| "lock clipboard store".to_owned())?;
-    f(clipboard_journal(&mut journal, path)?)
+    let mut slot = STORE_IO.lock().unwrap_or_else(|poison| {
+        let mut slot = poison.into_inner();
+        *slot = None;
+        STORE_IO.clear_poison();
+        slot
+    });
+    let result = clipboard_journal(&mut slot, path).and_then(f);
+    if result.is_err() {
+        // Release both the data file and the ownership handle. The next
+        // attempt reopens and replays the last durable state.
+        *slot = None;
+        diagnostics::save_failed("历史存储不可用，请检查磁盘空间和文件占用");
+    } else if lock(&pending_ops().0).is_empty() {
+        diagnostics::saved(0);
+    }
+    result
 }
 
 fn with_store_mut_at_path_impl<R>(
@@ -1207,8 +1200,8 @@ fn change_clipboard<R>(
         let prefs = clipboard_prefs();
         let mut next = journal.snapshot.clone();
         prune_snapshot(&mut next, &prefs);
-        let pending = take_pending();
-        apply_store_ops(&mut next, &pending, &prefs);
+        let mut pending = PendingBatch(take_pending());
+        apply_store_ops(&mut next, &pending.0, &prefs);
         prune_snapshot(&mut next, &prefs);
         let result = f(&mut next).and_then(|response| {
             prune_snapshot(&mut next, &prefs);
@@ -1216,10 +1209,11 @@ fn change_clipboard<R>(
             journal.commit(next, forget_deleted)?;
             Ok(response)
         });
-        if result.is_err() {
-            requeue_store_ops(pending);
-        } else if publish_runtime_cache && path == store_path() {
-            publish_snapshot_with_pending(journal.snapshot.clone());
+        if result.is_ok() {
+            pending.committed();
+            if publish_runtime_cache && path == store_path() {
+                publish_snapshot_with_pending(journal.snapshot.clone());
+            }
         }
         result
     })
@@ -1233,9 +1227,7 @@ fn load_snapshot_at_path(path: &Path) -> Result<ClipboardSnapshot, String> {
         journal.commit(next, false)?;
         let mut snapshot = journal.snapshot.clone();
         if path == store_path() {
-            let mut runtime = runtime()
-                .lock()
-                .map_err(|_| "lock clipboard runtime".to_owned())?;
+            let mut runtime = lock(runtime());
             merge_pending_ops_into(&mut snapshot, &prefs);
             prune_snapshot(&mut snapshot, &prefs);
             replace_runtime_snapshot(&mut runtime, snapshot.clone());
@@ -1278,7 +1270,7 @@ fn upsert_entry(entries: &mut Vec<ClipboardEntry>, mut entry: ClipboardEntry, li
         }
     }
     // The vector is kept sorted, so a binary search insertion replaces the
-    // previous full sort (O(N) text comparisons on strings up to 20k units).
+    // previous full sort and repeated comparisons of long texts.
     // binary_search_by wants the probe's ordering relative to the target.
     let insert_at = entries
         .binary_search_by(|existing| entry_sort_cmp(existing, &entry))
@@ -1298,22 +1290,6 @@ fn next_entry_timestamp(snapshot: &ClipboardSnapshot) -> u64 {
         .max()
         .unwrap_or(0);
     current_timestamp_secs().max(newest.saturating_add(1))
-}
-
-fn is_recent_system_duplicate(snapshot: &ClipboardSnapshot, text: &str, now: u64) -> bool {
-    snapshot.history.first().is_some_and(|entry| {
-        entry.text == text
-            && (entry.captured_at >= now
-                || now.saturating_sub(entry.captured_at) <= SYSTEM_CLIPBOARD_DUPLICATE_WINDOW_SECS)
-    })
-}
-
-fn record_text_at_path_with_mode(
-    path: &Path,
-    text: &str,
-    duplicate_mode: DuplicateRecordMode,
-) -> Result<bool, String> {
-    record_text_at_path_with_mode_and_cache(path, text, duplicate_mode, path == store_path())
 }
 
 /// Builds the entry for a record. Called once per record so the id and
@@ -1357,84 +1333,126 @@ fn apply_record_entry(
     );
 }
 
-fn record_text_at_path_with_mode_and_cache(
-    path: &Path,
-    text: &str,
-    duplicate_mode: DuplicateRecordMode,
-    publish_runtime_cache: bool,
-) -> Result<bool, String> {
+fn record_text_at_path(path: &Path, text: &str) -> Result<bool, String> {
+    let publish_runtime_cache = path == store_path();
     let prefs = clipboard_prefs();
     if prefs.privacy_enabled {
         return Ok(false);
     }
     if prefs.max_history_items == 0 {
+        set_capture_notice("历史记录上限为 0，未保存普通记录。".into());
         return Ok(false);
     }
     let Some(text) = normalize_text_with_limit(text, prefs.max_text_utf16_units) else {
+        if !text.is_empty() {
+            diagnostics::fault("文本超过单条上限，未保存");
+            set_capture_notice(format!(
+                "超过单条上限（{} 个 UTF-16 单元），未保存。",
+                prefs.max_text_utf16_units
+            ));
+        }
         return Ok(false);
     };
-    let source_app = current_foreground_process_name();
+    let source_app = (prefs.record_source_app || !prefs.never_clipboard_processes.is_empty())
+        .then(current_foreground_process_name)
+        .flatten();
     if source_app
         .as_deref()
         .is_some_and(|app| process_matches_list(app, &prefs.never_clipboard_processes))
     {
         return Ok(false);
     }
-    if path == store_path() {
+    if publish_runtime_cache {
         // Hot path: queue the record for the background writer and update the
         // runtime cache optimistically. Per-copy events never touch the disk,
         // the store lock, or encryption from the caller's thread.
         // Initialize once from disk so an existing entry keeps its persisted
         // id even when the first copy races the asynchronous warmup.
         if cached_snapshot().is_none() {
-            snapshot()?;
+            // A temporarily unavailable store must not discard the current
+            // sample. The writer merges it with durable entries on reopen.
+            let _ = snapshot();
         }
-        let mut runtime = runtime()
-            .lock()
-            .map_err(|_| "lock clipboard runtime".to_string())?;
-        let base = runtime.snapshot_cache.clone().unwrap_or_default();
-        if duplicate_mode == DuplicateRecordMode::CoalesceRecentSystemEvent
-            && is_recent_system_duplicate(&base, &text, current_timestamp_secs())
-        {
+        let mut runtime = lock(runtime());
+        let base = runtime.snapshot_cache.get_or_insert_with(Default::default);
+        let entry = build_record_entry(base, &text, &prefs, source_app.as_deref());
+        if !fits_snapshot(base, &entry.text, &prefs, false) {
+            diagnostics::fault("历史容量已满，请清理历史");
+            set_capture_notice("历史容量已满，本次未保存，请清理历史或取消部分置顶。".into());
             return Ok(false);
         }
-        let entry = build_record_entry(&base, &text, &prefs, source_app.as_deref());
         {
-            let Ok(mut queue) = pending_ops().0.lock() else {
-                return Err("lock clipboard store op queue".to_string());
-            };
-            if queue.len() >= MAX_PENDING_RECORDS {
-                return Err("clipboard journal write queue is full".to_owned());
+            let mut queue = lock(&pending_ops().0);
+            let queued_bytes: usize = queue
+                .iter()
+                .map(|StoreOp::Record { entry }| entry.text.len())
+                .sum();
+            if queue.len() >= MAX_PENDING_RECORDS || queued_bytes + text.len() > MAX_PENDING_BYTES {
+                diagnostics::save_failed("待写入队列已满，请检查磁盘");
+                return Err("剪贴板待写入队列已满，请检查磁盘空间。".to_owned());
             }
             queue.push_back(StoreOp::Record {
                 entry: entry.clone(),
             });
         }
-        if publish_runtime_cache {
-            let cache = runtime
-                .snapshot_cache
-                .get_or_insert_with(|| Arc::new(ClipboardSnapshot::default()));
-            apply_record_entry(Arc::make_mut(cache), &entry, &prefs);
-        }
+        apply_record_entry(Arc::make_mut(base), &entry, &prefs);
         drop(runtime);
         kick_store_writer();
         return Ok(true);
     }
     // Non-store paths (tests) keep the synchronous implementation.
     with_store_mut_at_path_impl(path, publish_runtime_cache, |snapshot| {
-        if duplicate_mode == DuplicateRecordMode::CoalesceRecentSystemEvent
-            && is_recent_system_duplicate(snapshot, &text, current_timestamp_secs())
-        {
-            return Ok(false);
-        }
         let entry = build_record_entry(snapshot, &text, &prefs, source_app.as_deref());
         apply_record_entry(snapshot, &entry, &prefs);
         Ok(true)
     })
 }
 
-fn record_text_at_path(path: &Path, text: &str) -> Result<bool, String> {
-    record_text_at_path_with_mode(path, text, DuplicateRecordMode::Count)
+// Reserve space for metadata in the 128 MiB binary and JSON responses.
+// JSON escaping can expand one byte to six. Only scan large collections.
+fn fits_snapshot(
+    snapshot: &ClipboardSnapshot,
+    text: &str,
+    prefs: &ClipboardPrefs,
+    pin: bool,
+) -> bool {
+    let projected =
+        |entries: &[ClipboardEntry], limit: usize, insert: bool, size: fn(&str) -> usize| {
+            insert
+                .then_some(text)
+                .into_iter()
+                .chain(
+                    entries
+                        .iter()
+                        .filter(|e| !insert || e.text != text)
+                        .map(|e| e.text.as_str()),
+                )
+                .take(limit)
+                .map(size)
+                .sum::<usize>()
+        };
+    let bytes = |size| {
+        projected(&snapshot.history, prefs.max_history_items, true, size)
+            + projected(&snapshot.pinned, prefs.max_pinned_items, pin, size)
+    };
+    let total = bytes(str::len);
+    if total <= MAX_SNAPSHOT_BYTES / 6 {
+        return true;
+    }
+    if total > MAX_SNAPSHOT_BYTES {
+        return false;
+    }
+    let escaped_bytes = |value: &str| -> usize {
+        value
+            .bytes()
+            .map(|b| match b {
+                b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 2,
+                0..=31 => 6,
+                _ => 1,
+            })
+            .sum()
+    };
+    bytes(escaped_bytes) <= MAX_SNAPSHOT_BYTES
 }
 
 fn pin_text_at_path(path: &Path, text: &str) -> Result<bool, String> {
@@ -1458,6 +1476,11 @@ fn pin_text_at_path(path: &Path, text: &str) -> Result<bool, String> {
         else {
             return Ok(false);
         };
+        if !fits_snapshot(snapshot, &text, &prefs, true) {
+            diagnostics::fault("置顶后将超过历史容量");
+            set_capture_notice("历史容量不足，请清理历史后再置顶。".into());
+            return Ok(false);
+        }
         let captured_at = next_entry_timestamp(snapshot);
         if !snapshot
             .history
@@ -1728,62 +1751,65 @@ impl Drop for OpenClipboardGuard {
 
 #[cfg(windows)]
 fn read_unicode_clipboard_handle(handle: isize) -> Result<Option<String>, String> {
-    use windows_sys::Win32::Foundation::{GetLastError, HGLOBAL};
+    use windows_sys::Win32::Foundation::HGLOBAL;
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
+    struct Locked(HGLOBAL);
+    impl Drop for Locked {
+        fn drop(&mut self) {
+            unsafe {
+                GlobalUnlock(self.0);
+            }
+        }
+    }
     if handle == 0 {
-        return Err(format!(
-            "GetClipboardData(CF_UNICODETEXT) failed error={}",
-            unsafe { GetLastError() }
-        ));
+        return Err("剪贴板尚未提供文本".into());
     }
-
-    let global_handle = handle as HGLOBAL;
-    let ptr = unsafe { GlobalLock(global_handle) } as *const u16;
+    let global = handle as HGLOBAL;
+    let ptr = unsafe { GlobalLock(global) } as *const u16;
     if ptr.is_null() {
-        return Err(format!(
-            "GlobalLock(CF_UNICODETEXT) failed error={}",
-            unsafe { GetLastError() }
-        ));
+        return Err("无法锁定剪贴板文本".into());
     }
-
-    let result = (|| {
-        let byte_len = unsafe { GlobalSize(global_handle) };
-        if byte_len < std::mem::size_of::<u16>() {
-            return Ok(None);
-        }
-        let unit_cap = byte_len / std::mem::size_of::<u16>();
-        let scan_units = unit_cap.min(HARD_MAX_TEXT_UTF16_UNITS.saturating_add(1));
-        if scan_units == 0 {
-            return Ok(None);
-        }
-        let units = unsafe { std::slice::from_raw_parts(ptr, scan_units) };
-        let len = units
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(scan_units);
-        if len == 0 {
-            return Ok(None);
-        }
-        Ok(Some(String::from_utf16_lossy(&units[..len])))
-    })();
-
-    unsafe {
-        GlobalUnlock(global_handle);
+    let _locked = Locked(global);
+    let capacity = unsafe { GlobalSize(global) } / std::mem::size_of::<u16>();
+    if capacity == 0 {
+        return Err("剪贴板文本读取不完整".into());
     }
-    result
+    let units =
+        unsafe { std::slice::from_raw_parts(ptr, capacity.min(HARD_MAX_TEXT_UTF16_UNITS + 1)) };
+    let len = units
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(units.len());
+    if len == 0 {
+        return Ok(None);
+    }
+    if len > HARD_MAX_TEXT_UTF16_UNITS {
+        // Only used to report the limit. Never decode a partial surrogate
+        // pair as saved text or scan the rest of an unbounded allocation.
+        return Ok(Some(String::from_utf16_lossy(&units[..len])));
+    }
+    String::from_utf16(&units[..len])
+        .map(Some)
+        .map_err(|_| "剪贴板 UTF-16 数据无效".into())
 }
 
 #[cfg(windows)]
-fn read_system_clipboard_text_win32() -> Result<Option<String>, String> {
+fn read_system_clipboard_text_win32() -> Result<(Option<String>, Option<u32>), String> {
     use clipboard_win::formats::CF_UNICODETEXT;
     use windows_sys::Win32::System::DataExchange::{GetClipboardData, IsClipboardFormatAvailable};
 
-    if unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) } == 0 {
-        return Ok(None);
-    }
+    // Sample the marker, data and sequence while holding the same clipboard
+    // lease. A new copy immediately after CloseClipboard belongs to the next read.
     let _guard = OpenClipboardGuard::open_with_retry()?;
-    read_unicode_clipboard_handle(unsafe { GetClipboardData(CF_UNICODETEXT) })
+    let text = if clipboard_has_temporary_paste_marker()
+        || unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) } == 0
+    {
+        None
+    } else {
+        read_unicode_clipboard_handle(unsafe { GetClipboardData(CF_UNICODETEXT) })?
+    };
+    Ok((text, clipboard_sequence_number()))
 }
 
 #[cfg(windows)]
@@ -1808,198 +1834,76 @@ fn read_ole_clipboard_text() -> Result<Option<String>, String> {
         tymed: TYMED_HGLOBAL.0 as u32,
     };
 
-    let medium = match unsafe { data_object.GetData(&formatetc) } {
-        Ok(m) => m,
-        Err(_) => return Ok(None),
-    };
-
-    // Explicit drop of data_object so the IDataObject is released before we
-    // inspect the medium — some clipboard owners hold an internal lock on the
-    // object that interferes with GlobalLock on the medium.
-    drop(data_object);
-
-    let hglobal_raw = unsafe { medium.u.hGlobal.0 };
-    if medium.tymed != TYMED_HGLOBAL.0 as u32 || hglobal_raw.is_null() {
-        // Release the medium even when we don't consume it.
-        let mut m = medium;
-        unsafe {
-            windows::Win32::System::Ole::ReleaseStgMedium(&mut m);
-        }
-        return Ok(None);
-    }
-
-    let text = unsafe { read_hglobal_unicode_text(hglobal_raw) };
-    let mut m = medium;
-    unsafe {
-        windows::Win32::System::Ole::ReleaseStgMedium(&mut m);
-    }
-    text
-}
-
-#[cfg(windows)]
-unsafe fn read_hglobal_unicode_text(
-    hglobal: *mut std::ffi::c_void,
-) -> Result<Option<String>, String> {
-    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
-
-    let ptr = unsafe { GlobalLock(hglobal) } as *const u16;
-    if ptr.is_null() {
-        return Err(format!(
-            "GlobalLock(OLE CF_UNICODETEXT) failed error={}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    let result = (|| {
-        let byte_len = unsafe { GlobalSize(hglobal) };
-        if byte_len < std::mem::size_of::<u16>() {
-            return Ok(None);
-        }
-        let unit_cap = byte_len / std::mem::size_of::<u16>();
-        let scan_units = unit_cap.min(HARD_MAX_TEXT_UTF16_UNITS.saturating_add(1));
-        if scan_units == 0 {
-            return Ok(None);
-        }
-        let units = unsafe { std::slice::from_raw_parts(ptr, scan_units) };
-        let len = units
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(scan_units);
-        if len == 0 {
-            return Ok(None);
-        }
-        Ok(Some(String::from_utf16_lossy(&units[..len])))
-    })();
-    unsafe {
-        GlobalUnlock(hglobal);
-    }
-    result
-}
-
-fn normalize_read_clipboard_text(text: &str, request_id: u64) -> Option<String> {
-    let units = text.encode_utf16().count();
-    let normalized = normalize_text(text);
-    runtime_log::log_clipboard_lazy(RuntimeLogLevel::Verbose, "clipboard_read", || {
-        format!(
-            "status={} request_id={} units={}{}",
-            if normalized.is_some() {
-                "ok"
-            } else {
-                "skipped"
-            },
-            request_id,
-            units,
-            if normalized.is_some() {
-                ""
-            } else {
-                " reason=normalize_empty_or_over_limit"
+    use windows::Win32::System::Com::STGMEDIUM;
+    struct Medium(STGMEDIUM);
+    impl Drop for Medium {
+        fn drop(&mut self) {
+            unsafe {
+                windows::Win32::System::Ole::ReleaseStgMedium(&mut self.0);
             }
-        )
-    });
-    normalized
+        }
+    }
+    let medium = Medium(
+        unsafe { data_object.GetData(&formatetc) }.map_err(|_| "OLE 文本尚未就绪".to_owned())?,
+    );
+    drop(data_object);
+    if medium.0.tymed != TYMED_HGLOBAL.0 as u32 {
+        return Err("OLE 剪贴板格式无效".into());
+    }
+    read_unicode_clipboard_handle(unsafe { medium.0.u.hGlobal.0 } as isize)
 }
 
 #[cfg(windows)]
 fn read_system_clipboard_sample(request_id: u64) -> Option<ClipboardSample> {
-    // Synchronous callers may not be running on the background STA thread.
-    // Balance this per-call COM initialization and disable only the OLE path
-    // when the caller already selected an incompatible apartment model.
     let com = ComGuard::init();
-    if clipboard_has_temporary_paste_marker() {
-        runtime_log::log_clipboard_lazy(RuntimeLogLevel::Verbose, "clipboard_read_skip", || {
-            format!(
-                "status=skipped request_id={} reason=temporary_paste_marker",
-                request_id
-            )
-        });
-        return None;
-    }
-
-    // Clipboard owners are allowed to render CF_UNICODETEXT lazily.  A
-    // WM_CLIPBOARDUPDATE can therefore arrive before GetClipboardData has any
-    // text to return.  Retry the complete native read rather than treating the
-    // first empty result as a missed copy event.  The retry count and delays
-    // are bounded: this path runs per keystroke and per manager refresh, and
-    // missed opens are recovered by the 250 ms worker tick / fallback poll.
-    let mut last_error = None;
-    let mut saw_unicode_format = false;
     for attempt in 0..CLIPBOARD_READ_MAX_ATTEMPTS {
-        let sequence_before = clipboard_sequence_number();
-        let mut text = None;
-        match read_system_clipboard_text_win32() {
-            Ok(Some(value)) => text = Some(value),
-            Ok(None) => {}
-            Err(err) => last_error = Some(err),
-        }
-
-        if text.is_none() && clipboard_win::is_format_avail(clipboard_win::formats::CF_UNICODETEXT)
-        {
-            saw_unicode_format = true;
-            match clipboard_win::get_clipboard::<String, _>(clipboard_win::formats::Unicode) {
-                Ok(value) => text = Some(value),
-                Err(err) => last_error = Some(err.to_string()),
-            }
-        }
-
-        // Chrome and other Chromium-based apps use OLE delayed rendering.
-        // After direct Win32 and clipboard_win both come up empty, try the
-        // COM OLE clipboard path (OleGetClipboard → IDataObject::GetData).
-        if text.is_none() && com.initialized {
-            match read_ole_clipboard_text() {
-                Ok(Some(value)) => text = Some(value),
-                Ok(None) => {}
-                Err(err) => last_error = Some(err),
-            }
-        }
-
-        if let Some(value) = text {
-            let sequence_after = clipboard_sequence_number();
-            if sequence_before.is_some()
-                && sequence_after.is_some()
-                && sequence_before != sequence_after
+        let before = clipboard_sequence_number();
+        let result = read_system_clipboard_text_win32().or_else(|error| {
+            if !com.initialized
+                || clipboard_has_temporary_paste_marker()
+                || !clipboard_win::is_format_avail(clipboard_win::formats::CF_UNICODETEXT)
             {
-                runtime_log::log_clipboard_lazy(
-                    RuntimeLogLevel::Verbose,
-                    "clipboard_read_retry",
-                    || {
-                        format!(
-                            "status=retry request_id={} reason=sequence_changed before={} after={}",
-                            request_id,
-                            sequence_before.unwrap_or_default(),
-                            sequence_after.unwrap_or_default()
-                        )
-                    },
-                );
-            } else {
-                return normalize_read_clipboard_text(&value, request_id).map(|text| {
-                    ClipboardSample {
-                        text,
-                        sequence: sequence_after,
-                    }
-                });
+                return Err(error);
+            }
+            let value = read_ole_clipboard_text()?;
+            let sequence = clipboard_sequence_number();
+            if sequence != before || clipboard_has_temporary_paste_marker() {
+                return Err(error);
+            }
+            Ok((value, sequence))
+        });
+        match result {
+            Ok((None, _))
+                if attempt + 1 < CLIPBOARD_READ_MAX_ATTEMPTS
+                    && !clipboard_has_temporary_paste_marker() =>
+            {
+                // Some owners advertise formats in stages after a notification.
+                std::thread::sleep(Duration::from_millis(10 << attempt));
+            }
+            Ok((value, sequence)) => {
+                diagnostics::read_ok();
+                if let Some(text) = value.as_deref().and_then(normalize_text) {
+                    return Some(ClipboardSample { text, sequence });
+                }
+                // A stable non-text/filtered event needs no further polling.
+                // Never acknowledge busy, delayed or otherwise failed reads.
+                let mut runtime = lock(runtime());
+                if sequence.is_none() || sequence != runtime.last_seen_sequence {
+                    diagnostics::filtered();
+                }
+                runtime.last_seen_sequence = sequence;
+                runtime.last_seen_text = None;
+                return None;
+            }
+            Err(_) if attempt + 1 < CLIPBOARD_READ_MAX_ATTEMPTS => {
+                std::thread::sleep(Duration::from_millis(10 << attempt));
+            }
+            Err(_) => {
+                diagnostics::read_failed("剪贴板被占用或文本读取失败");
+                runtime_log::log_clipboard(RuntimeLogLevel::Error, "clipboard_read",
+                    format!("status=failed request_id={request_id} retries={CLIPBOARD_READ_MAX_ATTEMPTS}"));
             }
         }
-
-        if attempt + 1 < CLIPBOARD_READ_MAX_ATTEMPTS {
-            let delay_ms = if attempt == 0 { 30 } else { 50 };
-            std::thread::sleep(Duration::from_millis(delay_ms));
-        }
-    }
-    if let Some(err) = last_error {
-        runtime_log::log_clipboard(
-            RuntimeLogLevel::Error,
-            "clipboard_read_fallback_failed",
-            format!(
-                "status=failed request_id={} retries={CLIPBOARD_READ_MAX_ATTEMPTS} reason={err}",
-                request_id
-            ),
-        );
-    } else if !saw_unicode_format {
-        runtime_log::log_clipboard_lazy(RuntimeLogLevel::Verbose, "clipboard_read_skip", || {
-            format!(
-                    "status=skipped request_id={} retries={CLIPBOARD_READ_MAX_ATTEMPTS} reason=no_cf_unicode_text",
-                    request_id
-                )
-        });
     }
     None
 }
@@ -2021,35 +1925,32 @@ fn record_clipboard_sample(
     record: impl FnOnce(&str) -> Result<bool, String>,
 ) -> Result<bool, String> {
     {
-        let runtime = runtime()
-            .lock()
-            .map_err(|_| "lock clipboard runtime".to_string())?;
+        let runtime = lock(runtime());
         if runtime.last_seen_text.as_deref() == Some(sample.text.as_str())
             && !record_duplicate_text
             && sample.sequence == runtime.last_seen_sequence
         {
+            diagnostics::duplicate();
             return Ok(false);
         }
     }
     let recorded = record(&sample.text)?;
+    if !recorded {
+        diagnostics::filtered();
+    }
     // Acknowledge only after successful recording, using the read's sequence.
-    let mut runtime = runtime()
-        .lock()
-        .map_err(|_| "lock clipboard runtime".to_string())?;
+    let mut runtime = lock(runtime());
     runtime.last_seen_text = Some(sample.text.clone());
     runtime.last_seen_sequence = sample.sequence;
     Ok(recorded)
 }
 
-fn poll_system_clipboard_with_request(
+fn poll_system_clipboard(
     force: bool,
-    record_duplicate_text: bool,
     require_background_enabled: bool,
-    request_id: u64,
 ) -> Result<Option<String>, String> {
-    let _capture = CAPTURE_IO
-        .lock()
-        .map_err(|_| "lock clipboard capture".to_string())?;
+    let request_id = next_clipboard_request_id();
+    let _capture = lock(&CAPTURE_IO);
     let prefs = clipboard_prefs();
     if prefs.privacy_enabled {
         return Ok(None);
@@ -2064,9 +1965,7 @@ fn poll_system_clipboard_with_request(
         return Ok(None);
     }
     {
-        let mut runtime = runtime()
-            .lock()
-            .map_err(|_| "lock clipboard runtime".to_string())?;
+        let mut runtime = lock(runtime());
         let sequence = clipboard_sequence_number();
         let sequence_unchanged = sequence.is_some()
             && runtime.last_seen_sequence.is_some()
@@ -2107,84 +2006,21 @@ fn poll_system_clipboard_with_request(
     let Some(sample) = read_system_clipboard_sample(request_id) else {
         return Ok(None);
     };
-    let text = &sample.text;
-    let recorded = record_clipboard_sample(&sample, record_duplicate_text, |text| {
-        record_text_at_path_with_mode(
-            &store_path(),
-            text,
-            DuplicateRecordMode::CoalesceRecentSystemEvent,
-        )
-    })
-    .map_err(|err| {
-        set_capture_notice(format!("记录失败，稍后将重试：{err}"));
-        runtime_log::log_clipboard(
-            RuntimeLogLevel::Error,
-            "clipboard_capture",
-            format!("status=failed request_id={request_id} reason={err}"),
-        );
-        err
+    record_clipboard_sample(&sample, false, |text| {
+        record_text_at_path(&store_path(), text)
     })?;
-    runtime_log::log_clipboard_lazy(RuntimeLogLevel::Basic, "clipboard_capture", || {
-        format!(
-                "status=ok request_id={} units={} recorded={} force={} duplicate_event={} background_required={}",
-                request_id,
-                text.encode_utf16().count(),
-                if recorded { 1 } else { 0 },
-                if force { 1 } else { 0 },
-                if record_duplicate_text { 1 } else { 0 },
-                if require_background_enabled { 1 } else { 0 }
-            )
-    });
     Ok(Some(sample.text))
 }
 
-fn poll_system_clipboard(
-    force: bool,
-    record_duplicate_text: bool,
-    require_background_enabled: bool,
-) -> Result<Option<String>, String> {
-    poll_system_clipboard_with_request(
-        force,
-        record_duplicate_text,
-        require_background_enabled,
-        next_clipboard_request_id(),
-    )
-}
-
-fn mark_runtime_seen_text(text: &str) -> Result<(), String> {
-    let _capture = CAPTURE_IO
-        .lock()
-        .map_err(|_| "lock clipboard capture".to_string())?;
-    let Some(sample) = read_system_clipboard_sample(next_clipboard_request_id()) else {
-        return Ok(());
-    };
-    if sample.text != text {
-        return Ok(());
-    }
-    let mut runtime = runtime()
-        .lock()
-        .map_err(|_| "lock clipboard runtime".to_string())?;
-    runtime.last_poll = Some(Instant::now());
-    runtime.last_seen_text = Some(sample.text);
-    runtime.last_seen_sequence = sample.sequence;
-    Ok(())
-}
-
-fn poll_system_clipboard_changed_event_with_request(
-    request_id: u64,
-) -> Result<Option<String>, String> {
-    poll_system_clipboard_with_request(true, true, true, request_id)
-}
-
 fn poll_system_clipboard_if_due(force: bool) -> Result<Option<String>, String> {
-    poll_system_clipboard(force, false, true)
+    poll_system_clipboard(force, true)
 }
 
 pub fn capture_system_clipboard(force: bool) -> Result<Option<String>, String> {
     if !STORE_OWNER.load(Ordering::Acquire) {
         return remote(ClipboardRequest::Capture(force));
     }
-    poll_system_clipboard(force, false, false)
+    poll_system_clipboard(force, false)
 }
 
 /// Captures the current system clipboard and returns the committed snapshot.
@@ -2269,9 +2105,13 @@ pub fn record_text_and_mark_seen(text: &str) -> Result<bool, String> {
         return remote(ClipboardRequest::Record(text.to_owned(), true));
     }
 
-    let recorded = record_text(text)?;
-    mark_runtime_seen_text(text)?;
-    Ok(recorded)
+    let _capture = lock(&CAPTURE_IO);
+    if let Some(sample) = read_system_clipboard_sample(next_clipboard_request_id()) {
+        if sample.text == text {
+            return record_clipboard_sample(&sample, false, record_text);
+        }
+    }
+    record_text(text)
 }
 
 pub fn pin_text(text: &str) -> Result<bool, String> {
@@ -2349,18 +2189,16 @@ pub fn pin_current_clipboard() -> Result<Option<String>, String> {
         return remote(ClipboardRequest::PinCurrent);
     }
 
-    let _capture = CAPTURE_IO
-        .lock()
-        .map_err(|_| "lock clipboard capture".to_string())?;
+    let _capture = lock(&CAPTURE_IO);
     let request_id = next_clipboard_request_id();
     let Some(sample) = read_system_clipboard_sample(request_id) else {
         return Ok(None);
     };
     let text = &sample.text;
-    pin_text(text)?;
-    let mut runtime = runtime()
-        .lock()
-        .map_err(|_| "lock clipboard runtime".to_string())?;
+    if !pin_text(text)? {
+        return Err("未置顶，请检查文本长度和历史容量。".into());
+    }
+    let mut runtime = lock(runtime());
     runtime.last_poll = Some(Instant::now());
     runtime.last_seen_text = Some(text.clone());
     runtime.last_seen_sequence = sample.sequence;
@@ -2372,18 +2210,14 @@ pub fn unpin_current_clipboard() -> Result<Option<String>, String> {
         return remote(ClipboardRequest::UnpinCurrent);
     }
 
-    let _capture = CAPTURE_IO
-        .lock()
-        .map_err(|_| "lock clipboard capture".to_string())?;
+    let _capture = lock(&CAPTURE_IO);
     let request_id = next_clipboard_request_id();
     let Some(sample) = read_system_clipboard_sample(request_id) else {
         return Ok(None);
     };
     let text = &sample.text;
     let _ = unpin_text(text)?;
-    let mut runtime = runtime()
-        .lock()
-        .map_err(|_| "lock clipboard runtime".to_string())?;
+    let mut runtime = lock(runtime());
     runtime.last_poll = Some(Instant::now());
     runtime.last_seen_text = Some(text.clone());
     runtime.last_seen_sequence = sample.sequence;
@@ -2406,6 +2240,7 @@ pub enum ClipboardRequest {
     PinCurrent,
     UnpinCurrent,
     Background(bool),
+    Diagnostics,
 }
 
 fn remote<T: serde::de::DeserializeOwned>(request: ClipboardRequest) -> Result<T, String> {
@@ -2432,6 +2267,7 @@ pub fn handle_storage_request(request: ClipboardRequest) -> Result<Vec<u8>, Stri
     let response = match request {
         Snapshot => bincode::serialize(&snapshot()?),
         Status => bincode::serialize(&capture_status()),
+        Diagnostics => bincode::serialize(&capture_diagnostics()?),
         Capture(force) => bincode::serialize(&capture_system_clipboard(force)?),
         CaptureSnapshot => bincode::serialize(&*capture_system_clipboard_snapshot()?),
         Record(text, mark_seen) => {

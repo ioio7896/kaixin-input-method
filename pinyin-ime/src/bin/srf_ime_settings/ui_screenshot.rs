@@ -1,17 +1,171 @@
 use super::*;
 
-pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
-    section_panel(ui, "截图设置", |ui| {
-        let palette = fluent_palette(ui);
-        ui.label(format!(
-            "当前截图快捷键：{}",
-            if app.model.screenshot_hotkey == "off" {
-                "未启用"
-            } else {
-                &app.model.screenshot_hotkey
-            }
+/// A local illustration, never captures the user's desktop.
+fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
+    use egui::{pos2, vec2, Align2, Rect, Sense, Shape};
+    let width = ui.available_width();
+    if width < 285.0 {
+        return;
+    }
+    let h = (width * 0.21).clamp(112.0, 174.0);
+    let (area, response) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+    if !ui.is_rect_visible(area) {
+        return;
+    }
+    response.on_hover_text("截图示意图 · 根据当前框选和快捷操作设置预览");
+    let painter = ui.painter_at(area);
+    let pos = |x: f32, y: f32| pos2(area.left() + x * width, area.top() + y * h);
+    let palette = fluent_palette(ui);
+    painter.rect_filled(area, 9.0, Color32::from_rgb(63, 94, 160));
+    painter.circle_filled(pos(0.65, 0.31), h * 0.13, Color32::from_rgb(227, 230, 255));
+    for (x, y, w, c) in [
+        (0.24, 0.28, 0.29, [80, 125, 186]),
+        (0.52, 0.15, 0.31, [91, 137, 202]),
+        (0.84, 0.33, 0.29, [55, 95, 162]),
+        (0.31, 0.41, 0.26, [42, 76, 142]),
+    ] {
+        let half = |a: f32| a.clamp(0.0, 1.0);
+        let point = |t: f32| pos(half(x + w * t), y + (0.76 - y) * t.abs());
+        painter.add(Shape::convex_polygon(
+            vec![point(-1.0), point(0.0), point(1.0)],
+            Color32::from_rgb(c[0], c[1], c[2]),
+            Stroke::NONE,
         ));
-        tool_hotkey_link(ui, app);
+        painter.add(Shape::convex_polygon(
+            vec![point(-0.25), point(0.0), point(0.25)],
+            Color32::from_rgb(188, 214, 247),
+            Stroke::NONE,
+        ));
+    }
+    painter.rect_filled(
+        Rect::from_min_max(pos(0.0, 0.73), area.max),
+        egui::Rounding {
+            nw: 0.0,
+            ne: 0.0,
+            sw: 9.0,
+            se: 9.0,
+        },
+        Color32::from_rgb(32, 57, 104),
+    );
+    let manual = model.screenshot_mode == "manual_region";
+    let selection = if manual {
+        Rect::from_min_max(pos(0.16, 0.11), pos(0.82, 0.70))
+    } else {
+        area.shrink(5.0)
+    };
+    if manual {
+        for mask in [
+            Rect::from_min_max(area.min, pos(1.0, 0.11)),
+            Rect::from_min_max(pos(0.0, 0.7), area.max),
+            Rect::from_min_max(pos(0.0, 0.11), pos(0.16, 0.7)),
+            Rect::from_min_max(pos(0.82, 0.11), pos(1.0, 0.7)),
+        ] {
+            painter.rect_filled(mask, 0.0, Color32::from_black_alpha(94));
+        }
+    }
+    painter.rect_stroke(
+        selection,
+        3.0,
+        Stroke::new(1.6_f32, Color32::from_rgb(99, 170, 255)),
+    );
+    if manual {
+        for pt in [
+            selection.left_top(),
+            selection.right_top(),
+            selection.left_bottom(),
+            selection.right_bottom(),
+            selection.center_top(),
+            selection.center_bottom(),
+            selection.left_center(),
+            selection.right_center(),
+        ] {
+            painter.circle_filled(pt, 3.0, Color32::WHITE);
+        }
+    }
+    let hint = if !manual {
+        "当前窗口"
+    } else if model.screenshot_confirm_on_release {
+        "松开鼠标立即完成"
+    } else {
+        "960 × 540"
+    };
+    painter.text(
+        selection.left_top() + vec2(9.0, 6.0),
+        Align2::LEFT_TOP,
+        hint,
+        FontId::proportional(12.0),
+        Color32::WHITE,
+    );
+    if manual && !model.screenshot_confirm_on_release {
+        let quick = model.screenshot_show_quick_actions;
+        let bar = Rect::from_min_size(
+            area.right_bottom() - vec2(if quick { 268.0 } else { 102.0 }, 32.0),
+            vec2(if quick { 260.0 } else { 94.0 }, 26.0),
+        );
+        painter.rect(
+            bar,
+            6.0,
+            palette.surface,
+            Stroke::new(1.0_f32, palette.border),
+        );
+        if quick {
+            painter.text(
+                bar.left_center() + vec2(8.0, 0.0),
+                Align2::LEFT_CENTER,
+                "复制   另存   OCR   标注   固定",
+                FontId::proportional(12.0),
+                palette.text,
+            );
+        }
+        painter.text(
+            bar.right_center() - vec2(53.0, 0.0),
+            Align2::RIGHT_CENTER,
+            "取消",
+            FontId::proportional(12.0),
+            palette.muted,
+        );
+        let confirm =
+            Rect::from_center_size(bar.right_center() - vec2(24.0, 0.0), vec2(40.0, 20.0));
+        painter.rect_filled(confirm, 4.0, palette.primary_fill());
+        painter.text(
+            confirm.center(),
+            Align2::CENTER_CENTER,
+            "完成",
+            FontId::proportional(12.0),
+            palette.primary_text(),
+        );
+    }
+}
+
+pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
+    let palette = fluent_palette(ui);
+    if palette.style == UiDesignStyle::LinearDark {
+        capture_preview(ui, &app.model);
+    }
+    section_panel(ui, "截图方式", |ui| {
+        setting_row(
+            ui,
+            "截图快捷键",
+            "在快捷键页修改截图快捷键",
+            |ui| {
+                let hotkey = &app.model.screenshot_hotkey;
+                let label = if hotkey == "off" {
+                    "未启用"
+                } else {
+                    hotkey.as_str()
+                };
+                for key in label.split('+') {
+                    if ui
+                        .add(button(key.trim(), ButtonKind::Key(false)))
+                        .on_hover_text("设置快捷键")
+                        .clicked()
+                    {
+                        app.active_section = SettingsSection::Hotkeys;
+                        app.reset_section_scroll = true;
+                    }
+                }
+            },
+        );
         setting_combo_row(
             ui,
             "截图方案",
@@ -55,8 +209,8 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 &mut app.model.screenshot_show_quick_actions,
             );
         }
-        ui.add_space(6.0);
-        ui.label(RichText::new("截图完成后").strong());
+    });
+    section_panel(ui, "截图完成后", |ui| {
         setting_toggle(
             ui, "显示截图结果窗口",
             "保留截图预览并支持连续复制、另存、OCR、标注和固定。关闭后，取消另存或处理失败时仍会显示结果窗口，避免丢失截图。",
@@ -111,6 +265,8 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 .color(palette.danger),
             );
         }
+    });
+    section_panel(ui, "文件保存", |ui| {
         folder_path_row(
             ui,
             "截图保存目录",

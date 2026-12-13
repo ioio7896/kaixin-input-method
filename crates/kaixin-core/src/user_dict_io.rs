@@ -430,3 +430,22 @@ pub fn read_user_dict_sqlite_export_text(path: &Path) -> io::Result<String> {
     let bytes = Zeroizing::new(fs::read(path)?);
     user_dict_text_from_sqlite_bytes(&bytes)
 }
+
+#[cfg(windows)]
+pub(crate) fn legacy_snapshot_text(blob: &[u8]) -> io::Result<Zeroizing<String>> {
+    let bytes = Zeroizing::new(crate::windows_security::dpapi_unprotect_with_magic(
+        b"KXUD-DPAPI-1\n",
+        blob,
+    )?);
+    if !bytes.starts_with(b"SQLite format 3\0") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unrecognized legacy dictionary format",
+        ));
+    }
+    let mut conn = Connection::open_in_memory().map_err(sqlite_io_error)?;
+    let data = sqlite_owned_data_from_bytes(&bytes)?;
+    conn.deserialize(DatabaseName::Main, data, true)
+        .map_err(sqlite_io_error)?;
+    read_user_dict_text_from_connection(&conn).map(Zeroizing::new)
+}

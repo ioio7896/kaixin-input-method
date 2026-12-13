@@ -9,6 +9,118 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const USER_JOURNAL_MAGIC: [u8; 8] = *b"KXUDJNL1";
 
+#[cfg(windows)]
+pub(crate) mod legacy {
+    use super::*;
+    use std::io::Write;
+    use std::time::SystemTime;
+    use zeroize::Zeroizing;
+
+    // Old hosts replace this entire SQLite snapshot, including late writes made
+    // after an upgrade. The receipt is the last successfully imported snapshot.
+    const MAGIC: &[u8] = b"KXUD-DPAPI-1\n";
+    type SourceStamp = (PathBuf, SystemTime, u64);
+
+    pub(super) fn is_legacy_override(path: &Path) -> bool {
+        use std::io::Read;
+        let mut header = [0u8; 16];
+        fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut header))
+            .is_ok()
+            && (header.starts_with(MAGIC) || &header == b"SQLite format 3\0")
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Migration {
+        last_read: Option<SourceStamp>,
+    }
+
+    fn write_snapshot(path: &Path, protected: &[u8]) -> io::Result<()> {
+        let temp = path.with_extension("migration-tmp");
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(protected)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temp, path)
+    }
+
+    impl Migration {
+        pub(crate) fn sync(
+            &mut self,
+            mut commit: impl FnMut(&str) -> io::Result<()>,
+        ) -> io::Result<()> {
+            let primary = match std::env::var_os("SRF_USER_DICT_PATH").map(PathBuf::from) {
+                Some(path) if is_legacy_override(&path) => path,
+                Some(_) => return Ok(()),
+                None => match crate::app_paths::local_data_dir() {
+                    Some(dir) => dir.join("user_dict.sqlite"),
+                    None => return Ok(()),
+                },
+            };
+            let receipt = primary.with_added_extension("migrated");
+            let backup = primary.with_added_extension("before-migration");
+            let mut last_error = None;
+            for source in [
+                primary.clone(),
+                primary.with_added_extension("previous"),
+                primary.with_added_extension("bak"),
+            ] {
+                if source != primary && receipt.try_exists()? {
+                    break;
+                }
+                let meta = match fs::metadata(&source) {
+                    Ok(meta) => meta,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e),
+                };
+                let stamp = (source.clone(), meta.modified()?, meta.len());
+                if self.last_read.as_ref() == Some(&stamp) {
+                    return Ok(());
+                }
+                let blob = Zeroizing::new(fs::read(source)?);
+                let text = match crate::user_dict_io::legacy_snapshot_text(&blob) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        last_error = Some(e);
+                        continue;
+                    }
+                };
+                let previous = match fs::read(&receipt) {
+                    Ok(bytes) => crate::user_dict_io::legacy_snapshot_text(&bytes)?,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Zeroizing::new(String::new()),
+                    Err(e) => return Err(e),
+                };
+                let protected = if blob.starts_with(MAGIC) {
+                    blob
+                } else {
+                    Zeroizing::new(crate::windows_security::dpapi_protect_with_magic(
+                        MAGIC, &blob,
+                    )?)
+                };
+                if !backup.try_exists()? {
+                    write_snapshot(&backup, &protected)?;
+                }
+                if *previous != *text || !receipt.try_exists()? {
+                    let seen: HashSet<_> = previous.lines().collect();
+                    let delta = Zeroizing::new(
+                        text.lines()
+                            .filter(|line| !seen.contains(line))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    );
+                    if !delta.is_empty() {
+                        commit(&delta)?;
+                    }
+                    write_snapshot(&receipt, &protected)?;
+                }
+                self.last_read = Some(stamp);
+                return Ok(());
+            }
+            last_error.map_or(Ok(()), Err)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnedStats {
     pub freq: u64,
@@ -237,7 +349,8 @@ const MAX_USER_PHRASE_CHARS: usize = 128;
 const LEGACY_PINNED_EXACT_FREQ_DELTA: u64 = 100_000;
 const MAX_RECENT_COMMITS: usize = 4;
 const MAX_RECENT_WORD_TOKENS: usize = 4;
-const ADJACENT_NOVEL_MIN_CHARS: usize = 4;
+// Separate commits cannot confirm a short word, even if adjacent repeatedly.
+const ADJACENT_NOVEL_MIN_CHARS: usize = 5;
 const ADJACENT_NOVEL_MAX_CHARS: usize = 8;
 const ADJACENT_NOVEL_MAX_EVENT_GAP: u64 = 64;
 const ADJACENT_NOVEL_PROMOTE_FREQ: u64 = 2;
@@ -299,7 +412,26 @@ impl Default for UserLexicon {
 impl UserLexicon {
     #[cfg(windows)]
     pub(crate) fn open_default() -> io::Result<Self> {
-        Self::open_journal(&default_user_dict_path())
+        let mut dictionary = Self::open_journal(&default_user_dict_path())?;
+        if let Err(e) = legacy::Migration::default().sync(|delta| dictionary.merge_legacy(delta)) {
+            crate::runtime_log::log_engine(
+                crate::runtime_log::RuntimeLogLevel::Error,
+                "srf_legacy_dictionary_migration",
+                e.to_string(),
+            );
+        }
+        Ok(dictionary)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn merge_legacy(&mut self, delta: &str) -> io::Result<()> {
+        if self.persistence.is_none() {
+            return Err(io::Error::other("dictionary journal is unavailable"));
+        }
+        let mut merged = self.snapshot_for_lookup();
+        merged.parse_text_lines(delta);
+        merged.prune_for_memory();
+        self.replace_state(merged)
     }
 
     fn parse_text_lines(&mut self, text: &str) {
@@ -2306,8 +2438,19 @@ impl UserLexicon {
 }
 
 pub fn default_user_dict_path() -> PathBuf {
-    if let Ok(path) = std::env::var("SRF_USER_DICT_PATH") {
-        return PathBuf::from(path);
+    if let Some(path) = std::env::var_os("SRF_USER_DICT_PATH").map(PathBuf::from) {
+        #[cfg(windows)]
+        if legacy::is_legacy_override(&path) || path.with_added_extension("migrated").is_file() {
+            return if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("sqlite"))
+            {
+                path.with_extension("kxj")
+            } else {
+                path.with_added_extension("kxj")
+            };
+        }
+        return path;
     }
     if let Some(base) = crate::app_paths::local_data_dir() {
         return base.join("user_dict.kxj");

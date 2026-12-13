@@ -6,6 +6,7 @@ pub mod section {
     pub const ENGINE: &str = "engine";
 }
 pub mod key {
+    pub const CANDIDATE_SKIN_FILE: &str = "candidate_skin_file";
     pub const THEME: &str = "theme";
     pub const CANDIDATE_MATERIAL: &str = "candidate_material";
     pub const CANDIDATE_DENSITY: &str = "candidate_density";
@@ -39,12 +40,17 @@ pub mod key {
     pub const SHORT_LOOKUP_CACHE_CAPACITY: &str = "short_lookup_cache_capacity";
     pub const LONG_LOOKUP_SOFT_BUDGET_MS: &str = "long_lookup_soft_budget_ms";
     pub const LONG_LOOKUP_MIN_FIRST_BATCH_CANDIDATES: &str = "long_lookup_min_first_batch_candidates";
+    pub const BEAM_SIZE_SHORT: &str = "beam_size_short";
+    pub const BEAM_SIZE_MEDIUM: &str = "beam_size_medium";
+    pub const BEAM_SIZE_LONG: &str = "beam_size_long";
+    pub const INCREMENTAL_CACHE_CAPACITY: &str = "incremental_cache_capacity";
     pub const GAME_INPUT_MODE: &str = "game_input_mode";
 }
 pub mod default {
-    pub const THEME: &str = "auto";
+    pub const CANDIDATE_SKIN_FILE: &str = "raycast-light";
+    pub const THEME: &str = "light";
     pub const CANDIDATE_MATERIAL: &str = "auto";
-    pub const CANDIDATE_DENSITY: &str = "standard";
+    pub const CANDIDATE_DENSITY: &str = "compact";
     pub const CANDIDATE_LAYOUT_VARIANT: &str = "compact";
     pub const CANDIDATE_HORIZONTAL_LAYOUT_VARIANT: &str = "classic";
     pub const FULLSCREEN_POLICY: &str = "show_ui";
@@ -60,6 +66,10 @@ pub mod default {
     pub const SHORT_LOOKUP_CACHE_CAPACITY: usize = 192;
     pub const LONG_LOOKUP_SOFT_BUDGET_MS: usize = 4;
     pub const LONG_LOOKUP_MIN_FIRST_BATCH_CANDIDATES: usize = 6;
+    pub const BEAM_SIZE_SHORT: usize = 24;
+    pub const BEAM_SIZE_MEDIUM: usize = 56;
+    pub const BEAM_SIZE_LONG: usize = 80;
+    pub const INCREMENTAL_CACHE_CAPACITY: usize = 48;
     pub const GAME_INPUT_MODE: &str = "auto_text";
     pub const GAME_MODE_HOTKEY: &str = "Ctrl+Shift+Alt+G";
 }
@@ -90,7 +100,7 @@ pub struct ConfigEntry { pub section: &'static str, pub key: &'static str, pub d
 pub const ENTRIES: &[ConfigEntry] = &[
 ConfigEntry { section: "diagnostics", key: "log_level", default: "error", kind: "string", options: &[] },
 ConfigEntry { section: "style", key: "candidate_horizontal", default: "1", kind: "bool", options: &[] },
-ConfigEntry { section: "style", key: "candidate_density", default: "standard", kind: "string", options: &["compact","standard","comfortable"] },
+ConfigEntry { section: "style", key: "candidate_density", default: "compact", kind: "string", options: &["compact","standard","comfortable"] },
 ConfigEntry { section: "style", key: "candidate_vertical_layout_variant", default: "compact", kind: "string", options: &[] },
 ConfigEntry { section: "style", key: "candidate_horizontal_layout_variant", default: "classic", kind: "string", options: &[] },
 ConfigEntry { section: "compatibility", key: "fullscreen_detection", default: "1", kind: "bool", options: &[] },
@@ -105,7 +115,7 @@ ConfigEntry { section: "privacy", key: "never_candidate_processes", default: "",
 ConfigEntry { section: "clipboard", key: "background_enabled", default: "0", kind: "bool", options: &[] },
 ConfigEntry { section: "clipboard", key: "max_history_items", default: "60", kind: "integer", options: &[] },
 ConfigEntry { section: "clipboard", key: "max_pinned_items", default: "24", kind: "integer", options: &[] },
-ConfigEntry { section: "clipboard", key: "max_text_utf16_units", default: "20000", kind: "integer", options: &[] },
+ConfigEntry { section: "clipboard", key: "max_text_utf16_units", default: "1000000", kind: "integer", options: &[] },
 ConfigEntry { section: "clipboard", key: "max_age_days", default: "0", kind: "bool", options: &[] },
 ConfigEntry { section: "screenshot", key: "hotkey", default: "off", kind: "string", options: &[] },
 ConfigEntry { section: "screenshot", key: "auto_save", default: "1", kind: "bool", options: &[] },
@@ -173,7 +183,7 @@ ConfigEntry { section: "style", key: "enhanced_position", default: "1", kind: "b
 ConfigEntry { section: "style", key: "paging_on_scroll", default: "1", kind: "bool", options: &[] },
 ConfigEntry { section: "style", key: "candidate_page_size", default: "9", kind: "integer", options: &[] },
 ConfigEntry { section: "style", key: "candidate_horizontal_count", default: "5", kind: "integer", options: &[] },
-ConfigEntry { section: "style", key: "candidate_horizontal_compact", default: "0", kind: "bool", options: &[] },
+ConfigEntry { section: "style", key: "candidate_horizontal_compact", default: "1", kind: "bool", options: &[] },
 ConfigEntry { section: "style", key: "candidate_font_size", default: "16", kind: "integer", options: &[] },
 ConfigEntry { section: "style", key: "candidate_opacity", default: "100", kind: "integer", options: &[] },
 ConfigEntry { section: "style", key: "candidate_reduce_motion", default: "0", kind: "bool", options: &[] },
@@ -201,13 +211,17 @@ ConfigEntry { section: "clipboard", key: "candidate_preview_enabled", default: "
 ConfigEntry { section: "clipboard", key: "record_source_app", default: "0", kind: "bool", options: &[] },
 ConfigEntry { section: "clipboard", key: "pinned_respects_max_age", default: "1", kind: "bool", options: &[] },
 ConfigEntry { section: "general", key: "show_notifications_time", default: "1200", kind: "integer", options: &[] },
-ConfigEntry { section: "style", key: "theme", default: "auto", kind: "string", options: &["auto","light","dark","high_contrast"] },
+ConfigEntry { section: "style", key: "theme", default: "light", kind: "string", options: &["auto","light","dark","high_contrast"] },
 ConfigEntry { section: "style", key: "candidate_material", default: "auto", kind: "string", options: &["auto","solid","gradient","mist"] },
 ConfigEntry { section: "engine", key: "final_lookup_cache_capacity", default: "128", kind: "integer", options: &[] },
 ConfigEntry { section: "engine", key: "learning_sensitivity", default: "standard", kind: "string", options: &[] },
 ConfigEntry { section: "engine", key: "long_lookup_min_first_batch_candidates", default: "6", kind: "integer", options: &[] },
 ConfigEntry { section: "engine", key: "prefix_cache_capacity", default: "384", kind: "integer", options: &[] },
 ConfigEntry { section: "engine", key: "short_lookup_cache_capacity", default: "192", kind: "integer", options: &[] },
+ConfigEntry { section: "engine", key: "beam_size_short", default: "24", kind: "integer", options: &[] },
+ConfigEntry { section: "engine", key: "beam_size_medium", default: "56", kind: "integer", options: &[] },
+ConfigEntry { section: "engine", key: "beam_size_long", default: "80", kind: "integer", options: &[] },
+ConfigEntry { section: "engine", key: "incremental_cache_capacity", default: "48", kind: "integer", options: &[] },
 ConfigEntry { section: "engine", key: "user_hotword_boost", default: "standard", kind: "string", options: &[] },
 ConfigEntry { section: "general", key: "show_notifications", default: "true", kind: "string", options: &[] },
 ConfigEntry { section: "input", key: "cn_en_hotkey", default: "none", kind: "string", options: &[] },
@@ -221,7 +235,7 @@ ConfigEntry { section: "rank", key: "w_phrase_path", default: "0.160", kind: "st
 ConfigEntry { section: "rank", key: "w_single_lm", default: "0.820", kind: "string", options: &[] },
 ConfigEntry { section: "screenshot", key: "conflict_strategy", default: "increment", kind: "string", options: &[] },
 ConfigEntry { section: "style", key: "candidate_font_file", default: "Microsoft YaHei", kind: "string", options: &[] },
-ConfigEntry { section: "style", key: "candidate_skin_file", default: "", kind: "string", options: &[] },
+ConfigEntry { section: "style", key: "candidate_skin_file", default: "raycast-light", kind: "string", options: &[] },
 ConfigEntry { section: "style", key: "highlight_typo_candidates", default: "1", kind: "bool", options: &[] },
 ConfigEntry { section: "style", key: "show_candidate_source", default: "0", kind: "bool", options: &[] },
 ConfigEntry { section: "tools", key: "ocr_result_action", default: "show", kind: "string", options: &[] },

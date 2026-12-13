@@ -81,19 +81,32 @@ impl PinyinEngine {
         if !is_learnable_user_phrase(phrase) {
             return Ok(());
         }
-        self.invalidate_lookup_readings(std::slice::from_ref(&key));
-        let word_tokens = self.best_phrase_tokens(phrase, self.user_lexicon.current_clock());
         let composed_phrase = flags & LEARN_FLAG_COMPOSED_PHRASE != 0;
-        let auto_novel = self.auto_novel_phrase_parts(&key, reading, phrase);
+        let auto_novel = self.is_auto_novel_phrase(&key, reading, phrase);
         let full_pinyin_learning_syllables = self.full_pinyin_learning_syllables(reading, &key);
         let profile = self.learn_commit_profile(
             flags,
             phrase,
-            auto_novel.is_some(),
+            auto_novel,
             full_pinyin_learning_syllables.as_deref(),
         );
         let mut composed_observation = None;
-        if composed_phrase {
+        // A short unknown string needs independent, deliberate commits.
+        // Never turn passive acceptance or a previous weak alias into evidence.
+        let chars = phrase_char_count(phrase);
+        let new_short = (2..=4).contains(&chars)
+            && !self.system_phrase_exists(&key, phrase)
+            && !self.user_lexicon.lookup_input(&key).is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    entry.phrase == phrase && (entry.pinned || entry.selection_count > 0)
+                })
+            });
+        if new_short && (flags & LEARN_FLAG_WEAK != 0
+            || (!composed_phrase && flags & LEARN_FLAG_EXPLICIT_SELECTION == 0))
+        {
+            return Ok(());
+        }
+        if new_short || composed_phrase {
             if !(2..=AUTO_NOVEL_MAX_CHARS).contains(&phrase_char_count(phrase)) {
                 return Ok(());
             }
@@ -101,7 +114,13 @@ impl PinyinEngine {
                 .user_lexicon
                 .observe_input(&key, phrase)
                 .map_err(|e| format!("observe user dict: {}", e))?;
-            if observed.freq < profile.composed_observe_threshold && auto_novel.is_none() {
+            if new_short && observed.freq < profile.composed_observe_threshold.max(2) {
+                // Do not seed word context, aliases or phrase scores while pending.
+                return Ok(());
+            }
+            if observed.freq < profile.composed_observe_threshold && !auto_novel {
+                self.invalidate_lookup_readings(std::slice::from_ref(&key));
+                let word_tokens = self.best_phrase_tokens(phrase, self.user_lexicon.current_clock());
                 self.user_lexicon
                     .record_word_sequence(phrase, &word_tokens, 1)
                     .map_err(|e| format!("save observed word context: {}", e))?;
@@ -110,10 +129,21 @@ impl PinyinEngine {
             }
             composed_observation = Some(observed);
         }
+        self.invalidate_lookup_readings(std::slice::from_ref(&key));
+        let word_tokens = self.best_phrase_tokens(phrase, self.user_lexicon.current_clock());
         if full_pinyin_learning_syllables.is_none() && is_mixed_pinyin_learning_key(&key, phrase) {
             self.user_lexicon
                 .learn_mixed_input_with_delta(&key, phrase, 1)
                 .map_err(|e| format!("save mixed user dict: {}", e))?;
+            if let Some(observed) = composed_observation {
+                self.user_lexicon
+                    .promote_observed_input_with_source_delta_and_tokens(
+                        &key, phrase, profile.exact_delta, profile.source, observed, &word_tokens,
+                    )
+                    .map_err(|e| format!("promote mixed user dict: {}", e))?;
+                self.note_phrase_and_tokens_updated(phrase, &word_tokens);
+                return Ok(());
+            }
             // Record one real selection in both the exact-reading and phrase
             // layers. Generated aliases must never increment phrase frequency.
             self.user_lexicon
@@ -154,17 +184,9 @@ impl PinyinEngine {
                 .map_err(|e| format!("save user dict: {}", e))?;
         }
 
-        if let Some(novel_parts) = auto_novel {
+        if auto_novel {
             if let Err(err) = self.user_lexicon.record_novel_phrase(&key, phrase) {
                 log_learning_aux_error("record_novel_phrase", &err);
-            }
-            for (sub_key, sub_phrase) in novel_parts {
-                if let Err(err) =
-                    self.user_lexicon
-                        .learn_input_only_with_delta(&sub_key, &sub_phrase, 1)
-                {
-                    log_learning_aux_error("learn_novel_subphrase", &err);
-                }
             }
         }
 
@@ -697,69 +719,36 @@ impl PinyinEngine {
         changed
     }
 
-    pub(super) fn auto_novel_phrase_parts(
+    fn is_auto_novel_phrase(
         &self,
         key: &str,
         reading: &str,
         phrase: &str,
-    ) -> Option<Vec<(String, String)>> {
+    ) -> bool {
         if reading
             .chars()
             .any(|ch| ch.is_whitespace() || ch == '\'' || ch == '-')
         {
-            return None;
+            return false;
         }
         let char_count = phrase_char_count(phrase);
         if !(AUTO_NOVEL_MIN_CHARS..=AUTO_NOVEL_MAX_CHARS).contains(&char_count) {
-            return None;
+            return false;
         }
         if self.system_phrase_exists(key, phrase) {
-            return None;
+            return false;
         }
         let Ok((syllables, tail)) =
             split_syllables_with_tail_mode(reading, self.syllables.as_ref(), self.parse_options())
         else {
-            return None;
+            return false;
         };
         if tail.is_some() || syllables.len() != char_count {
-            return None;
+            return false;
         }
 
-        let chars: Vec<char> = phrase.chars().collect();
-        let mut spans = Vec::new();
-        if (4..=5).contains(&char_count) {
-            spans.push((0usize, 2usize));
-            spans.push((char_count - 2, char_count));
-        }
-        if char_count >= 5 {
-            spans.push((0usize, 3usize));
-            spans.push((char_count - 3, char_count));
-        }
-        if char_count >= 6 {
-            spans.push((0usize, char_count - 2));
-            spans.push((char_count - 4, char_count));
-        }
-
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for (start, end) in spans {
-            if start >= end || end > chars.len() {
-                continue;
-            }
-            let sub_phrase: String = chars[start..end].iter().collect();
-            if sub_phrase == phrase
-                || !is_learnable_user_phrase(&sub_phrase)
-                || self.user_lexicon.phrase_is_blocked(&sub_phrase)
-            {
-                continue;
-            }
-            let sub_key = syllables[start..end].join("");
-            if sub_key.is_empty() || !seen.insert((sub_key.clone(), sub_phrase.clone())) {
-                continue;
-            }
-            out.push((sub_key, sub_phrase));
-        }
-        Some(out)
+        // Only learn the submitted phrase. Syllable boundaries are not word boundaries.
+        true
     }
 
     pub(super) fn full_pinyin_learning_syllables(

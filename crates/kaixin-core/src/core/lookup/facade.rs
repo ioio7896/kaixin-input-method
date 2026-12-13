@@ -45,11 +45,11 @@ impl PinyinEngine {
         &self,
         compact_key: &str,
         cached: &mut Vec<RankedCandidate>,
-    ) {
+    ) -> bool {
         let mut changed = self.remove_stability_bonus_from_candidates(compact_key, cached);
         changed |= self.remove_selection_feedback(compact_key, cached);
         changed |= self.remove_final_negative_selection_feedback(compact_key, cached);
-        let _ = changed;
+        changed
     }
 
     pub fn lookup_full(&mut self, pinyin_buffer: &str) -> (Vec<(String, f64)>, Option<String>) {

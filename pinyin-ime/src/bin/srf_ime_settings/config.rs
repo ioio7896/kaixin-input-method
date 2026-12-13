@@ -274,7 +274,12 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
                 family
             }
         },
-        candidate_skin_file: read_string(config, "style", "candidate_skin_file", ""),
+        candidate_skin_file: read_string(
+            config,
+            "style",
+            "candidate_skin_file",
+            schema_default::CANDIDATE_SKIN_FILE,
+        ),
         theme: read_string(
             config,
             schema_section::STYLE,
@@ -1828,7 +1833,8 @@ pub(crate) fn discover_skin_previews() -> Vec<SkinPreview> {
                 border: field("border", "#CBD5E1"),
                 divider: field("divider", "#E2E8F0"),
                 selected_bg: field("selected_bg", "#EAF3FF"),
-                selected_border: field("selected_border", "#2563EB"),
+                selected_border: field("selected_outline", &field("selected_border", "#2563EB")),
+                selected_indicator: field("selected_indicator", ""),
                 text: field("text", "#0F172A"),
                 muted_text: field("muted_text", "#64748B"),
                 selected_text: field("selected_text", "#0F172A"),

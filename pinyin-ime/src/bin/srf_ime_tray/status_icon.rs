@@ -126,31 +126,36 @@ fn sample(key: IconKey, x: f32, y: f32) -> [u8; 4] {
     if corner_x.powi(2) + corner_y.powi(2) >= 2.5_f32.powi(2) {
         return [0; 4];
     }
+    // A fine light edge separates the dark tile from a dark Windows taskbar.
+    // On a light taskbar the tile itself provides the contrasting silhouette.
+    if corner_x.powi(2) + corner_y.powi(2) >= 1.85_f32.powi(2) {
+        return [211, 213, 215, 255];
+    }
     let (background, glyph) = match key.mode {
         Mode::Chinese => (
             [136, 111, 15, 255],
-            (rect(4.0, 5.0, 12.0, 10.5) && !rect(5.3, 6.3, 10.7, 9.2))
-                || rect(7.25, 3.5, 8.75, 12.5),
+            (rect(3.5, 5.0, 12.5, 10.5) && !rect(5.0, 6.5, 11.0, 9.0))
+                || rect(7.25, 3.25, 8.75, 12.75),
         ),
         Mode::English => (
             [65, 53, 42, 255],
-            stroke(point, (4.9, 11.5), (8.0, 4.4))
-                || stroke(point, (8.0, 4.4), (11.1, 11.5))
-                || rect(6.0, 8.6, 10.0, 10.0),
+            stroke(point, (4.25, 12.0), (8.0, 4.0))
+                || stroke(point, (8.0, 4.0), (11.75, 12.0))
+                || rect(5.6, 8.75, 10.4, 10.25),
         ),
         Mode::Gamepad => {
-            let body = rect(5.7, 5.1, 10.3, 9.9)
-                || stroke(point, (5.7, 7.3), (4.6, 10.1))
-                || stroke(point, (10.3, 7.3), (11.4, 10.1))
-                || circle(5.5, 7.5, 2.25)
-                || circle(10.5, 7.5, 2.25)
-                || circle(4.9, 9.9, 1.8)
-                || circle(11.1, 9.9, 1.8);
-            let controls = rect(4.2, 7.2, 7.0, 8.2)
-                || rect(5.1, 6.3, 6.1, 9.1)
-                || circle(10.4, 7.1, 0.65)
-                || circle(11.5, 8.6, 0.65);
-            ([165, 61, 105, 255], body && !controls)
+            // Reflect the outline about its centre to give both grips the same weight.
+            let half = ((x - 8.0).abs(), y);
+            let outline = stroke(half, (0.0, 4.75), (2.75, 4.75))
+                || stroke(half, (2.75, 4.75), (3.75, 5.75))
+                || stroke(half, (3.75, 5.75), (4.75, 10.5))
+                || stroke(half, (4.75, 10.5), (4.0, 11.25))
+                || stroke(half, (4.0, 11.25), (2.0, 9.75))
+                || stroke(half, (2.0, 9.75), (0.0, 9.75));
+            let controls = rect(4.9, 6.85, 7.4, 7.85)
+                || rect(5.65, 6.1, 6.65, 8.6)
+                || circle(10.1, 7.35, 0.85);
+            ([145, 53, 91, 255], outline || controls)
         }
         Mode::Unknown => ([107, 97, 87, 255], rect(4.9, 7.25, 11.1, 8.75)),
     };
@@ -165,7 +170,7 @@ fn stroke((x, y): (f32, f32), (x1, y1): (f32, f32), (x2, y2): (f32, f32)) -> boo
     let dx = x2 - x1;
     let dy = y2 - y1;
     let t = (((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    (x - (x1 + t * dx)).powi(2) + (y - (y1 + t * dy)).powi(2) <= 0.85_f32.powi(2)
+    (x - (x1 + t * dx)).powi(2) + (y - (y1 + t * dy)).powi(2) <= 0.75_f32.powi(2)
 }
 
 #[cfg(test)]
