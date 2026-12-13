@@ -54,7 +54,6 @@ HRESULT CSrfTip::_UnadviseSinks() {
   }
   if (m_pKeySink) m_pKeySink->ResetKeyState();
   m_shiftTapTracker.Reset();
-  m_shiftTapTracker.ResetHints();
   m_gameChat.chatActive = false;
   m_gameChat.chatPhase = SrfGameChatPhase::Passive;
   m_gameChat.chatSource = SrfGameTextSource::None;

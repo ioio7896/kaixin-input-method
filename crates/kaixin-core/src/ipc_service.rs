@@ -565,6 +565,7 @@ impl AsyncLearningStatusRegistry {
 }
 
 struct AsyncLearningTask {
+    client: u64,
     id: u64,
     request: AsyncLearningRequest,
 }
@@ -639,7 +640,7 @@ fn async_learning_sender() -> Option<&'static SyncSender<EngineWriterTask>> {
         .as_ref()
 }
 
-fn enqueue_async_learning(request: AsyncLearningRequest) -> Result<u64, &'static str> {
+fn enqueue_async_learning(client: u64, request: AsyncLearningRequest) -> Result<u64, &'static str> {
     let _gate = async_learning_lifecycle_gate()
         .lock()
         .map_err(|_| "learning lifecycle unavailable")?;
@@ -661,6 +662,7 @@ fn enqueue_async_learning(request: AsyncLearningRequest) -> Result<u64, &'static
     }
     ASYNC_LEARNING_ACTIVE.fetch_add(1, Ordering::AcqRel);
     match sender.try_send(EngineWriterTask::Feedback(AsyncLearningTask {
+        client,
         id,
         request,
     })) {
@@ -725,7 +727,7 @@ fn async_learning_worker_loop(receiver: Receiver<EngineWriterTask>) {
         match task {
             EngineWriterTask::Feedback(task) => {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    process_async_learning_request(task.request)
+                    process_async_learning_request(task.client, task.request)
                 }))
                 .unwrap_or_else(|_| {
                     Err((
@@ -778,6 +780,7 @@ fn wait_for_async_learning_drain_state(active: &AtomicUsize, event: &(Mutex<()>,
 }
 
 fn process_async_learning_request(
+    client: u64,
     request: AsyncLearningRequest,
 ) -> Result<(), (&'static str, String)> {
     if let Err(err) = ensure_shared_engine_loaded(None) {
@@ -795,6 +798,8 @@ fn process_async_learning_request(
         )
     })?;
 
+    engine.set_input_client(client);
+    engine.set_learning_mode(crate::runtime_config::snapshot().learning_mode);
     let result = match request {
         AsyncLearningRequest::Commit {
             reading,
@@ -1176,7 +1181,29 @@ fn lookup_scheduler() -> &'static LookupScheduler {
     SCHEDULER.get_or_init(LookupScheduler::default)
 }
 
+// Use a keyed, engine-lifetime fingerprint. Neither the executable path
+// nor the fingerprint is persisted. Unknown identities stay process-local.
+fn input_client_key(pid: u32) -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    static SALT: OnceLock<RandomState> = OnceLock::new();
+    if pid == 0 { return 0; }
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle == 0 { return u64::from(pid); }
+    let mut image = [0u16; 1024];
+    let mut len = image.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, image.as_mut_ptr(), &mut len) };
+    unsafe { CloseHandle(handle) };
+    if ok == 0 || len == 0 { return u64::from(pid); }
+    let hash = SALT.get_or_init(RandomState::new).hash_one(&image[..len as usize]);
+    (hash & 0xffff_ffff_0000_0000) | u64::from(pid)
+}
+
 struct ClientLookupSession {
+    input_client: u64,
     id: u64,
     last_request_id: u64,
     client_process_id: u32,
@@ -1197,6 +1224,7 @@ impl ClientLookupSession {
                 .fetch_add(1, Ordering::Relaxed)
                 .max(1),
             client_process_id,
+            input_client: input_client_key(client_process_id),
             last_request_id: 0,
             cancellation: LookupCancellationToken::default(),
             decoder: None,
@@ -2252,20 +2280,21 @@ fn dispatch_request_with_session(
             _ => (-6, error_payload("sandbox pipe denies privileged command")),
         };
     }
+    let client = lookup_session.as_deref().map_or(0, |s| s.input_client);
     match command {
         EngineCommand::Init => handle_init(payload, access_mode),
         EngineCommand::Lookup => handle_lookup(payload, lookup_session.as_deref_mut(), access_mode),
-        EngineCommand::Learn => handle_learn(payload),
+        EngineCommand::Learn => handle_learn(payload, client),
         EngineCommand::SyllableBounds => handle_syllable_bounds(payload),
         EngineCommand::RecordClipboard => handle_record_clipboard(payload),
         EngineCommand::SetCandidatePin => handle_set_candidate_pin(payload),
         EngineCommand::Health => handle_health(access_mode),
         EngineCommand::ResolveClipboard => handle_resolve_clipboard(payload),
         EngineCommand::Shutdown => handle_shutdown(payload),
-        EngineCommand::LearnCorrection => handle_learn_correction(payload),
-        EngineCommand::LearnSelectionFeedback => handle_learn_selection_feedback(payload),
+        EngineCommand::LearnCorrection => handle_learn_correction(payload, client),
+        EngineCommand::LearnSelectionFeedback => handle_learn_selection_feedback(payload, client),
         EngineCommand::CandidateAction => handle_candidate_action(payload),
-        EngineCommand::ResetLearningContext => handle_reset_learning_context(payload),
+        EngineCommand::ResetLearningContext => handle_reset_learning_context(payload, client),
         EngineCommand::CancelLookup => handle_cancel_lookup(payload, lookup_session.as_deref()),
         EngineCommand::LearnStatus => handle_learn_status(payload),
         EngineCommand::Storage => handle_storage(payload),
@@ -2697,6 +2726,7 @@ fn handle_lookup(
             .decoder
             .get_or_insert_with(|| PinyinEngine::reader(&model.data));
         decoder.refresh_lookup_snapshot(&model.data);
+        decoder.set_input_client(session.input_client);
         decoder.lookup_for_client(
             session.cancellation.clone(),
             mode_flags,
@@ -2885,7 +2915,7 @@ fn append_lookup_row(out: &mut Vec<u8>, phrase: &str, meta: &CandidateMeta, scor
             let value = value.trim();
             match key {
                 "display" => strings[0] = value,
-                "corrected_reading" => strings[2] = value,
+                "corrected_reading" | "double_reading" => strings[2] = value,
                 "clipboard_key" => strings[3] = value,
                 "clipboard_source" => strings[4] = value,
                 "clipboard_time" => strings[5] = value,
@@ -2920,6 +2950,7 @@ fn append_lookup_row(out: &mut Vec<u8>, phrase: &str, meta: &CandidateMeta, scor
                     flags |= ROW_USER_COMMON;
                 }
             }
+            "续选" => annotations.push(token),
             _ if token.starts_with("correction=") => flags |= ROW_CORRECTION,
             _ if token.starts_with("纠错") || token.starts_with("音近") => {
                 flags |= ROW_CORRECTION;
@@ -2962,7 +2993,7 @@ fn lookup_clipboard_page(value: &str) -> u32 {
     value.parse::<u32>().unwrap_or(1).clamp(1, 100_000)
 }
 
-fn handle_learn(payload: &[u8]) -> (i32, Vec<u8>) {
+fn handle_learn(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
     let mut cursor = PayloadCursor::new(payload);
     if let Err(status) = verify_capability_token(&mut cursor) {
         return (status, Vec::new());
@@ -2995,7 +3026,7 @@ fn handle_learn(payload: &[u8]) -> (i32, Vec<u8>) {
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(AsyncLearningRequest::Commit {
+    match enqueue_async_learning(client, AsyncLearningRequest::Commit {
         reading,
         committed,
         flags,
@@ -3006,7 +3037,7 @@ fn handle_learn(payload: &[u8]) -> (i32, Vec<u8>) {
     }
 }
 
-fn handle_learn_correction(payload: &[u8]) -> (i32, Vec<u8>) {
+fn handle_learn_correction(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
     let mut cursor = PayloadCursor::new(payload);
     if let Err(status) = verify_capability_token(&mut cursor) {
         return (status, Vec::new());
@@ -3039,7 +3070,7 @@ fn handle_learn_correction(payload: &[u8]) -> (i32, Vec<u8>) {
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(AsyncLearningRequest::Correction {
+    match enqueue_async_learning(client, AsyncLearningRequest::Correction {
         raw,
         corrected,
         committed,
@@ -3050,7 +3081,7 @@ fn handle_learn_correction(payload: &[u8]) -> (i32, Vec<u8>) {
     }
 }
 
-fn handle_learn_selection_feedback(payload: &[u8]) -> (i32, Vec<u8>) {
+fn handle_learn_selection_feedback(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
     let mut cursor = PayloadCursor::new(payload);
     if let Err(status) = verify_capability_token(&mut cursor) {
         return (status, Vec::new());
@@ -3105,7 +3136,7 @@ fn handle_learn_selection_feedback(payload: &[u8]) -> (i32, Vec<u8>) {
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(AsyncLearningRequest::SelectionFeedback {
+    match enqueue_async_learning(client, AsyncLearningRequest::SelectionFeedback {
         reading,
         committed,
         selected_index,
@@ -3232,17 +3263,21 @@ fn handle_candidate_action(payload: &[u8]) -> (i32, Vec<u8>) {
     }
 }
 
-fn handle_reset_learning_context(payload: &[u8]) -> (i32, Vec<u8>) {
+fn handle_reset_learning_context(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
     let mut cursor = PayloadCursor::new(payload);
     if let Err(status) = verify_capability_token(&mut cursor) {
         return (status, Vec::new());
     }
-    if !cursor.is_at_end() {
-        return (-1, Vec::new());
-    }
-
-    match run_writer_command(|state| {
-        state.engine_mut()?.reset_learning_context();
+    // Older clients send no reason. A deletion is tentative until a
+    // different candidate is explicitly selected for the same reading.
+    let undo = if cursor.is_at_end() { false } else {
+        if cursor.read_u32() != Some(1) || !cursor.is_at_end() { return (-1, Vec::new()); }
+        true
+    };
+    match run_writer_command(move |state| {
+        let engine = state.engine_mut()?;
+        engine.set_input_client(client);
+        engine.end_phrase_context(undo);
         state.publish();
         Ok(Vec::new())
     }) {
@@ -3636,6 +3671,7 @@ mod tests {
         for id in 1..=ASYNC_LEARNING_QUEUE_CAPACITY as u64 {
             sender
                 .try_send(AsyncLearningTask {
+                    client: 0,
                     id,
                     request: AsyncLearningRequest::Commit {
                         reading: "ni".to_string(),
@@ -3646,6 +3682,7 @@ mod tests {
                 .unwrap();
         }
         let result = sender.try_send(AsyncLearningTask {
+                    client: 0,
             id: ASYNC_LEARNING_QUEUE_CAPACITY as u64 + 1,
             request: AsyncLearningRequest::Commit {
                 reading: "hao".to_string(),

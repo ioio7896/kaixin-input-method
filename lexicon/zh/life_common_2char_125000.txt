@@ -1,4 +1,4 @@
-# 开心输入法原生词库：54527 个高质量常用双字词
+# 开心输入法原生词库：54524 个高质量常用双字词
 # Source: wordfreq 中文词频真序精简版（去除尾部合成频次碎片，采用对数幂律权重映射）+ 常用口语与现代生活双字词补充。
 # 格式：词语<TAB>全拼<TAB>万分制排序分数（1-10000，按分数严格降序；高频真词自然落入热混拼区间）。
 一个	yi ge	10000
@@ -23702,7 +23702,6 @@
 当期	dang qi	2935
 志气	zhi qi	2935
 惨状	can zhuang	2935
-我个	wo ge	2935
 报国	bao guo	2935
 拉倒	la dao	2935
 招供	zhao gong	2934
@@ -44890,7 +44889,6 @@
 人杀	ren sha	865
 人氏	ren shi	865
 从国	cong guo	865
-他个	ta ge	865
 仰角	yang jiao	864
 休班	xiu ban	864
 众院	zhong yuan	864
@@ -46197,7 +46195,6 @@
 慢车	man che	756
 慧心	hui xin	756
 我争	wo zheng	756
-我人	wo ren	756
 战甲	zhan jia	755
 扣缴	kou jiao	755
 扫视	sao shi	755

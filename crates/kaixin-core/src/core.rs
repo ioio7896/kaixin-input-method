@@ -7,7 +7,7 @@ use crate::rerank_prefs;
 use crate::runtime_log::{self, RuntimeLogLevel};
 use crate::segment::{
     expand_mixed_pinyin_exact_key_details_by_score, expand_mixed_pinyin_exact_keys,
-    parse_input_variants, parse_input_variants_detailed, predict_syllable_completions_by_score,
+    parse_input_variants, predict_syllable_completions_by_score,
     split_syllables_with_tail_mode, IncrementalParseCache, MixedPinyinIncrementalCache,
     MixedPinyinKeyExpansion, ParseOptions, ParseVariant, ParseVariantSource,
 };
@@ -31,6 +31,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 mod cache;
+mod conversation;
+mod usage;
 mod learning;
 mod lookup;
 mod postprocess;
@@ -38,6 +40,8 @@ mod presentation;
 mod ranking;
 mod single_char_common;
 mod stable_words;
+mod double_pinyin;
+pub(crate) use double_pinyin::DoublePinyin;
 
 use cache::*;
 pub(crate) use cache::{
@@ -99,7 +103,7 @@ const USER_MIXED_INPUT_BONUS: f64 = 168.0;
 const USER_OBSERVED_INPUT_BONUS: f64 = 82.0;
 // Alias counts advance once per committed selection; require repeat use before fronting.
 const USER_SHORT_ABBREV_ALIAS_MIN_FREQ: u64 = 3;
-const MAX_USER_LEARNED_ABBREV_CHARS: usize = 7;
+const MAX_USER_LEARNED_ABBREV_CHARS: usize = 8;
 const USER_EXACT_INPUT_SCALE: f64 = 24.0;
 const USER_PHRASE_SCORE_SCALE: f64 = 8.0;
 const USER_RECENCY_SCALE: f64 = 15.0;
@@ -378,6 +382,8 @@ pub struct PinyinEngine {
     pub(crate) phrase_lexicon: Option<Arc<AbbrevLexicon>>,
     cold_lexicon: Option<crate::cold_lexicon::ColdLexicon>,
     user_lexicon: UserLexicon,
+    usage: Arc<usage::Usage>,
+    client: u64,
     #[cfg(windows)]
     cold_lexicon_dir: Option<PathBuf>,
     snapshot_decoder: bool,
@@ -392,6 +398,8 @@ pub struct PinyinEngine {
     incremental_decode_cache: RefCell<IncrementalDecodeCache>,
     incremental_word_graph_cache: RefCell<IncrementalWordGraphCache>,
     rerank_score_cache: Mutex<RerankScoreCache>,
+    direct_cache: RefCell<stable_words::DirectCache>,
+    active_lookup_id: u64,
     final_lookup_cache: FinalLookupCache,
     short_lookup_cache: ShortLookupCache,
     pending_lookup_continuation: Option<PendingLookupContinuation>,
@@ -420,6 +428,8 @@ pub(crate) struct EngineLookupSnapshot {
     cold_lexicon_dir: Option<PathBuf>,
     single_char_common: Arc<single_char_common::SingleCharCommonIndex>,
     user_lexicon: UserLexicon,
+    usage: Arc<usage::Usage>,
+    client: u64,
     generation: u64,
 }
 

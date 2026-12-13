@@ -133,6 +133,13 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             "default_double_pinyin",
             defaults.default_double_pinyin,
         ),
+        double_pinyin_mode: read_string(config, "input", "double_pinyin_mode", &defaults.double_pinyin_mode),
+        double_pinyin_display: read_string(config, "input", "double_pinyin_display", &defaults.double_pinyin_display),
+        double_pinyin_custom: read_string(config, "input", "double_pinyin_custom", &defaults.double_pinyin_custom),
+        double_pinyin_full: read_bool(config, "input", "double_pinyin_full", defaults.double_pinyin_full),
+        double_pinyin_abbrev: read_bool(config, "input", "double_pinyin_abbrev", defaults.double_pinyin_abbrev),
+        double_pinyin_correction: read_bool(config, "input", "double_pinyin_correction", defaults.double_pinyin_correction),
+        double_pinyin_preview: read_bool(config, "input", "double_pinyin_preview", defaults.double_pinyin_preview),
         double_pinyin_schema: read_string(
             config,
             "input",
@@ -657,6 +664,12 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             schema_key::COMMIT_TRANSPORT,
             &defaults.commit_transport,
         ),
+        game_block_ime_hotkeys: read_bool(
+            config, "compatibility", "game_block_ime_hotkeys", defaults.game_block_ime_hotkeys,
+        ),
+        game_block_tool_hotkeys: read_bool(
+            config, "compatibility", "game_block_tool_hotkeys", defaults.game_block_tool_hotkeys,
+        ),
         builtin_game_list: read_bool(
             config,
             schema_section::COMPATIBILITY,
@@ -873,6 +886,13 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "default_double_pinyin",
         bool_text(model.default_double_pinyin),
     );
+    config.set("input", "double_pinyin_mode", model.double_pinyin_mode.trim());
+    config.set("input", "double_pinyin_display", model.double_pinyin_display.trim());
+    config.set("input", "double_pinyin_custom", model.double_pinyin_custom.trim());
+    config.set("input", "double_pinyin_full", bool_text(model.double_pinyin_full));
+    config.set("input", "double_pinyin_abbrev", bool_text(model.double_pinyin_abbrev));
+    config.set("input", "double_pinyin_correction", bool_text(model.double_pinyin_correction));
+    config.set("input", "double_pinyin_preview", bool_text(model.double_pinyin_preview));
     config.set(
         "input",
         "double_pinyin_schema",
@@ -1309,11 +1329,10 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "game_status_indicator",
         normalize_game_option_bool(&model.game_chat.status_indicator, false),
     );
-    config.set(
-        "compatibility",
-        "game_shift_toggle",
-        normalize_game_option_bool_default(&model.game_chat.shift_toggle, false, false),
-    );
+    config.set("compatibility", "game_left_shift", &model.game_chat.left_shift);
+    config.set("compatibility", "game_right_shift", &model.game_chat.right_shift);
+    config.set("compatibility", "game_block_ime_hotkeys", bool_text(model.game_block_ime_hotkeys));
+    config.set("compatibility", "game_block_tool_hotkeys", bool_text(model.game_block_tool_hotkeys));
     config.set(
         "compatibility",
         "game_status_duration_ms",
@@ -1980,6 +1999,8 @@ pub(crate) fn app_rules_from_config(config: &IniDoc) -> String {
                         | "game_auto_uia"
                         | "game_status_indicator"
                         | "game_shift_toggle"
+                        | "game_left_shift"
+                        | "game_right_shift"
                         | "overlay_force_ui"
                 )
         }) {
@@ -2065,8 +2086,24 @@ fn game_chat_options_from_values(
     if let Some(v) = values.get("game_status_indicator") {
         result.status_indicator = normalize_game_option_bool(v, per_app);
     }
+    // Older versions used a single switch. Keep sprint on left Shift protected.
     if let Some(v) = values.get("game_shift_toggle") {
-        result.shift_toggle = normalize_game_option_bool_default(v, per_app, false);
+        result.right_shift = match normalize_game_option_bool_default(v, per_app, false).as_str() {
+            "1" => "manual",
+            "0" => "chat",
+            _ => "inherit",
+        }.to_string();
+    }
+    for (key, side) in [
+        ("game_left_shift", &mut result.left_shift),
+        ("game_right_shift", &mut result.right_shift),
+    ] {
+        if let Some(v) = values.get(key) {
+            let mode = v.trim().to_ascii_lowercase();
+            if matches!(mode.as_str(), "chat" | "off" | "manual") || (per_app && mode == "inherit") {
+                *side = mode;
+            }
+        }
     }
     if !per_app {
         if let Some(v) = values
@@ -2132,11 +2169,13 @@ fn append_game_chat_parts(chat: &GameChatOptions, parts: &mut Vec<String>) {
             normalize_game_option_bool(&chat.status_indicator, true)
         ));
     }
-    if chat.shift_toggle != "inherit" {
-        parts.push(format!(
-            "game_shift_toggle={}",
-            normalize_game_option_bool_default(&chat.shift_toggle, true, false)
-        ));
+    for (key, mode) in [
+        ("game_left_shift", &chat.left_shift),
+        ("game_right_shift", &chat.right_shift),
+    ] {
+        if mode != "inherit" {
+            parts.push(format!("{key}={mode}"));
+        }
     }
     let clean_key = |v: &str| v.trim().replace([',', '\n', '\r', '='], " ");
     parts.push(format!("game_chat_open_key={}", clean_key(&chat.open_key)));
@@ -2585,6 +2624,8 @@ pub(crate) fn apply_app_rules(config: &mut IniDoc, rules: &str) {
                 | "game_auto_uia"
                 | "game_status_indicator"
                 | "game_shift_toggle"
+                | "game_left_shift"
+                | "game_right_shift"
                 | "game_chat_open_key"
                 | "game_chat_close_key"
                 | "overlay_force_ui"

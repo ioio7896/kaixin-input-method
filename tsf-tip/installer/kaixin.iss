@@ -89,9 +89,6 @@ Name: "{group}\开心输入法日志"; Filename: "{win}\explorer.exe"; Parameter
 Name: "{group}\导出开心输入法诊断包"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\export_diagnostics.ps1"" -InstallationRoot ""{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\kaixin-input.ico"
 Name: "{group}\卸载开心输入法"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\kaixin-input.ico"
 
-[Run]
-Filename: "{code:NativePowerShell}"; Parameters: "{code:GetStaleHostsParams}"; Description: "查看仍在使用旧版的应用"; Flags: postinstall unchecked skipifsilent runhidden runasoriginaluser nowait; Check: OfferStaleHosts
-
 [Code]
 const
   KaixinStateRegKey = 'Software\kaixin\State';
@@ -100,9 +97,6 @@ const
 
 var
   CurrentUserHealthy: Boolean;
-  RestartPage: Integer;
-  RestartChoice: TNewCheckBox;
-  DeferredFinish: Boolean;
 
 #include "kaixin-common-code.iss"
 
@@ -144,71 +138,6 @@ begin
     '--skip-verify --skip-acl --skip-runtime-cleanup';
 end;
 
-procedure ShowRestartChoice(Page: Integer; YesOption, NoOption: TNewRadioButton);
-var
-  I: Integer;
-begin
-  RestartPage := Page;
-  NoOption.Checked := True;
-  YesOption.Visible := False;
-  NoOption.Visible := False;
-  if WizardSilent then exit;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/NORESTART') = 0 then exit;
-  if RestartChoice = nil then RestartChoice := TNewCheckBox.Create(WizardForm);
-  RestartChoice.Parent := YesOption.Parent;
-  RestartChoice.SetBounds(YesOption.Left, YesOption.Top, YesOption.Width, YesOption.Height);
-  RestartChoice.Checked := False;
-  RestartChoice.Caption := '点击「完成」后立即重启电脑';
-  RestartChoice.Visible := True;
-end;
-
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if RestartChoice <> nil then RestartChoice.Visible := False;
-  RestartPage := 0;
-  if (CurPageID = wpPreparing) and WizardForm.PreparingYesRadio.Visible and
-      not WizardForm.PreparingMemo.Visible then begin
-    WizardForm.PreparingLabel.Caption := 'Windows 正在等待重启，以完成上次安装留下的文件操作。' + #13#10 + #13#10 +
-      '请保存工作，重启后重新打开本安装包。';
-    ShowRestartChoice(CurPageID, WizardForm.PreparingYesRadio, WizardForm.PreparingNoRadio);
-  end else if CurPageID = wpFinished then begin
-    if WizardForm.YesRadio.Visible then begin
-      WizardForm.FinishedLabel.Caption := 'Windows 需要重启以完成待处理的安装操作。请先保存工作。';
-      ShowRestartChoice(CurPageID, WizardForm.YesRadio, WizardForm.NoRadio);
-    end else
-      LayoutFinishedPage(BuildFinishedSummary());
-  end;
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-var
-  Selected: Boolean;
-begin
-  Result := True;
-  if (RestartPage = 0) or (CurPageID <> RestartPage) then exit;
-  if WizardSilent then begin
-    { Inno's very-silent Finish ignores the radio buttons and restarts
-      unconditionally. A blocked pre-install click aborts the silent run. }
-    Result := False;
-    Log('Restart deferred by unattended setup.');
-    if CurPageID = wpFinished then begin
-      DeferredFinish := True;
-      FinishScopeUpgrade();
-      { End the message loop just as Setup's own TerminateApp does. This lets
-        DeinitializeSetup and temporary-file cleanup run without calling Finish. }
-      PostMessage(0, $0012, 0, 0);
-    end;
-    exit;
-  end;
-  Selected := False;
-  if RestartChoice <> nil then Selected := RestartChoice.Visible and RestartChoice.Checked;
-  if CurPageID = wpPreparing then
-    WizardForm.PreparingYesRadio.Checked := Selected
-  else
-    WizardForm.YesRadio.Checked := Selected;
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssDone then FinishScopeUpgrade();
@@ -225,6 +154,7 @@ begin
       RunSetupHelper('rollback-machine --root "' + ExpandConstant('{app}') + '"', '正在恢复旧版输入法注册…', False)
     else if CurrentUserHealthy or WaitingForLogin then
       RunSetupHelper('finish-machine --root "' + ExpandConstant('{app}') + '"', '正在清理已退出应用的旧版文件…', False);
+    CheckForStaleApps();
   end;
 end;
 

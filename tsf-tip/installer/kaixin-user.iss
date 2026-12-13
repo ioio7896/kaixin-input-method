@@ -82,9 +82,6 @@ Name: "{group}\开心输入法日志"; Filename: "{win}\explorer.exe"; Parameter
 Name: "{group}\导出开心输入法诊断包"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\export_diagnostics.ps1"" -InstallationRoot ""{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\kaixin-input.ico"
 Name: "{group}\卸载开心输入法"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\kaixin-input.ico"
 
-[Run]
-Filename: "{code:NativePowerShell}"; Parameters: "{code:GetStaleHostsParams}"; Description: "查看仍在使用旧版的应用"; Flags: postinstall unchecked skipifsilent runhidden runasoriginaluser nowait; Check: OfferStaleHosts
-
 [Code]
 const
   KaixinStateRegKey = 'Software\kaixin\State';
@@ -120,18 +117,13 @@ begin
   Result := 'install-user --root "' + AppDir + '" --staged-runtime --verify-core-only --report-setup-status';
 end;
 
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if (CurPageID = wpFinished) and not WizardForm.YesRadio.Visible then
-    LayoutFinishedPage(BuildFinishedSummary());
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssDone then FinishScopeUpgrade();
   if CurStep = ssPostInstall then begin
     SetInstallMaintenance(False);
     CurrentUserHealthy := (RunSetupHelper(GetInstallUserParams(), '正在校验核心文件、注册输入法并刷新语言栏…', False) = 0) and (not SetupHealthCheckFailed);
+    CheckForStaleApps();
   end;
 end;
 

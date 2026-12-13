@@ -47,7 +47,7 @@ pub use kaixin_capture::{
 };
 pub use kaixin_clipboard::clipboard_store;
 use kaixin_pinyin::compiled_data;
-pub use kaixin_pinyin::{dict, engine, lm, model_resources, segment, text_norm, traditional};
+pub use kaixin_pinyin::{dict, engine, lm, model_resources, segment, shuangpin, text_norm, traditional};
 use kaixin_platform::encrypted_journal;
 pub use kaixin_platform::{
     app_paths, rapidocr_paths, runtime_log, tool_prefs, win_paste, win_target, windows_security,

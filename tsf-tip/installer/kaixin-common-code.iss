@@ -10,8 +10,11 @@ var
   WaitingForLogin: Boolean;
   Upgrading: Boolean;
   MigratingPreviousUserInstall: Boolean;
-  LegacyDllParams: string;
-  StaleHostsChecked, StaleHostsFound: Boolean;
+  NativeRestartPage: Integer;
+  RestartChoice: TNewCheckBox;
+  DeferredFinish: Boolean;
+  PreviousDllPaths: string;
+  StaleAppNotice: string;
   LockedIdenticalFiles: TStringList;
   PreviousInstallDir: string;
 
@@ -464,7 +467,7 @@ begin
 #endif
 end;
 
-procedure RememberRegisteredDll(RootKey: Integer; const SubKeyPrefix: string);
+procedure DetectRegisteredDll(RootKey: Integer; const SubKeyPrefix: string);
 var
   DllPath: string;
 begin
@@ -475,45 +478,68 @@ begin
   if (CompareText(ExtractFileExt(DllPath), '.dll') <> 0) or
       (Pos('"', DllPath) > 0) or (Pos('|', DllPath) > 0) or
       (Pos(#13, DllPath) > 0) or (Pos(#10, DllPath) > 0) then exit;
-  if LegacyDllParams <> '' then LegacyDllParams := LegacyDllParams + '|';
-  LegacyDllParams := LegacyDllParams + DllPath;
+  Upgrading := True;
+  if PreviousDllPaths <> '' then PreviousDllPaths := PreviousDllPaths + '|';
+  PreviousDllPaths := PreviousDllPaths + DllPath;
 end;
 
-function NativePowerShell(Param: string): string;
-begin
-  Result := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
-  if not FileExists(Result) then
-    Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-end;
+function SetupProcessId(): LongWord;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
 
-function GetStaleHostsParams(Param: string): string;
-begin
-  Result := '-NoProfile -ExecutionPolicy Bypass -File "' +
-    ExpandConstant('{app}\restart_stale_hosts.ps1') + '" -InstallationRoot "' + ExpandConstant('{app}') + '"';
-  if LegacyDllParams <> '' then Result := Result + ' -PreviousDllPaths "' + LegacyDllParams + '"';
-end;
-
-function OfferStaleHosts(): Boolean;
+procedure CheckForStaleApps();
 var
-  Code: Integer;
+  AppDir, PowerShell, Params, Names, AppName: string;
+  Code, I: Integer;
+  Output: TExecOutput;
 begin
-  Result := False;
-  if WizardSilent or not Upgrading or not CurrentUserHealthy then exit;
-  if not StaleHostsChecked then begin
-    StaleHostsChecked := True;
-    StaleHostsFound := ExecAsOriginalUser(NativePowerShell(''),
-      GetStaleHostsParams('') + ' -DetectOnly', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 20);
+  if WizardSilent or not Upgrading or not CurrentUserHealthy or
+      WaitingForLogin or SetupHealthCheckFailed then exit;
+  WizardForm.StatusLabel.Caption := '正在检查哪些应用仍在使用旧版输入法…';
+  WizardForm.StatusLabel.Update;
+  try
+    AppDir := ExpandConstant('{app}');
+    { Use native PowerShell so both 32-bit and 64-bit modules are visible. }
+    PowerShell := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
+    if not FileExists(PowerShell) then
+      PowerShell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      AddBackslash(AppDir) + 'restart_stale_hosts.ps1" -DetectOnly -InstallerPid ' +
+      IntToStr(SetupProcessId());
+    if PreviousDllPaths <> '' then
+      Params := Params + ' -PreviousDllPaths "' + PreviousDllPaths + '"';
+    if not ExecAndCaptureOutput(PowerShell, Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Code, Output) then begin
+      Log('Could not start old input module detection. Code=' + IntToStr(Code));
+      exit;
+    end;
+    if Code <> 20 then begin
+      if Code <> 0 then Log('Old input module detection failed. Code=' + IntToStr(Code));
+      exit;
+    end;
+    Names := '';
+    for I := 0 to GetArrayLength(Output.StdOut) - 1 do begin
+      AppName := Trim(Output.StdOut[I]);
+      if AppName = '' then continue;
+      if Length(AppName) > 24 then AppName := Copy(AppName, 1, 23) + '…';
+      if (I >= 4) or (Length(Names) + Length(AppName) > 48) then begin
+        Names := Names + ' 等应用';
+        break;
+      end;
+      if Names <> '' then Names := Names + '、';
+      Names := Names + AppName;
+    end;
+    if Names = '' then Names := '部分应用';
+    StaleAppNotice := #13#10 + #13#10 + Names +
+      ' 仍在使用旧版输入法。请保存工作后重新打开这些应用，即可使用新版。';
+  except
+    Log('Could not check for old input modules: ' + GetExceptionMessage);
   end;
-  Result := StaleHostsFound;
 end;
 
 function GetCustomSetupExitCode(): Integer;
 begin
   Result := 0;
   if SetupHealthCheckFailed then Result := 10;
-#if KXMachineInstall
   if DeferredFinish and not SetupHealthCheckFailed then Result := 3010;
-#endif
 end;
 
 function BuildFinishedSummary(): string;
@@ -523,10 +549,9 @@ begin
   else if SetupHealthCheckFailed or not CurrentUserHealthy then
     Result := '当前用户的输入法启用或引擎自检未通过。请从开始菜单运行「修复开心输入法」，或查看 %LOCALAPPDATA%\kaixin\install_user.log。'
   else if Upgrading then
-    Result := '开心输入法已升级，个人词库和设置已保留，无需重启电脑。' + #13#10 + #13#10 +
-      '新启动的应用会使用新版。正在使用旧版的应用可以继续使用，下次打开时会自动切换。'
+    Result := '开心输入法已升级，个人词库和设置已保留。' + StaleAppNotice
   else
-    Result := '开心输入法已启用，无需重启电脑。按 Win + 空格选择开心输入法。';
+    Result := '开心输入法已启用。按 Win + 空格选择开心输入法。';
   if '{#KXIncludeOcr}' = '1' then Result := Result + #13#10 + #13#10 + 'OCR 扩展已安装。';
   if '{#KXIncludeTranslation}' = '1' then Result := Result + #13#10 + '翻译功能可连接外部翻译程序。';
 end;
@@ -678,22 +703,22 @@ begin
     exit;
   end;
 #endif
-  LegacyDllParams := '';
+  PreviousDllPaths := '';
 #if KXMachineInstall
-  RememberRegisteredDll(HKLM64, '');
-  RememberRegisteredDll(HKLM32, '');
+  DetectRegisteredDll(HKLM64, '');
+  DetectRegisteredDll(HKLM32, '');
   if MigratingPreviousUserInstall then begin
     ShellSid := DesktopUserSid();
     if ShellSid <> '' then begin
-      RememberRegisteredDll(HKEY_USERS_64, ShellSid + '\');
-      RememberRegisteredDll(HKEY_USERS_32, ShellSid + '\');
+      DetectRegisteredDll(HKEY_USERS_64, ShellSid + '\');
+      DetectRegisteredDll(HKEY_USERS_32, ShellSid + '\');
     end;
   end;
 #else
-  RememberRegisteredDll(HKCU64, '');
-  RememberRegisteredDll(HKCU32, '');
+  DetectRegisteredDll(HKCU64, '');
+  DetectRegisteredDll(HKCU32, '');
 #endif
-  Upgrading := Upgrading or (LegacyDllParams <> '') or FileExists(ExpandConstant('{app}\srf_ime_setup.exe'));
+  Upgrading := Upgrading or FileExists(ExpandConstant('{app}\srf_ime_setup.exe'));
   if not Upgrading then exit;
   SetInstallMaintenance(True);
   try
@@ -760,24 +785,86 @@ begin
       '请查看安装目录的 install_machine.log 或桌面用户 %LOCALAPPDATA%\kaixin\install_user.log。');
 end;
 
-procedure LayoutFinishedPage(const Summary: string);
+function CanOfferRestart(): Boolean;
 var
-  RunListHeight: Integer;
-  RunListTop: Integer;
-  AvailableLabelHeight: Integer;
+  I: Integer;
 begin
-  WizardForm.FinishedLabel.Caption := Summary;
-  if WizardForm.RunList.Visible then begin
-    RunListHeight := ScaleY(28);
+  Result := False;
+  if WizardSilent then exit;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NORESTART') = 0 then exit;
+  Result := True;
+end;
+
+procedure ShowRestartChoice(Page: Integer; YesOption, NoOption: TNewRadioButton);
+begin
+  NativeRestartPage := Page;
+  NoOption.Checked := True;
+  YesOption.Visible := False;
+  NoOption.Visible := False;
+  if not CanOfferRestart() then exit;
+  if RestartChoice = nil then RestartChoice := TNewCheckBox.Create(WizardForm);
+  RestartChoice.Checked := False;
+  RestartChoice.Caption := '点击「完成」后立即重启电脑';
+  if Page = wpFinished then begin
+    RestartChoice.Parent := WizardForm.FinishedLabel.Parent;
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 +
+      '请先保存工作。不勾选可稍后手动重启。';
     WizardForm.FinishedLabel.AdjustHeight;
-    RunListTop := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(8);
-    if RunListTop + RunListHeight > WizardForm.FinishedPage.Height - ScaleY(8) then begin
-      RunListTop := WizardForm.FinishedPage.Height - RunListHeight - ScaleY(8);
-      AvailableLabelHeight := RunListTop - WizardForm.FinishedLabel.Top - ScaleY(8);
-      if AvailableLabelHeight > 0 then
-        WizardForm.FinishedLabel.Height := AvailableLabelHeight;
-    end;
-    WizardForm.RunList.Top := RunListTop;
-    WizardForm.RunList.Height := RunListHeight;
+    RestartChoice.SetBounds(WizardForm.FinishedLabel.Left,
+      WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(8),
+      WizardForm.FinishedLabel.Width, ScaleY(24));
+  end else begin
+    RestartChoice.Parent := YesOption.Parent;
+    RestartChoice.SetBounds(YesOption.Left, YesOption.Top, YesOption.Width, YesOption.Height);
   end;
+  RestartChoice.Visible := True;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if RestartChoice <> nil then RestartChoice.Visible := False;
+  NativeRestartPage := 0;
+  if (CurPageID = wpPreparing) and WizardForm.PreparingYesRadio.Visible and
+      not WizardForm.PreparingMemo.Visible then begin
+    WizardForm.PreparingLabel.Caption := 'Windows 正在等待重启，以完成上次安装留下的文件操作。' + #13#10 + #13#10 +
+      '请保存工作，重启后重新打开本安装包。';
+    ShowRestartChoice(CurPageID, WizardForm.PreparingYesRadio, WizardForm.PreparingNoRadio);
+  end else if CurPageID = wpFinished then begin
+    if WizardForm.YesRadio.Visible then begin
+      WizardForm.FinishedLabel.Caption := 'Windows 需要重启以完成待处理的安装操作。';
+      ShowRestartChoice(CurPageID, WizardForm.YesRadio, WizardForm.NoRadio);
+    end else begin
+      WizardForm.FinishedLabel.Caption := BuildFinishedSummary();
+      WizardForm.FinishedLabel.AdjustHeight;
+    end;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Selected: Boolean;
+begin
+  Result := True;
+  if (NativeRestartPage = 0) or (CurPageID <> NativeRestartPage) then exit;
+  Selected := False;
+  if RestartChoice <> nil then Selected := RestartChoice.Visible and RestartChoice.Checked;
+  if WizardSilent then begin
+    { Inno's very-silent Finish ignores the radio buttons and restarts
+      unconditionally. A blocked pre-install click aborts the silent run. }
+    Result := False;
+    Log('Restart deferred by unattended setup.');
+    if CurPageID = wpFinished then begin
+      DeferredFinish := True;
+      FinishScopeUpgrade();
+      { End the message loop just as Setup's own TerminateApp does. This lets
+        DeinitializeSetup and temporary-file cleanup run without calling Finish. }
+      PostMessage(0, $0012, 0, 0);
+    end;
+    exit;
+  end;
+  if CurPageID = wpPreparing then
+    WizardForm.PreparingYesRadio.Checked := Selected
+  else
+    WizardForm.YesRadio.Checked := Selected;
 end;

@@ -176,6 +176,8 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   }
   const std::wstring reading =
       snapshotReading && !snapshotReading->empty() ? *snapshotReading : m_compositionState.reading;
+  const bool doubleDecoded = !committedMeta.doubleReading.empty();
+  const auto& canonicalReading = doubleDecoded ? committedMeta.doubleReading : reading;
   const bool usedComposition = m_compositionState.pComposition != nullptr;
   ITfContext* pic = m_compositionState.pCompositionContext
                         ? m_compositionState.pCompositionContext
@@ -228,7 +230,12 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
                                          transport == SrfCommitTransport::ClipboardPaste &&
                                          !ShouldSuppressClipboardForPrivacy();
   if (!clipboardGameContinuation) m_gameChat.pendingPaste.clear();
-  if (!translated && !commitReading && committed.size() == 1 && pic && !commitAsFunctionKey) {
+  const bool doubleSegment = doubleDecoded && committedMeta.doubleConsumed > 0 &&
+      committedMeta.doubleConsumed < reading.size();
+  const bool initialSegment = !doubleDecoded && committedMeta.annotation == L"续选" &&
+      committed.size() >= 2 && committed.size() < reading.size() &&
+      reading.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz") == std::wstring::npos;
+  if (!translated && !commitReading && ((!doubleDecoded && committed.size() == 1) || initialSegment || doubleSegment) && pic && !commitAsFunctionKey) {
     auto continueSingleCharCommit = [&](std::wstring restReading,
                                         const std::wstring* learnReading) -> HRESULT {
       if (m_candidateUi) m_candidateUi->End();
@@ -300,7 +307,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
           // 启动/继续“用户造词”累计：用最初 reading 作为
           // key，把逐字上屏的结果拼成一个整词写入用户词典。
           if (!m_compositionState.userPhraseComposeActive) {
-            std::wstring trimmedOrig = reading;
+            std::wstring trimmedOrig = canonicalReading;
             TrimWstringInPlace(trimmedOrig);
             m_compositionState.userPhraseComposeOriginalReading = std::move(trimmedOrig);
             m_compositionState.userPhraseComposeCommitted.clear();
@@ -345,6 +352,22 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
       return S_OK;
     };
 
+    if (doubleSegment) {
+      size_t end = 0;
+      for (size_t n = 0; n < committed.size(); ++n) {
+        end = canonicalReading.find(L' ', end);
+        if (end == std::wstring::npos) break;
+        ++end;
+      }
+      auto prefix = canonicalReading.substr(0, end);
+      TrimWstringInPlace(prefix);
+      return continueSingleCharCommit(reading.substr(committedMeta.doubleConsumed), &prefix);
+    }
+    if (initialSegment) {
+      // Only engine-confirmed prefixes have exactly one initial per character.
+      const auto prefix = reading.substr(0, committed.size());
+      return continueSingleCharCommit(reading.substr(committed.size()), &prefix);
+    }
     std::wstring trimmed = reading;
     TrimWstringInPlace(trimmed);
     std::array<uint32_t, 64> bounds{};
@@ -465,16 +488,20 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   // through another transport: the host may already have accepted a write.
 
   if (SUCCEEDED(hr) && !suppressCandidateLearning && !reading.empty() && committed != reading) {
+    m_lastLearnedCommitTick = GetTickCount64();
     if (committedMeta.correctionCandidate && !committedMeta.correctedReading.empty()) {
       SrfTip_LearnCorrection(reading, committedMeta.correctedReading, committed);
     } else {
       SrfTip_LearnCommitEx(
-          reading, committed,
+          canonicalReading, committed,
           explicitSelection ? kSrfLearnCommitExplicitSelection : kSrfLearnCommitDefault);
     }
-  } else if (SUCCEEDED(hr) && suppressCandidateLearning) {
+  } else if (SUCCEEDED(hr) && (suppressCandidateLearning || commitReading)) {
+    m_lastLearnedCommitTick = 0;
     SrfTip_ResetLearningContext();
   }
+
+  if (doubleDecoded && SUCCEEDED(hr)) SrfTip_ClearLookupCache();
 
   // 用户选择候选：把强跳过项和当前页弱未选项回传为用户词交互反馈。
   if (SUCCEEDED(hr) && !suppressCandidateLearning && !reading.empty() && committed != reading &&
@@ -483,7 +510,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     const std::vector<std::wstring>& skippedCandidates =
         snapshotSkippedCandidates ? *snapshotSkippedCandidates : emptySkippedCandidates;
     if (idx > 0 || !skippedCandidates.empty()) {
-      SrfTip_LearnSelectionFeedback(reading, committed, static_cast<unsigned long>(idx),
+      SrfTip_LearnSelectionFeedback(doubleDecoded ? committedMeta.doubleFeedback : reading, committed, static_cast<unsigned long>(idx),
                                     m_candidateView.candPage, skippedCandidates);
     }
   }
@@ -694,14 +721,17 @@ void CSrfTip::ApplyCandidateMenuCommand(size_t idx, int command) {
     return;
   }
 
-  const std::wstring reading = m_compositionState.reading;
+  const std::wstring reading = idx < m_candidateView.candidateMeta.size() &&
+      !m_candidateView.candidateMeta[idx].doubleReading.empty()
+      ? m_candidateView.candidateMeta[idx].doubleReading : m_compositionState.reading;
   const std::wstring candidate = m_candidateView.candidates[idx];
   const bool remove = command == kSrfCandidateWindowMenuRemoveUserPhrase;
   SrfTip_ApplyCandidateAction(
       reading, candidate,
       remove ? kSrfCandidateActionRemoveUserPhrase : kSrfCandidateActionBlockPhrase);
 
-  const std::wstring pinKey = CandidatePinStateKey(reading, candidate);
+  if (m_doublePinyin) SrfTip_ClearLookupCache();
+  const std::wstring pinKey = CandidatePinStateKey(m_compositionState.reading, candidate);
   m_locallyPinnedCandidateKeys.erase(pinKey);
   m_candidateView.candSel = 0;
   m_candidateView.candPage = 0;
@@ -735,7 +765,9 @@ void CSrfTip::ApplyCandidatePinChoice(size_t idx, bool pinned) {
     return;
   }
 
-  const std::wstring reading = m_compositionState.reading;
+  const std::wstring reading = idx < m_candidateView.candidateMeta.size() &&
+      !m_candidateView.candidateMeta[idx].doubleReading.empty()
+      ? m_candidateView.candidateMeta[idx].doubleReading : m_compositionState.reading;
   const std::wstring candidate = m_candidateView.candidates[idx];
   std::wstring line = L"idx=";
   line += std::to_wstring(idx);
@@ -754,7 +786,8 @@ void CSrfTip::ApplyCandidatePinChoice(size_t idx, bool pinned) {
     return;
   }
 
-  const std::wstring pinKey = CandidatePinStateKey(reading, candidate);
+  if (m_doublePinyin) SrfTip_ClearLookupCache();
+  const std::wstring pinKey = CandidatePinStateKey(m_compositionState.reading, candidate);
   if (pinned) {
     m_locallyPinnedCandidateKeys.insert(pinKey);
   } else {

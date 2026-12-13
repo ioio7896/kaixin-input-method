@@ -117,31 +117,36 @@ impl PinyinEngine {
         }
 
         if let Some(lex) = &self.phrase_lexicon {
-            for (rank, (entry, dist)) in lex
-                .approx_lookup_scored_until(compact_key, 1, correction_lookup_limit, || {
-                    budget.should_stop(0)
-                })
-                .into_iter()
-                .enumerate()
+            if self.jianpin_enabled()
+                && !lex
+                    .lookup_hot(compact_key)
+                    .is_some_and(|rows| rows.iter().any(|r| r.freq >= 5000))
             {
-                if budget.should_stop(rank) {
-                    break;
+                for (rank, (entry, dist)) in lex
+                    .approx_lookup_scored_until(compact_key, 1, correction_lookup_limit, || {
+                        budget.should_stop(0)
+                    })
+                    .into_iter()
+                    .enumerate()
+                {
+                    if budget.should_stop(rank) {
+                        break;
+                    }
+                    let mut score = self.exact_abbrev_bonus() - TYPO_CORRECTION_PENALTY
+                        + (entry.freq as f64 + 1.0).ln()
+                        + signal_bonus(
+                            self.user_lexicon.phrase_signal(&entry.phrase),
+                            now,
+                            USER_PHRASE_SCORE_SCALE,
+                            USER_RECENCY_SCALE,
+                        )
+                        - rank as f64 * 0.01;
+                    if dist >= 2 {
+                        score -= TYPO_DISTANCE2_EXTRA_PENALTY;
+                    }
+                    push_row(entry.phrase, score);
                 }
-                let mut score = self.exact_abbrev_bonus() - TYPO_CORRECTION_PENALTY
-                    + (entry.freq as f64 + 1.0).ln()
-                    + signal_bonus(
-                        self.user_lexicon.phrase_signal(&entry.phrase),
-                        now,
-                        USER_PHRASE_SCORE_SCALE,
-                        USER_RECENCY_SCALE,
-                    )
-                    - rank as f64 * 0.01;
-                if dist >= 2 {
-                    score -= TYPO_DISTANCE2_EXTRA_PENALTY;
-                }
-                push_row(entry.phrase, score);
             }
-
             for (rank, (entry, dist)) in lex
                 .approx_lookup_pinyin_scored_until(compact_key, 1, correction_lookup_limit, || {
                     budget.should_stop(0)
@@ -338,7 +343,7 @@ impl PinyinEngine {
                 }
             }
 
-            if !matched {
+            if !matched && crate::correction_prefs::get_correction_prefs().enabled {
                 for probe_len in (ABBREV_FALLBACK_MIN_CHUNK..=max_probe_len).rev() {
                     let probe = &remaining[..probe_len];
                     let bonus = ABBREV_FALLBACK_BASE_BONUS

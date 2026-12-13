@@ -271,10 +271,15 @@ STDMETHODIMP CSrfTip::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWORD dwFla
 void CSrfTip::EndInputSession(const wchar_t* reason, TfEditCookie ec, bool cancelComposition) {
   if (m_endingInputSession) return;
   m_endingInputSession = true;
+  if (m_lastLearnedCommitTick) {
+    m_lastLearnedCommitTick = 0;
+    SrfTip_ResetLearningContext();
+  }
   // Invalidate all input work without changing physical focus identity.
   m_inputSession.End();
   // Preserve physical key ownership while ending input in the same window.
   // Actual focus loss/deactivation resets it explicitly.
+  m_shiftTapTracker.Reset();
   m_shiftTapActive = false;
   m_shiftTapUsedWithOtherKey = false;
   m_shiftTapStartTick = 0;
@@ -680,7 +685,7 @@ HRESULT CSrfTip::RegisterPreservedKeys() {
   }
 
   m_hasRegisteredScreenshotKey = false;
-  if (!suppressOrdinary && m_config.screenshot.hotkey.enabled &&
+  if (!suppressOrdinary && !IsGameHotkeyPassthroughActive() && m_config.screenshot.hotkey.enabled &&
       m_config.screenshot.hotkey.vk != 0) {
     const TF_PRESERVEDKEY key = {m_config.screenshot.hotkey.vk,
                                  m_config.screenshot.hotkey.modifiers};

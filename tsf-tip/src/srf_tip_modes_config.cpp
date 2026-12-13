@@ -327,14 +327,19 @@ bool CSrfTip::IsGameHotkeyPassthroughActive() const {
 }
 
 bool CSrfTip::IsGameChatImeHotkeysAllowed() const {
+  if (m_config.compatibility.gameBlockImeHotkeys && IsGameHotkeyPassthroughActive()) return false;
   return SrfGameAllowChatImeHotkeys(IsGameHotkeyPassthroughActive(), m_pureGameMode,
                                     EffectiveGameInputMode(), m_gameChat.chatActive);
 }
 
-bool CSrfTip::EffectiveGameShiftToggle() const {
-  const auto* options = FindAppOptions(m_config, CompatibilityAppName());
-  return options && options->hasGameShiftToggle ? options->gameShiftToggle
-                                                : m_config.compatibility.gameShiftToggle;
+SrfGameShiftMode CSrfTip::EffectiveGameShiftMode(UINT side) const {
+  if (side != VK_LSHIFT && side != VK_RSHIFT) return SrfGameShiftMode::Off;
+  const bool right = side == VK_RSHIFT;
+  if (const auto* app = FindAppOptions(m_config, CompatibilityAppName())) {
+    const auto mode = right ? app->gameRightShift : app->gameLeftShift;
+    if (mode != SrfGameShiftMode::Inherit) return mode;
+  }
+  return right ? m_config.compatibility.gameRightShift : m_config.compatibility.gameLeftShift;
 }
 
 SrfGameInputMode CSrfTip::EffectiveGameInputMode() const {
@@ -413,6 +418,10 @@ void CSrfTip::SetGameChatActive(bool active) {
     }
     return;
   }
+  // A Shift press started in gameplay must not become a tap in the chat field.
+  m_shiftTapTracker.Reset();
+  m_shiftTapActive = false;
+  m_shiftTapUsedWithOtherKey = false;
   const SrfGameTextSource previousSource = m_gameChat.chatSource;
   const ULONGLONG now = GetTickCount64();
   if (active) {
@@ -449,8 +458,7 @@ void CSrfTip::SetGameChatActive(bool active) {
     m_imeOpen = m_gameChat.chatSavedImeOpen;
     m_gameChat.chatOwner = nullptr;
     m_gameChat.chatOwnerProcessId = 0;
-    m_shiftTapActive = false;
-    m_shiftTapUsedWithOtherKey = false;
+    m_notificationWindow.Hide();
     EndInputSession(L"game-chat-exit");
   }
   ApplyDefaultPunctuationForImeMode();
@@ -679,21 +687,21 @@ static std::uint64_t GameNativeFieldSignature(HWND focus, HWND root) {
   return 0;
 }
 
-void CSrfTip::LearnGameChatField() {
+bool CSrfTip::LearnGameChatField() {
   const auto path = GameChatFieldRegistryPath(CompatibilityAppName());
   // One registry value holds the complete request, including its expiry.
   const auto request = SrfGameFieldRegistryNumber(path, L"LearnRequest");
   const auto profile = request ? request & 255 : 1;  // legacy requests learned chat fields
-  if (!SrfValidGameFieldProfile(profile)) return;
+  if (!SrfValidGameFieldProfile(profile)) return false;
   const auto until = request ? request >> 8 : SrfGameFieldRegistryNumber(path, L"LearnUntil");
-  if (!until) return;
+  if (!until) return false;
   FILETIME timestamp = {};
   GetSystemTimeAsFileTime(&timestamp);
   ULARGE_INTEGER clock = {};
   clock.LowPart = timestamp.dwLowDateTime;
   clock.HighPart = timestamp.dwHighDateTime;
   const auto now = clock.QuadPart / 10000000ull - 11644473600ull;
-  if (until < now || until - now > 120) return;
+  if (until < now || until - now > 120) return false;
   TF_STATUS status = {};
   const HWND focus = GetFocus();
   RECT bounds = {};
@@ -701,12 +709,12 @@ void CSrfTip::LearnGameChatField() {
       (status.dwDynamicFlags & TF_SD_READONLY) ||
       !GameNativeFieldBounds(focus, m_compatibilityHwnd, &bounds)) {
     ShowGameInputStatus(L"未找到可记录的输入框焦点");
-    return;
+    return true;
   }
   const auto signature = GameNativeFieldSignature(focus, m_compatibilityHwnd);
   if (!SrfWriteGameFieldProfile(path, signature, profile)) {
     ShowGameInputStatus(L"未能保存输入框特征");
-    return;
+    return true;
   }
   RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), request ? L"LearnRequest" : L"LearnUntil");
   m_gameChat.cachedFieldSignature = signature;
@@ -714,6 +722,7 @@ void CSrfTip::LearnGameChatField() {
   m_gameChat.cachedFieldProfile = profile;
   m_gameChat.activeFieldProfile = profile;
   ShowGameInputStatus(L"已保存此输入框的用途和回车设置");
+  return true;
 }
 
 void CSrfTip::RefreshGameChatFocus() {
@@ -725,6 +734,9 @@ void CSrfTip::RefreshGameChatFocus() {
   if ((m_gameChat.chatActive || m_gameChat.chatPhase == SrfGameChatPhase::Awaiting) &&
       (m_gameChat.chatOwner != m_compatibilityHwnd ||
        m_gameChat.chatOwnerProcessId != m_compatibilityProcessId || !allowed))
+    SetGameChatActive(false);
+  if (m_gameChat.chatActive && EffectiveGameInputMode() == SrfGameInputMode::Manual &&
+      m_gameChat.chatSource != SrfGameTextSource::Manual)
     SetGameChatActive(false);
   m_gameChat.editableVerified = false;
   m_gameChat.activeFieldProfile = 0;
@@ -793,7 +805,8 @@ void CSrfTip::RefreshGameChatFocus() {
   const bool detecting = EffectiveGameInputMode() == SrfGameInputMode::AutoText ||
                          m_gameChat.chatActive ||
                          m_gameChat.chatPhase == SrfGameChatPhase::Awaiting;
-  if (detecting && nativeFocusValid && writable) {
+  if (detecting && nativeFocusValid && writable && IsWindowVisible(info.hwndFocus) &&
+      IsWindowEnabled(info.hwndFocus)) {
     ScheduleGameTextProbe();
     const bool openedWithNewCaret = (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting ||
                                      m_gameChat.chatSource == SrfGameTextSource::Geometry) &&
@@ -813,14 +826,14 @@ void CSrfTip::RefreshGameChatFocus() {
     if (signature) m_gameChat.activeFieldProfile = m_gameChat.cachedFieldProfile;
     const auto cls = LowerAscii(WindowClassName(info.hwndFocus));
     const LONG_PTR style = GetWindowLongPtrW(info.hwndFocus, GWL_STYLE);
-    if ((cls == L"edit" || cls.find(L"richedit") == 0) && IsWindowVisible(info.hwndFocus) &&
-        IsWindowEnabled(info.hwndFocus) && !(style & (ES_READONLY | ES_PASSWORD))) {
+    const bool nativeEdit = cls == L"edit" || cls.find(L"richedit") == 0;
+    if (nativeEdit && !(style & (ES_READONLY | ES_PASSWORD))) {
       m_gameChat.editableIdentity = reinterpret_cast<std::uintptr_t>(info.hwndFocus);
       m_gameChat.editableVerified = true;
       GetWindowRect(info.hwndFocus, &m_gameChat.editableBounds);
       source = SrfGameTextSource::Native;
       m_gameChat.nativeEdit = info.hwndFocus;
-    } else {
+    } else if (!nativeEdit) {
       const ULONGLONG now = GetTickCount64();
       if (m_gameChat.tsfEvidence.context == reinterpret_cast<std::uintptr_t>(m_pFocusContext) &&
           m_gameChat.tsfEvidence.generation == m_focusGeneration &&
@@ -912,6 +925,11 @@ void CSrfTip::RefreshGameChatFocus() {
       InvalidateCandidatePageLayoutCache();
     }
   }
+  // Manual activation may precede the field becoming visible. Once confirmed,
+  // bind it to that field so a mouse click outside ends the session too.
+  if (m_gameChat.chatActive && m_gameChat.chatSource == SrfGameTextSource::Manual &&
+      !m_gameChat.chatEditableIdentity && m_gameChat.editableVerified)
+    m_gameChat.chatEditableIdentity = m_gameChat.editableIdentity;
   if (m_gameChat.chatActive && m_gameChat.chatEditableIdentity &&
       (!m_gameChat.editableVerified ||
        m_gameChat.editableIdentity != m_gameChat.chatEditableIdentity)) {
@@ -921,7 +939,7 @@ void CSrfTip::RefreshGameChatFocus() {
     m_gameChat.dismissedIdentity = 0;
   const bool awaiting = m_gameChat.chatPhase == SrfGameChatPhase::Awaiting;
   const bool autoMode = EffectiveGameInputMode() == SrfGameInputMode::AutoText;
-  const bool verifiedOpen = (autoMode || awaiting) && m_gameChat.editableVerified &&
+  const bool verifiedOpen = autoMode && m_gameChat.editableVerified &&
                             m_gameChat.editableIdentity != m_gameChat.dismissedIdentity;
   if (!m_gameChat.chatActive &&
       (verifiedOpen || EffectiveGameInputMode() == SrfGameInputMode::Chinese)) {
@@ -959,7 +977,8 @@ void CSrfTip::RefreshGameChatFocus() {
 }
 
 void CSrfTip::ObserveGameChatOpen(UINT vk, LPARAM lParam) {
-  if (!ShouldHandleGameChatHotkey() || m_gameChat.chatActive || (lParam & 0x40000000)) return;
+  if (EffectiveGameInputMode() != SrfGameInputMode::AutoText || !ShouldHandleGameChatHotkey() ||
+      m_gameChat.chatActive || (lParam & 0x40000000)) return;
   const auto* options = FindAppOptions(m_config, CompatibilityAppName());
   if (!options || !IsConfiguredHotkey(vk, options->gameChatOpenKey)) return;
   m_gameChat.chatPhase = SrfGameChatPhase::Awaiting;
@@ -1025,8 +1044,7 @@ void CSrfTip::RefreshGameInputHealth() {
 }
 
 bool CSrfTip::ShouldHandleImeHotkeys() const {
-  // Games keep gameplay keys passthrough, but allow IME hotkeys while an
-  // in-game chat box is active or when the game is set to always-Chinese.
+  // Chat activation and transparent Shift taps have independent policies.
   if (IsGameHotkeyPassthroughActive() && !IsGameChatImeHotkeysAllowed()) return false;
   if (ShouldForceAsciiForCompatibility()) return false;
   switch (EffectiveHotkeyScope()) {
@@ -1055,12 +1073,9 @@ void CSrfTip::UpdatePreservedKeysForHotkeyScope() {
   if (suppress == m_preservedKeysSuppressedForHotkeyScope &&
       wantsGameKey == m_registeredGameChatPolicy)
     return;
-  if (suppress) {
-    UnregisterPreservedKeys();
-    (void)RegisterPreservedKeys();
-  } else {
-    (void)RegisterPreservedKeys();
-  }
+  // Release the previous registration before replacing a chat-only key set.
+  UnregisterPreservedKeys();
+  (void)RegisterPreservedKeys();
   m_preservedKeysSuppressedForHotkeyScope = suppress;
 }
 
@@ -1075,8 +1090,8 @@ void CSrfTip::ToggleImeOpen() {
   }
   if (!m_imeOpen) EndInputSession(L"english-mode");
   ApplyDefaultPunctuationForImeMode();
-  // Scheme-A: always persist global ASCII state.
-  SaveGlobalAsciiState(!m_imeOpen);
+  // In-game language changes belong to this session only.
+  if (!IsGameHotkeyPassthroughActive()) SaveGlobalAsciiState(!m_imeOpen);
   SyncCompartmentState();
   SyncStatusModel();
   if (wasRuntimeFallback) UpdatePreservedKeysForHotkeyScope();
@@ -1124,6 +1139,8 @@ void CSrfTip::ToggleFuzzyPinyin() {
 
 void CSrfTip::ToggleDoublePinyin() {
   m_doublePinyin = !m_doublePinyin;
+  m_prefixCandidateCache.clear();
+  SrfTip_ClearLookupCache();
   SyncCompartmentState();
   SyncStatusModel();
   if (!m_compositionState.reading.empty()) {
@@ -1132,7 +1149,7 @@ void CSrfTip::ToggleDoublePinyin() {
   }
   if (m_config.ShouldShowNotification(SrfNotificationKind::DoublePinyin)) {
     ShowNotification(SrfNotificationKind::DoublePinyin,
-                     m_doublePinyin ? L"Double pinyin on" : L"Double pinyin off");
+                     m_doublePinyin ? m_config.input.doubleScheme.c_str() : L"已切换到全拼");
   }
 }
 
@@ -1225,29 +1242,18 @@ void CSrfTip::ToggleManualGameCompat(TfEditCookie ec) {
   // 抓到过期窗口而被下一次对账误清。
   RefreshCompatibilityState();
   if (ShouldHandleGameChatHotkey()) {
-    // In a game chat field this hotkey is an explicit recovery action: users
-    // invoke it when the IME did not open with the chat box. Keep it
-    // idempotent so pressing it again can never send the user back to ASCII.
     if (m_gameChat.chatActive) {
-      m_imeOpen = true;
-      ApplyDefaultPunctuationForImeMode();
-      SyncCompartmentState();
-      SyncStatusModel();
-      ShowGameInputStatus(SrfGameFieldModeLabel(m_gameChat.activeFieldProfile));
-      LearnGameChatField();
+      // The setup wizard can request field learning even in an auto-opened chat.
+      if (LearnGameChatField()) return;
+      SetGameChatActive(false);
       return;
     }
     m_gameChat.autoGameChatDismissedFocus = m_gameChat.autoGameChatFocus;
     m_gameChat.autoGameChatFocus = nullptr;
     m_gameChat.chatSource = SrfGameTextSource::Manual;
     m_gameChat.dismissedIdentity = 0;
-    SetGameChatActive(!m_gameChat.chatActive);
+    SetGameChatActive(true);
     if (m_gameChat.chatActive) LearnGameChatField();
-    UpdatePreservedKeysForHotkeyScope();
-    if (m_config.ShouldShowNotification(SrfNotificationKind::AppOptions)) {
-      ShowNotification(SrfNotificationKind::AppOptions,
-                       m_gameChat.chatActive ? L"游戏中文聊天开" : L"游戏键盘直通");
-    }
     return;
   }
   ReconcileManualModeOwner();
@@ -1666,12 +1672,18 @@ bool CSrfTip::HasConfigurationChanged() const {
 }
 
 void CSrfTip::ApplyRuntimeConfigReload() {
+  const bool previousDouble = m_config.input.defaultDoublePinyin;
   const bool previousDefaultFullShape = m_config.input.defaultFullShape;
   if (!ReloadConfigurationIfChanged()) {
     m_configReloadPending = false;
     return;
   }
   m_configReloadPending = false;
+  if (previousDouble != m_config.input.defaultDoublePinyin) {
+    m_doublePinyin = m_config.input.defaultDoublePinyin;
+  }
+  SrfTip_ClearLookupCache();
+  m_prefixCandidateCache.clear();
   if (previousDefaultFullShape != m_config.input.defaultFullShape) {
     m_fullShape = m_config.input.defaultFullShape;
   }
@@ -1776,6 +1788,7 @@ bool CSrfTip::RefreshPureGameModeFromRegistry() {
                        value != 0;
   if (enabled == m_pureGameMode) return enabled;
   m_pureGameMode = enabled;
+  m_shiftTapTracker.Reset();
   m_lastKeyHotPathRefreshTick = 0;
   if (enabled) {
     // Cancel rather than commit pending input. Leave m_imeOpen and the saved
@@ -1801,7 +1814,8 @@ void CSrfTip::RefreshKeyHotPathState() {
   if (m_lastKeyHotPathRefreshTick != 0 &&
       now - m_lastKeyHotPathRefreshTick < kKeyHotPathRefreshMs) {
     ApplyPendingRuntimeConfigIfSafe();
-    if (IsGameHotkeyPassthroughActive() && EffectiveGameInputMode() == SrfGameInputMode::AutoText)
+    if (IsGameHotkeyPassthroughActive() &&
+        (m_gameChat.chatActive || EffectiveGameInputMode() == SrfGameInputMode::AutoText))
       RefreshGameChatFocus();
     SyncStatusModel();
     return;
@@ -1834,6 +1848,8 @@ void CSrfTip::RefreshCompatibilityState() {
   if (root && IsWindowVisible(root)) hwnd = root;
 
   if (m_compatibilityHwnd != hwnd) {
+    m_shiftTapTracker.Reset();
+    m_notificationWindow.Hide();
     m_gameCompatActive = false;
     m_configuredGameCompatActive = false;
     m_builtinGameCompatActive = false;
@@ -2341,7 +2357,7 @@ void CSrfTip::RebuildContextModel() {
   m_context.Clear();
 
   if (!m_compositionState.reading.empty()) {
-    m_context.preedit.str = BuildCompositionDisplay();
+    m_context.preedit.str = m_doublePinyin ? CandidateBarMainTitle() : BuildCompositionDisplay();
     SrfTextAttribute attr = {};
     attr.range.start = 0;
     attr.range.end = m_context.preedit.str.size();
@@ -2400,7 +2416,8 @@ void CSrfTip::RebuildContextModel() {
           cmt += meta.clipboardType;
         }
       } else if (m_uiStyle.showCandidateReading && !m_compositionState.reading.empty()) {
-        AppendCommentPart(&cmt, m_compositionState.reading);
+        AppendCommentPart(&cmt, meta.doubleReading.empty() || m_config.input.doubleDisplay == L"raw"
+                                    ? m_compositionState.reading : meta.doubleReading);
       }
       if (!meta.clipboardQuick && m_uiStyle.showCandidateSource) {
         AppendCommentPart(&cmt, CandidateSourceComment(meta));
@@ -2507,14 +2524,7 @@ std::wstring CSrfTip::FormatFocusSnapshotForLog(const SrfFocusSnapshot& snapshot
 
 void CSrfTip::ShowNotification(SrfNotificationKind kind, const std::wstring& text) {
   RefreshCompatibilityState();
-  bool appGameProfile = false;
-  if (const SrfAppOptions* appOptions = FindAppOptions(m_config, CompatibilityAppName())) {
-    appGameProfile = appOptions->hasGameProfile && appOptions->gameCompactProfile;
-  }
-  const bool gameCompatibilityActive = appGameProfile || m_gameCompatActive ||
-                                       m_configuredGameCompatActive || m_builtinGameCompatActive ||
-                                       m_fullscreenCompatActive || m_manualGameCompatActive;
-  if (gameCompatibilityActive) {
+  if (IsGameHotkeyPassthroughActive() || m_fullscreenCompatActive) {
     SrfTsfDiagnosticLog(L"notification.skip", L"game-compatibility-active");
     return;
   }
@@ -2564,9 +2574,25 @@ void CSrfTip::MaybeNotifyEngineHealth() {
 
 void CSrfTip::MoveReadingCaretBySyllable(bool forward) {
   std::array<uint32_t, 48> bounds{};
-  const size_t n = SrfTip_SyllableBoundaryOffsetsUtf16(m_compositionState.reading.c_str(),
-                                                       m_compositionState.reading.size(),
-                                                       bounds.data(), bounds.size());
+  size_t n = 0;
+  if (m_doublePinyin && m_candidateView.candidatesReading == m_compositionState.reading &&
+      m_candidateView.candSel < m_candidateView.candidateMeta.size()) {
+    const auto& widths = m_candidateView.candidateMeta[m_candidateView.candSel].doubleWidths;
+    if (!widths.empty()) {
+      bounds[n++] = 0;
+      for (wchar_t width : widths) {
+        if (width < L'1' || width > L'9' || n == bounds.size()) break;
+        bounds[n] = bounds[n - 1] + static_cast<uint32_t>(width - L'0');
+        ++n;
+      }
+      if (bounds[n - 1] != m_compositionState.reading.size()) n = 0;
+    }
+  }
+  if (n == 0) {
+    n = SrfTip_SyllableBoundaryOffsetsUtf16(m_compositionState.reading.c_str(),
+                                             m_compositionState.reading.size(),
+                                             bounds.data(), bounds.size());
+  }
   const uint32_t cur = static_cast<uint32_t>(m_compositionState.readingCursor);
   if (n < 2) {
     if (forward) {

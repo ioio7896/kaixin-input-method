@@ -133,6 +133,16 @@ impl PinyinEngine {
     }
 
     pub fn syllable_predictions(&self, pinyin_buffer: &str) -> Vec<String> {
+        if self.mode_flags & MODE_DOUBLE_PINYIN != 0 {
+            let cfg = crate::runtime_config::snapshot();
+            let sp = &cfg.double_pinyin;
+            if sp.preview {
+                if let Some((parts, Some(tail))) = sp.layout.split(pinyin_buffer) {
+                    return self.rank_syllable_completions(&parts, &tail, self.user_lexicon.current_clock(), 40);
+                }
+            }
+            return Vec::new();
+        }
         match split_syllables_with_tail_mode(
             pinyin_buffer,
             self.syllables.as_ref(),
@@ -158,8 +168,8 @@ impl PinyinEngine {
         let direct_input_shortcut = self.is_effective_direct_input_shortcut(raw);
         let compact_is_exact_single_syllable =
             is_exact_complete_single_syllable_input(raw, &compact_key, self.syllables.as_ref());
-        let parse_result =
-            parse_input_variants_detailed(raw, self.syllables.as_ref(), self.parse_options());
+        // Classification only needs exact syllables and valid alternatives.
+        let parse_result = self.parse_exact_variants_cached(raw);
         let exact_single_syllable_input = compact_is_exact_single_syllable
             || parse_result
                 .as_ref()
@@ -187,6 +197,24 @@ impl PinyinEngine {
         );
         if early_intent != InputIntent::Unknown {
             return early_intent;
+        }
+        // Pure initial strings cannot contain a complete Mandarin syllable.
+        // Recognize a real index hit before trying the mixed expansion beam.
+        if self.jianpin_enabled()
+            && raw == compact_key
+            && compact_key.len() >= 2
+            && compact_key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() && !b"aeiouv".contains(&b))
+            && !["zh", "ch", "sh"]
+                .iter()
+                .any(|pair| compact_key.contains(*pair))
+            && self
+                .phrase_lexicon
+                .as_ref()
+                .is_some_and(|lex| lex.lookup_hot(&compact_key).is_some())
+        {
+            return InputIntent::ShortAbbrev;
         }
         let mixed_limit = self.mixed_pinyin_key_limit(&compact_key);
         let mixed_keys = if mixed_limit == 0 {
@@ -261,7 +289,7 @@ impl PinyinEngine {
             } else {
                 crate::fuzzy_prefs::FuzzyPairs::default()
             },
-            correction_enabled: crate::correction_prefs::get_correction_prefs().enabled,
+            correction_enabled: self.mode_flags & double_pinyin::DECODED == 0 && crate::correction_prefs::get_correction_prefs().enabled,
         }
     }
 }

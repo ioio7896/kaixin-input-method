@@ -184,6 +184,10 @@ impl PinyinEngine {
             phrase_lexicon,
             cold_lexicon: None,
             user_lexicon,
+            usage: Arc::default(),
+            client: 0,
+            direct_cache: RefCell::default(),
+            active_lookup_id: 0,
             #[cfg(windows)]
             cold_lexicon_dir: None,
             snapshot_decoder: false,
@@ -229,6 +233,8 @@ impl PinyinEngine {
             cold_lexicon_dir: self.cold_lexicon_dir.clone(),
             single_char_common: self.single_char_common.clone(),
             user_lexicon: self.user_lexicon.snapshot_for_lookup(),
+            usage: self.usage.clone(),
+            client: self.client,
             generation: self.shared_data_generation,
         }
     }
@@ -251,7 +257,16 @@ impl PinyinEngine {
             return;
         }
         self.shared_data_generation = snapshot.generation;
-        self.clear_lookup_caches();
+        let same_words = match (&self.phrase_lexicon, &snapshot.phrase_lexicon) {
+            (Some(old),Some(new)) => Arc::ptr_eq(old,new),
+            (None,None) => true,
+            _ => false,
+        };
+        if same_words && Arc::ptr_eq(&self.single_char_common,&snapshot.single_char_common) {
+            self.clear_user_sensitive_lookup_caches();
+        } else {
+            self.clear_lookup_caches();
+        }
         self.last_lookup = None;
         self.phrase_lexicon.clone_from(&snapshot.phrase_lexicon);
         self.single_char_common
@@ -264,6 +279,8 @@ impl PinyinEngine {
             self.cold_lexicon_dir.clone_from(&snapshot.cold_lexicon_dir);
         }
         self.user_lexicon = snapshot.user_lexicon.snapshot_for_lookup();
+        self.usage.clone_from(&snapshot.usage);
+        self.client = snapshot.client;
     }
 
     #[cfg(windows)]
@@ -295,6 +312,7 @@ impl PinyinEngine {
     }
 
     pub(super) fn clear_lookup_caches(&mut self) {
+        self.direct_cache.borrow_mut().clear();
         self.cache_epoch = self.cache_epoch.wrapping_add(1);
         if let Ok(mut c) = self.prefix_cache_abbrev.lock() {
             c.clear();
@@ -327,6 +345,7 @@ impl PinyinEngine {
     /// mixed-key expansion are independent of the user dictionary and are
     /// expensive to rebuild after every committed phrase.
     pub(super) fn clear_user_sensitive_lookup_caches(&mut self) {
+        self.direct_cache.borrow_mut().clear();
         self.cache_epoch = self.cache_epoch.wrapping_add(1);
         if let Ok(mut c) = self.rerank_score_cache.lock() {
             c.clear();
@@ -418,6 +437,8 @@ impl PinyinEngine {
     }
 
     pub(crate) fn note_user_lexicon_updated(&mut self) {
+        self.usage = Arc::default();
+        self.user_lexicon.clear_context_history();
         self.clear_user_sensitive_lookup_caches();
         self.last_lookup = None;
         self.advance_shared_data_generation();
@@ -785,6 +806,7 @@ impl PinyinEngine {
         &self,
         raw: &str,
     ) -> (bool, Option<Vec<ParseVariant>>) {
+        if self.mode_flags & double_pinyin::DECODED != 0 { return (false, None); }
         if crate::v_mode::is_function_key_shortcut(raw) {
             return (true, None);
         }
@@ -912,7 +934,7 @@ impl PinyinEngine {
                 return Self::finish_lookup_pipeline(profiler, candidates, None);
             }
         }
-        if let Some(custom) = crate::custom_shortcuts::lookup_detailed(raw) {
+        if let Some(custom) = (self.mode_flags & double_pinyin::DECODED == 0).then(||crate::custom_shortcuts::lookup_detailed(raw)).flatten() {
             let detailed = custom
                 .into_iter()
                 .enumerate()
@@ -1089,11 +1111,13 @@ impl PinyinEngine {
         })
     }
 
-    pub(crate) fn lookup_full_detailed_with_request_id(
+    pub(super) fn lookup_plain(
         &mut self,
         pinyin_buffer: &str,
         request_id: u64,
     ) -> (Vec<RankedCandidate>, Option<String>) {
+        self.expire_context();
+        self.active_lookup_id = request_id;
         publish_latest_lookup_request_id(request_id);
         let mut profiler = LookupProfiler::maybe_start_with_request_id(pinyin_buffer, request_id);
         let LookupPipelineState {
@@ -1349,9 +1373,11 @@ impl PinyinEngine {
                                 self.phrase_lexicon.as_deref(),
                                 None,
                             );
-                        } else if (self.mixed_pinyin_enabled()
-                            || (self.jianpin_enabled()
-                                && compact_key.len() == phrase_char_count(&entry.phrase)))
+                        } else if (if compact_key.len() == phrase_char_count(&entry.phrase) {
+                            self.jianpin_enabled()
+                        } else {
+                            self.mixed_pinyin_enabled()
+                        })
                             && !self.user_lexicon.phrase_is_blocked(&entry.phrase)
                         {
                             // Generated aliases provide recall. Repeatedly
@@ -2470,7 +2496,7 @@ impl PinyinEngine {
         };
         let parse_failed = parse_result.is_err();
         let correction_prefs = crate::correction_prefs::get_correction_prefs();
-        let correction_enabled = correction_prefs.enabled;
+        let correction_enabled = self.mode_flags & double_pinyin::DECODED == 0 && correction_prefs.enabled;
         let has_exact_parse = parse_result
             .as_ref()
             .is_ok_and(|variants| confident_exact_parse(variants));
@@ -2849,7 +2875,7 @@ impl PinyinEngine {
         // 如果无法解析为精确音节，或常规候选不足，仍尽量给出候选：
         // 将 compact_key 按 7 字母分组，从左到右连续拆分做简拼前缀候选合并。
 
-        if !compact_is_exact_single_syllable
+        if jianpin_enabled && !compact_is_exact_single_syllable
             && (merged.len() < TSF_PAGE_SIZE || parse_failed || !has_exact_parse)
             && !compact_key.is_empty()
             && compact_key.len() >= ABBREV_FALLBACK_CHUNK * 2

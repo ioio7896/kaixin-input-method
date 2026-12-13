@@ -675,6 +675,7 @@ void MaybeInsertPredictedPhraseCandidates(const std::wstring& reading,
                                           std::vector<std::wstring>* candidates,
                                           std::vector<CandidateMetaParts>* candidateMeta) {
   if (!candidates || reading.empty()) return;
+  if (candidateMeta && !candidateMeta->empty() && !candidateMeta->front().doubleReading.empty()) return;
 
   // 仅在“多音节 + 缺少短语候选”时插入少量预测组合，避免干扰正常排序。
   constexpr size_t kInspectTopN = 8;

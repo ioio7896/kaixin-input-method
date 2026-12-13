@@ -1,0 +1,132 @@
+# 日常、办公与软件常用完整表达。排序权重为人工先验，按实际词语读音建立索引。
+等我一下	deng wo yi xia	9100
+稍等一下	shao deng yi xia	9100
+我马上过来	wo ma shang guo lai	9100
+稍后联系	shao hou lian xi	9100
+今天有点忙	jin tian you dian mang	9100
+一会儿给你发过去	yi hui er gei ni fa guo qu	9100
+我这边	wo zhe bian	9100
+怎么说	zen me shuo	9100
+没时间	mei shi jian	9100
+等一会	deng yi hui	9100
+等一会儿	deng yi hui er	9100
+一会儿	yi hui er	9100
+知道了	zhi dao le	9100
+有时间	you shi jian	9100
+辛苦了	xin ku le	9100
+吃饭了吗	chi fan le ma	9100
+到家了	dao jia le	9100
+你在哪	ni zai na	9100
+我也是	wo ye shi	9100
+没事吧	mei shi ba	9100
+没看到	mei kan dao	9100
+谢谢你	xie xie ni	9100
+下次再说	xia ci zai shuo	9100
+回头再说	hui tou zai shuo	9100
+明天见	ming tian jian	9100
+今天晚上	jin tian wan shang	9100
+明天早上	ming tian zao shang	9100
+今天下午	jin tian xia wu	9100
+明天下午	ming tian xia wu	9100
+有什么事	you shen me shi	9100
+有点忙	you dian mang	9100
+有问题	you wen ti	9100
+来不及	lai bu ji	9100
+看一下	kan yi xia	9100
+说一下	shuo yi xia	9100
+给我发	gei wo fa	9100
+发给我	fa gei wo	9100
+发给你	fa gei ni	9100
+马上到	ma shang dao	9100
+过一会儿	guo yi hui er	9100
+我想问一下	wo xiang wen yi xia	9100
+你觉得呢	ni jue de ne	9100
+方便吗	fang bian ma	9100
+应该是	ying gai shi	9100
+太好了	tai hao le	9100
+你说呢	ni shuo ne	9100
+怎么办	zen me ban	9100
+没收到	mei shou dao	9100
+不用了	bu yong le	9100
+不一定	bu yi ding	9100
+不想去	bu xiang qu	9100
+有空吗	you kong ma	9100
+几点钟	ji dian zhong	9100
+吃什么	chi shen me	9100
+没什么	mei shen me	9100
+没办法	mei ban fa	9100
+一起去	yi qi qu	9100
+一起吃饭	yi qi chi fan	9100
+已经到了	yi jing dao le	9100
+我马上回来	wo ma shang hui lai	9100
+开心输入法	kai xin shu ru fa	9100
+验证码	yan zheng ma	9100
+安装包	an zhuang bao	9100
+源代码	yuan dai ma	9100
+收货地址	shou huo di zhi	9100
+请查收	qing cha shou	9100
+文件已发送	wen jian yi fa song	9100
+附件请查收	fu jian qing cha shou	9100
+会议纪要	hui yi ji yao	9100
+收到请回复	shou dao qing hui fu	9100
+稍后回复	shao hou hui fu	9100
+麻烦你了	ma fan ni le	9100
+麻烦确认一下	ma fan que ren yi xia	9100
+我看一下	wo kan yi xia	9100
+等我一会儿	deng wo yi hui er	9100
+周末愉快	zhou mo yu kuai	9100
+发送成功	fa song cheng gong	9100
+重新登录	chong xin deng lu	9100
+更新版本	geng xin ban ben	9100
+下载安装	xia zai an zhuang	9100
+安装程序	an zhuang cheng xu	9100
+无法登录	wu fa deng lu	9100
+系统设置	xi tong she zhi	9100
+候选词	hou xuan ci	9100
+申请退款	shen qing tui kuan	9100
+快递单号	kuai di dan hao	9100
+订单号	ding dan hao	9100
+加个好友	jia ge hao you	9100
+一起玩	yi qi wan	9100
+等我回来	deng wo hui lai	9100
+集合地点	ji he di dian	9100
+先撤退	xian che tui	9100
+数据库	shu ju ku	9100
+文件夹	wen jian jia	9100
+编译器	bian yi qi	9100
+服务器	fu wu qi	9100
+挂号费	gua hao fei	9100
+劳动合同	lao dong he tong	9100
+合同到期	he tong dao qi	9100
+门诊时间	men zhen shi jian	9100
+预约挂号	yu yue gua hao	9100
+银行卡	yin hang ka	9100
+重庆市	chong qing shi	9100
+音乐会	yin yue hui	9100
+长大了	zhang da le	9100
+没问题	mei wen ti	9600
+我知道	wo zhi dao	9600
+我觉得	wo jue de	9600
+等一下	deng yi xia	9600
+不知道	bu zhi dao	9600
+在干嘛	zai gan ma	9600
+怎么了	zen me le	9600
+是不是	shi bu shi	9600
+有没有	you mei you	9600
+可以吗	ke yi ma	9600
+没关系	mei guan xi	9600
+不客气	bu ke qi	9600
+好的呢	hao de ne	9600
+为什么	wei shen me	9600
+对不起	dui bu qi	9600
+我知道了	wo zhi dao le	9600
+我不知道	wo bu zhi dao	9600
+你在干嘛	ni zai gan ma	9600
+什么时候	shen me shi hou	9600
+真的假的	zhen de jia de	9600
+不好意思	bu hao yi si	9600
+没事儿	mei shi er	9600
+怎么回事	zen me hui shi	9600
+收到谢谢	shou dao xie xie	9600
+输入法	shu ru fa	9600
+计算机	ji suan ji	9600

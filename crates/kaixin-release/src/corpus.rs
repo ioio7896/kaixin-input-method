@@ -152,6 +152,7 @@ pub fn build(repo: &Path) -> Result<()> {
                 "kaixin_polyphone.txt"
                     | "kaixin_pronunciation_aliases.txt"
                     | "kaixin_reviewed_common.txt"
+                    | "kaixin_conversation.txt"
             ));
         let mut distribution = Weights::new();
         let weights = if layer == "base" {

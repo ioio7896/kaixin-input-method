@@ -122,11 +122,12 @@ int main() {
          config.compatibility.gameEnterSelectCandidate && app->hasGameEnterBehavior &&
          app->gameEnterBehavior == SrfGameEnterBehavior::Stay && app->hasGameAutoUia &&
          !app->gameAutoUia && app->hasGameStatusIndicator && !app->gameStatusIndicator &&
-         app->hasGameShiftToggle && !app->gameShiftToggle && app->gameChatOpenKey.enabled &&
+         app->gameRightShift == SrfGameShiftMode::Chat && app->gameChatOpenKey.enabled &&
          app->gameChatOpenKey.vk == VK_RETURN && app->gameChatOpenKey.modifiers == 0 &&
          app->gameChatCloseKey.enabled && app->gameChatCloseKey.vk == VK_ESCAPE &&
          app->overlayForceUi && config.compatibility.gameAutoUia &&
-         config.compatibility.gameStatusIndicator && config.compatibility.gameShiftToggle &&
+         !config.compatibility.gameStatusIndicator &&
+         config.compatibility.gameRightShift == SrfGameShiftMode::Manual &&
          config.compatibility.gameStatusDurationMs == 2400 &&
          config.compatibility.gameStatusScalePercent == 150 &&
          config.compatibility.gameEnterBehavior == SrfGameEnterBehavior::Auto;

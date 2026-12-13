@@ -508,13 +508,32 @@ pub(super) fn game_chat_options_ui(
             });
         });
         for (key, label, value) in [
+            ("game_left_shift", "左 Shift", &mut chat.left_shift),
+            ("game_right_shift", "右 Shift", &mut chat.right_shift),
+        ] {
+            let mode_label = |mode: &str| match mode {
+                "off" => "始终直通",
+                "manual" => "可手动开启聊天",
+                "inherit" => "使用全局设置",
+                _ => "仅聊天时切换中英文",
+            };
+            setting_row(ui, label, "需启用轻按 Shift 切换。长按、组合键和配合鼠标按键时不切换。完全直通模式下无效。", |ui| {
+                ComboBox::from_id_salt(key).selected_text(mode_label(value))
+                    .show_settings(ui, |ui| {
+                        for mode in ["inherit", "chat", "off", "manual"] {
+                            if per_app || mode != "inherit" {
+                                ui.selectable_value(value, mode.to_string(), mode_label(mode));
+                            }
+                        }
+                    });
+            });
+        }
+        for (key, label, value) in [
             ("game_auto_uia", "辅助识别输入栏", &mut chat.auto_uia),
             ("game_status_indicator", "中文聊天状态提示", &mut chat.status_indicator),
-            ("game_shift_toggle", "游戏直通时轻按 Shift 开关中文", &mut chat.shift_toggle),
         ] {
             let description = match key {
                 "game_auto_uia" => "通过应用提供的可访问性接口辅助判断输入栏是否可编辑；无法确认时使用手动聊天快捷键。",
-                "game_shift_toggle" => "关闭时仅在已进入游戏聊天框后允许轻按 Shift 切中英文，避免奔跑/下蹲误触；开启后在游戏直通状态也可轻按 Shift 直接开关中文（且始终透传 Shift 给游戏）。",
                 _ => "进入中文聊天时显示状态提示；遵守应用隐藏输入法界面的要求。",
             };
             setting_row(ui, label, description, |ui| {
@@ -522,7 +541,6 @@ pub(super) fn game_chat_options_ui(
                     "1" => "开启",
                     "0" => "关闭",
                     "inherit" => "使用全局设置",
-                    _ if key == "game_shift_toggle" => "关闭",
                     _ => "开启",
                 };
                 ComboBox::from_id_salt(key).selected_text(selected)
@@ -564,7 +582,7 @@ pub(super) fn game_chat_options_ui(
             });
         }
         if per_app {
-            setting_row(ui, "游戏聊天开启键", "例如 Enter、T 或 Y；off 关闭。按键交给游戏，确认输入栏后才开启中文。", |ui| {
+            setting_row(ui, "游戏聊天开启键", "智能模式下可填 Enter、T 或 Y，off 关闭。按键交给游戏，确认输入栏后才开启中文。", |ui| {
                 ui.add(text_field(TextEdit::singleline(&mut chat.open_key).char_limit(48)));
             });
             setting_row(ui, "游戏聊天关闭键", "默认 Escape；有拼音时先取消拼音。", |ui| {
@@ -591,11 +609,11 @@ pub(super) fn game_chat_options_ui(
 
 pub(super) fn game_input_mode_label(mode: &str) -> &'static str {
     match mode {
-        "passthrough" => "完全直通（英文游戏）",
+        "passthrough" => "纯游戏模式（完全直通）",
         "chinese" => "中文输入（始终启用）",
-        "auto_text" => "自动识别可编辑输入栏",
+        "auto_text" => "智能游戏模式（自动识别输入栏）",
         "inherit" => "使用全局游戏策略",
-        _ => "默认直通，手动中文聊天",
+        _ => "手动聊天模式",
     }
 }
 
@@ -618,7 +636,7 @@ pub(super) fn game_input_mode_combo(
                     game_input_mode_label("inherit"),
                 );
             }
-            for mode in ["manual", "passthrough", "chinese", "auto_text"] {
+            for mode in ["auto_text", "passthrough", "manual", "chinese"] {
                 ui.selectable_value(value, mode.to_string(), game_input_mode_label(mode));
             }
         });
@@ -834,7 +852,7 @@ fn game_input_summary_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 }
 
 pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
-    game_chat_options_ui(ui, &mut model.game_chat, false, "global_game_chat");
+    ui.strong("游戏防干扰");
     setting_row(
         ui,
         "游戏输入策略",
@@ -848,6 +866,25 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
             );
         },
     );
+    setting_toggle(
+        ui,
+        "自动识别游戏进程",
+        "使用内置游戏列表。手动添加的游戏规则始终有效。",
+        &mut model.builtin_game_list,
+    );
+    setting_toggle(
+        ui,
+        "停用游戏中的输入法快捷键",
+        "聊天时也放行 Ctrl、Alt 组合键、Tab 和功能键。聊天开关和左右 Shift 按下方设置处理。",
+        &mut model.game_block_ime_hotkeys,
+    );
+    setting_toggle(
+        ui,
+        "停用游戏中的工具快捷键",
+        "进入游戏时释放截图、剪贴板、设置、手写、OCR 和翻译快捷键，切回桌面后恢复。",
+        &mut model.game_block_tool_hotkeys,
+    );
+    ui.weak("游戏操作期间按键直通，双击 Shift 无提示。打开聊天框时，已按住的移动键继续交给游戏，直到松开。");
     setting_row(
         ui,
         "游戏中文聊天快捷键",
@@ -862,6 +899,7 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
             );
         },
     );
+    game_chat_options_ui(ui, &mut model.game_chat, false, "global_game_chat");
     setting_toggle(
         ui,
         "检测全屏",
@@ -933,12 +971,6 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
                 "Unicode SendInput",
             );
         },
-    );
-    setting_toggle(
-        ui,
-        "内置游戏进程列表",
-        "自动识别常见游戏和全屏应用。",
-        &mut model.builtin_game_list,
     );
     setting_toggle(
         ui,

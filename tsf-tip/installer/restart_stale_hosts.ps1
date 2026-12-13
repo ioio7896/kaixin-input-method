@@ -1,6 +1,7 @@
 ﻿param(
     [string]$InstallationRoot = $PSScriptRoot,
     [string]$PreviousDllPaths = '',
+    [int]$InstallerPid = 0,
     [switch]$DetectOnly
 )
 
@@ -31,18 +32,21 @@ function Get-StaleRuntimeHosts {
     $currentPrefix = $CurrentRuntimeRoot.TrimEnd('\') + '\'
     $protectedNames = @(
         'ApplicationFrameHost',
+        'ctfmon',
         'explorer',
         'SearchHost',
         'ShellExperienceHost',
         'StartMenuExperienceHost',
-        'SystemSettings'
+        'SystemSettings',
+        'TextInputHost'
     )
     $hosts = @{}
     $sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
 
     foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
         try {
-            if ($process.SessionId -ne $sessionId -or $protectedNames -contains $process.ProcessName) { continue }
+            if ($process.Id -eq $InstallerPid -or $process.Id -eq $PID -or
+                $process.SessionId -ne $sessionId -or $protectedNames -contains $process.ProcessName) { continue }
             foreach ($module in @($process.Modules)) {
                 $fileName = [string]$module.FileName
                 if ([string]::IsNullOrWhiteSpace($fileName)) { continue }
@@ -51,7 +55,11 @@ function Get-StaleRuntimeHosts {
                 if (-not $isVersionedTip -and $RegisteredPaths -notcontains $fileName) { continue }
                 $loadedDll = [System.IO.Path]::GetFullPath($fileName)
                 if ($loadedDll.StartsWith($currentPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-                if ($DetectOnly) { return $true }
+                if ($DetectOnly) {
+                    # The installer only needs names, never command lines or restart handles.
+                    $hosts[$process.Id] = [pscustomobject]@{ ProcessName = $process.ProcessName }
+                    break
+                }
 
                 $cim = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = {0}" -f $process.Id) -ErrorAction SilentlyContinue
                 $commandLine = if ($cim) { [string]$cim.CommandLine } else { '' }
@@ -108,8 +116,10 @@ $InstallationRoot = [System.IO.Path]::GetFullPath($InstallationRoot)
 $currentRuntimeRoot = Get-CurrentRuntimeRoot -Root $InstallationRoot
 $hosts = @(Get-StaleRuntimeHosts -Root $InstallationRoot -CurrentRuntimeRoot $currentRuntimeRoot -RegisteredPaths ($PreviousDllPaths -split '\|'))
 if ($DetectOnly) {
-    if ($hosts.Count -gt 0) { exit 20 }
-    exit 0
+    if ($hosts.Count -eq 0) { exit 0 }
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $hosts | Select-Object -ExpandProperty ProcessName | Sort-Object -Unique
+    exit 20
 }
 
 Add-Type -AssemblyName System.Windows.Forms

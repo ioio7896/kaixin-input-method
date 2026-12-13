@@ -131,6 +131,13 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | engine | user_hotword_boost | standard | string |  |
 | general | show_notifications | true | string |  |
 | input | cn_en_hotkey | none | string |  |
+| input | double_pinyin_mode | smart | string |  |
+| input | double_pinyin_display | both | string |  |
+| input | double_pinyin_custom |  | string |  |
+| input | double_pinyin_full | 1 | bool |  |
+| input | double_pinyin_abbrev | 1 | bool |  |
+| input | double_pinyin_correction | 1 | bool |  |
+| input | double_pinyin_preview | 1 | bool |  |
 | input | double_pinyin_schema | builtin | string |  |
 | ocr | profile | balanced | string |  |
 | ocr | screenshot_name_pattern | ocr-{datetime} | string |  |
@@ -152,7 +159,11 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | compatibility | game_enter_behavior | auto | string | auto, close, stay |
 | compatibility | game_enter_select_candidate | 1 | bool |  |
 | compatibility | game_auto_uia | 1 | bool |  |
-| compatibility | game_status_indicator | 1 | bool |  |
+| compatibility | game_status_indicator | 0 | bool |  |
 | compatibility | game_status_duration_ms | 1600 | integer |  |
 | compatibility | game_status_scale_percent | 100 | integer |  |
 | compatibility | game_shift_toggle | 0 | bool |  |
+| compatibility | game_left_shift | chat | string | off, chat, manual |
+| compatibility | game_right_shift | chat | string | off, chat, manual |
+| compatibility | game_block_ime_hotkeys | 1 | bool |  |
+| compatibility | game_block_tool_hotkeys | 1 | bool |  |

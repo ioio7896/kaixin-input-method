@@ -173,6 +173,7 @@ impl PinyinEngine {
         if frequency_context == Some((InputIntent::FullPinyin, 2)) {
             self.prefer_complete_two_syllable_words(key, ranked);
         }
+        self.shape_conversation(raw, key, frequency_context, ranked);
         self.keep_one_exact_code_visible(raw, key, frequency_context, ranked);
         ranked.truncate(LOOKUP_FULL_MAX_CANDIDATES);
     }

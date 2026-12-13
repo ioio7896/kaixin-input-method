@@ -1,4 +1,5 @@
 #include "key_sink.h"
+#include "pinyin_stub.h"
 #include "game_input_policy.h"
 #include "tsf_edit_policy.h"
 #include "input_injection_policy.h"
@@ -34,16 +35,21 @@ bool HasNonShiftModifiersDown() {
          IsKeyDownNow(VK_RWIN);
 }
 
-bool IsMouseButtonDownNow() {
-  return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 ||
-         (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 ||
-         (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+bool MouseButtonUsed(bool includeRecent) {
+  // Read every button to clear stale click history before starting a tap.
+  bool used = false;
+  for (int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+    used |= (GetAsyncKeyState(button) & (includeRecent ? 0x8001 : 0x8000)) != 0;
+  return used;
 }
 
-bool WasMouseButtonUsedSincePrime() {
-  return (GetAsyncKeyState(VK_LBUTTON) & 0x8001) != 0 ||
-         (GetAsyncKeyState(VK_RBUTTON) & 0x8001) != 0 ||
-         (GetAsyncKeyState(VK_MBUTTON) & 0x8001) != 0;
+bool OtherGameKeyDown(UINT side) {
+  BYTE keys[256] = {};
+  if (!GetKeyboardState(keys)) return true;
+  for (UINT key = VK_BACK; key < 256; ++key) {
+    if (key != VK_SHIFT && key != side && (keys[key] & 0x80)) return true;
+  }
+  return false;
 }
 
 bool CaptureShiftDown(UINT vk, LPARAM lParam, bool trackedShiftDown) {
@@ -240,6 +246,8 @@ CKeyEventSink::CKeyEventSink(CSrfTip* tip) : m_pTip(tip) {
 void CKeyEventSink::ResetKeyState() {
   m_touchPagePacketOwned = false;
   m_leftShiftDown = m_rightShiftDown = false;
+  m_shiftTapSide = 0;
+  m_shiftTapWindow = nullptr;
   m_keyOwnership.Reset();
   m_pendingKeyEdits.Cancel();
   m_gameToggleLatched = m_asciiToggleLatched = false;
@@ -299,6 +307,18 @@ STDMETHODIMP CKeyEventSink::OnKeyTraceDown(WPARAM wParam, LPARAM lParam) {
   if (!m_pTip) return S_OK;
   const UINT vk = static_cast<UINT>(wParam);
   if (SrfIsInjectedTextEvent(vk, GetMessageExtraInfo())) return S_OK;
+  if (m_pTip->m_lastLearnedCommitTick && m_pTip->m_compositionState.reading.empty()) {
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool deletion = vk == VK_BACK || (ctrl && vk == 'Z');
+    if (deletion || vk == VK_RETURN || vk == VK_TAB || vk == VK_DELETE ||
+        (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_OEM_PERIOD ||
+        vk == VK_OEM_2 || vk == VK_OEM_1 || (ctrl && (vk == 'V' || vk == 'X')) ||
+        ((GetKeyState(VK_SHIFT) & 0x8000) && vk == '1')) {
+      const bool recent = GetTickCount64() - m_pTip->m_lastLearnedCommitTick <= 2500;
+      m_pTip->m_lastLearnedCommitTick = 0;
+      SrfTip_ResetLearningContext(deletion && recent && !m_pTip->ShouldSuppressLearningForPrivacy());
+    }
+  }
   if (m_pTip->RefreshPureGameModeFromRegistry()) {
     m_pTip->m_shiftTapTracker.Reset();
     m_keyOwnership.ObserveDown(vk, (lParam & 0x40000000) != 0, true);
@@ -309,16 +329,30 @@ STDMETHODIMP CKeyEventSink::OnKeyTraceDown(WPARAM wParam, LPARAM lParam) {
     ++m_gameSelectionRevision;
     m_pTip->m_pendingGameSelection.Cancel();
   }
+  // Refresh ownership and chat focus before deciding whether to observe a tap.
+  // TestKey callbacks can be repeated or abandoned and must not exit a chat.
+  const bool exited = m_pTip->ObserveGameChatExit(vk, lParam);
   if (m_traceAvailable) {
-    m_pTip->m_shiftTapTracker.ObserveKeyDown(IsVkShift(vk), repeated, HasNonShiftModifiersDown(),
-                                             IsMouseButtonDownNow(), GetTickCount64());
+    auto& tracker = m_pTip->m_shiftTapTracker;
+    if (IsVkShift(vk) && !repeated && !tracker.Active()) {
+      m_shiftTapSide = ResolveShiftVk(vk, lParam);
+      m_shiftTapWindow = GetForegroundWindow();
+      const bool game = m_pTip->IsGameHotkeyPassthroughActive();
+      const auto mode = game ? m_pTip->EffectiveGameShiftMode(m_shiftTapSide)
+                             : SrfGameShiftMode::Chat;
+      const bool watch = !game || (mode != SrfGameShiftMode::Off &&
+          (m_pTip->m_gameChat.chatActive || mode == SrfGameShiftMode::Manual));
+      if (watch) {
+        const bool chord = HasNonShiftModifiersDown() || (game && OtherGameKeyDown(m_shiftTapSide));
+        tracker.ObserveKeyDown(true, false, chord, MouseButtonUsed(false), GetTickCount64());
+      }
+    } else if (tracker.Active()) {
+      tracker.ObserveKeyDown(IsVkShift(vk), repeated, false, false, GetTickCount64());
+    }
   }
   if (vk == m_pTip->m_config.input.gameModeHotkey.vk) m_gameToggleRepeated = repeated;
   if (vk == m_pTip->m_config.input.temporaryAsciiHotkey.vk) m_asciiToggleRepeated = repeated;
   if (IsVkShift(vk)) UpdateTrackedShiftState(vk, lParam, true, &m_leftShiftDown, &m_rightShiftDown);
-  // Trace notifications describe a real keyboard event. TestKey callbacks can
-  // be repeated or abandoned and therefore must not exit a chat or own a key.
-  const bool exited = m_pTip->ObserveGameChatExit(vk, lParam);
   if (!m_keyOwnership.KeepDown(vk, repeated, m_pTip->IsGameHotkeyPassthroughActive())) {
     m_keyOwnership.ObserveDown(vk, repeated, exited || !m_pTip->WouldEatKey(vk));
   }
@@ -341,11 +375,16 @@ STDMETHODIMP CKeyEventSink::OnKeyTraceUp(WPARAM wParam, LPARAM lParam) {
   if (IsVkShift(vk)) {
     UpdateTrackedShiftState(vk, lParam, false, &m_leftShiftDown, &m_rightShiftDown);
     if (m_traceAvailable && m_pTip && !m_pTip->RefreshPureGameModeFromRegistry()) {
-      const bool pureShiftTap = m_pTip->m_shiftTapTracker.ObserveShiftUp(
-          HasNonShiftModifiersDown(), WasMouseButtonUsedSincePrime(), GetTickCount64());
-      if (pureShiftTap) {
-        m_pTip->HandleObservedShiftTap(m_pTip->m_pFocusContext);
+      auto& tracker = m_pTip->m_shiftTapTracker;
+      const UINT side = ResolveShiftVk(vk, lParam);
+      const bool samePress = m_shiftTapWindow && m_shiftTapWindow == GetForegroundWindow() &&
+                             side == m_shiftTapSide;
+      if (tracker.Active() && tracker.ObserveShiftUp(HasNonShiftModifiersDown() || !samePress,
+                                                     MouseButtonUsed(true), GetTickCount64())) {
+        m_pTip->HandleObservedShiftTap(m_pTip->m_pFocusContext, side);
       }
+      m_shiftTapSide = 0;
+      m_shiftTapWindow = nullptr;
     }
   }
   return S_OK;
@@ -365,8 +404,9 @@ STDMETHODIMP CKeyEventSink::OnTestKeyDown(ITfContext* pic, WPARAM wParam, LPARAM
     return S_OK;
   }
   if (SrfIsInjectedTextEvent(vk, GetMessageExtraInfo())) return S_OK;
-  if (m_traceAvailable && m_keyOwnership.PassDown(vk, (lParam & 0x40000000) != 0,
-                                                  m_pTip->IsGameHotkeyPassthroughActive()))
+  if ((m_traceAvailable || (lParam & 0x40000000)) &&
+      m_keyOwnership.PassDown(vk, (lParam & 0x40000000) != 0,
+                              m_pTip->IsGameHotkeyPassthroughActive()))
     return S_OK;
   if ((vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_SPACE) &&
       m_keyOwnership.ConsumeRepeat(vk, (lParam & 0x40000000) != 0,
@@ -434,7 +474,7 @@ STDMETHODIMP CKeyEventSink::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lPa
   }
   if (m_pTip->ShouldHandleGameChatHotkey() &&
       m_pTip->IsConfiguredHotkey(vk, m_pTip->m_config.input.gameModeHotkey)) {
-    if ((lParam & 0x40000000) == 0 && !m_gameToggleLatched) {
+    if ((lParam & 0x40000000) == 0 && (!m_traceAvailable || !m_gameToggleLatched)) {
       const ULONGLONG now = GetTickCount64();
       if (now - m_pTip->m_lastManualToggleTick >= CSrfTip::kManualToggleDedupMs) {
         m_pTip->m_lastManualToggleTick = now;
@@ -506,6 +546,8 @@ STDMETHODIMP CKeyEventSink::OnPreservedKey(ITfContext* /*pic*/, REFGUID rguid, B
   const bool gameChatKey =
       IsEqualGUID(rguid, GUID_PRESERVEDKEY_SRF_GAME_MODE) && m_pTip->ShouldHandleGameChatHotkey();
   if (!gameChatKey && !m_pTip->ShouldHandleImeHotkeys()) return S_OK;
+  if (IsEqualGUID(rguid, GUID_PRESERVEDKEY_SRF_SCREENSHOT) &&
+      m_pTip->IsGameHotkeyPassthroughActive()) return S_OK;
 
   const bool hasReading = m_pTip->m_imeOpen && !m_pTip->m_compositionState.reading.empty();
   if (IsEqualGUID(rguid, GUID_PRESERVEDKEY_SRF_TOGGLE_IME) ||

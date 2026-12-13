@@ -770,6 +770,20 @@ void LoadInput(const std::filesystem::path& path, SrfConfig& config) {
   config.input.defaultDoublePinyin =
       ParseBool(ReadIniString(path, L"input", L"default_double_pinyin", L"0"),
                 config.input.defaultDoublePinyin);
+  const auto doubleSchema = ReadIniString(path, L"input", L"double_pinyin_schema", L"builtin");
+  config.input.doubleDisplay = ReadIniString(path, L"input", L"double_pinyin_display", L"both");
+  config.input.doubleSemicolon = doubleSchema == L"microsoft" || doubleSchema == L"sogou" ||
+      doubleSchema == L"ziguang" || (doubleSchema == L"custom" &&
+      ReadIniString(path, L"input", L"double_pinyin_custom", L"").find(L"=;") != std::wstring::npos);
+  if (doubleSchema == L"xiaohe") config.input.doubleScheme = L"小鹤双拼";
+  else if (doubleSchema == L"ziranma") config.input.doubleScheme = L"自然码";
+  else if (doubleSchema == L"microsoft") config.input.doubleScheme = L"微软双拼";
+  else if (doubleSchema == L"sogou") config.input.doubleScheme = L"搜狗双拼";
+  else if (doubleSchema == L"abc") config.input.doubleScheme = L"智能 ABC";
+  else if (doubleSchema == L"jiajia") config.input.doubleScheme = L"拼音加加";
+  else if (doubleSchema == L"ziguang") config.input.doubleScheme = L"紫光双拼";
+  else if (doubleSchema == L"gb2017") config.input.doubleScheme = L"国标双拼";
+  else if (doubleSchema == L"custom") config.input.doubleScheme = L"自定义双拼";
   config.input.curlyPunct =
       ParseBool(ReadIniString(path, L"input", L"curly_punct", L"1"), config.input.curlyPunct);
   config.input.autoPairPunct = ParseBool(ReadIniString(path, L"input", L"auto_pair_punct", L"1"),
@@ -901,6 +915,14 @@ SrfGameInputMode ParseGameInputMode(const std::wstring& value) {
   return SrfGameInputMode::Manual;
 }
 
+SrfGameShiftMode ParseGameShiftMode(const std::wstring& value, SrfGameShiftMode fallback) {
+  const auto mode = ToLower(Trim(value));
+  if (mode == L"manual") return SrfGameShiftMode::Manual;
+  if (mode == L"off") return SrfGameShiftMode::Off;
+  if (mode == L"chat") return SrfGameShiftMode::Chat;
+  return fallback;
+}
+
 void LoadCompatibility(const std::filesystem::path& path, SrfConfig& config) {
   const auto enter =
       ToLower(Trim(ReadIniString(path, L"compatibility", L"game_enter_behavior", L"auto")));
@@ -912,9 +934,18 @@ void LoadCompatibility(const std::filesystem::path& path, SrfConfig& config) {
   config.compatibility.gameAutoUia =
       ParseBool(ReadIniString(path, L"compatibility", L"game_auto_uia", L"1"), true);
   config.compatibility.gameStatusIndicator =
-      ParseBool(ReadIniString(path, L"compatibility", L"game_status_indicator", L"1"), true);
-  config.compatibility.gameShiftToggle =
+      ParseBool(ReadIniString(path, L"compatibility", L"game_status_indicator", L"0"), false);
+  config.compatibility.gameBlockImeHotkeys =
+      ParseBool(ReadIniString(path, L"compatibility", L"game_block_ime_hotkeys", L"1"), true);
+  config.compatibility.gameBlockToolHotkeys =
+      ParseBool(ReadIniString(path, L"compatibility", L"game_block_tool_hotkeys", L"1"), true);
+  const bool legacyShift =
       ParseBool(ReadIniString(path, L"compatibility", L"game_shift_toggle", L"0"), false);
+  config.compatibility.gameLeftShift = ParseGameShiftMode(
+      ReadIniString(path, L"compatibility", L"game_left_shift"), SrfGameShiftMode::Chat);
+  config.compatibility.gameRightShift = ParseGameShiftMode(
+      ReadIniString(path, L"compatibility", L"game_right_shift"),
+      legacyShift ? SrfGameShiftMode::Manual : SrfGameShiftMode::Chat);
   int statusSetting = 0;
   if (TryParseInt(ReadIniString(path, L"compatibility", L"game_status_duration_ms", L"1600"),
                   &statusSetting))
@@ -1036,10 +1067,14 @@ void LoadAppOptions(const std::filesystem::path& path, SrfConfig& config) {
       }
       const auto shiftToggle =
           ToLower(Trim(ReadIniString(path, section.c_str(), L"game_shift_toggle")));
-      if (!shiftToggle.empty() && shiftToggle != L"inherit") {
-        options.hasGameShiftToggle = true;
-        options.gameShiftToggle = ParseBool(shiftToggle, false);
-      }
+      const auto legacyRight = shiftToggle.empty() || shiftToggle == L"inherit"
+                                   ? SrfGameShiftMode::Inherit
+                                   : (ParseBool(shiftToggle, false) ? SrfGameShiftMode::Manual
+                                                                    : SrfGameShiftMode::Chat);
+      options.gameLeftShift = ParseGameShiftMode(
+          ReadIniString(path, section.c_str(), L"game_left_shift"), SrfGameShiftMode::Inherit);
+      options.gameRightShift = ParseGameShiftMode(
+          ReadIniString(path, section.c_str(), L"game_right_shift"), legacyRight);
       (void)TryParseHotkey(ReadIniString(path, section.c_str(), L"game_chat_open_key", L"off"), 'T',
                            0, &options.gameChatOpenKey);
       (void)TryParseHotkey(ReadIniString(path, section.c_str(), L"game_chat_close_key", L"Escape"),

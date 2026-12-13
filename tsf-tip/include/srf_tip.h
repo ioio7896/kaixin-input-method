@@ -355,15 +355,15 @@ class CSrfTip : public ITfTextInputProcessorEx,
   SrfHotkeyScope EffectiveHotkeyScope() const;
   bool IsGameHotkeyPassthroughActive() const;
   bool IsGameChatImeHotkeysAllowed() const;
-  bool EffectiveGameShiftToggle() const;
-  void HandleObservedShiftTap(ITfContext* pic);
+  SrfGameShiftMode EffectiveGameShiftMode(UINT side) const;
+  void HandleObservedShiftTap(ITfContext* pic, UINT side);
   void CommitReadingAndToggleImeOpen(ITfContext* pic);
   bool RefreshPureGameModeFromRegistry();
   SrfGameInputMode EffectiveGameInputMode() const;
   bool ShouldHandleGameChatHotkey() const;
   void SetGameChatActive(bool active);
   void RefreshGameChatFocus();
-  void LearnGameChatField();
+  bool LearnGameChatField();
   void LogGameChatEvent(const wchar_t* event, const wchar_t* source, ULONGLONG elapsed) const;
   bool CanUseNativeGameEdit(ITfContext* context) const;
   SrfCommitTransport RequestedCommitTransport() const;
@@ -492,6 +492,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
     std::wstring reading;
     std::wstring phrase;
   };
+  ULONGLONG m_lastLearnedCommitTick = 0;
   std::vector<PendingLearnNotification> m_pendingLearnNotifications;
   bool m_deferredRefreshPending = false;
   std::wstring m_deferredRefreshReading;

@@ -14,12 +14,14 @@ const CONFIG_POLL_INTERVAL: Duration = Duration::from_millis(800);
 
 #[derive(Clone, Debug)]
 pub struct RuntimeConfigSnapshot {
+    pub(crate) double_pinyin: crate::core::DoublePinyin,
     pub candidate_page_size: usize,
     pub effective_candidate_page_size: usize,
     pub correction: CorrectionPrefs,
     pub fuzzy: FuzzyPairs,
     pub rerank: RerankPrefs,
     pub user_hotword: UserHotwordPrefs,
+    pub(crate) learning_mode: u32,
     pub shortcuts: Arc<[(String, Vec<String>)]>,
     pub(crate) engine_tuning: crate::core::EngineTuning,
     pub generation: u64,
@@ -28,7 +30,28 @@ pub struct RuntimeConfigSnapshot {
 impl RuntimeConfigSnapshot {
     fn parse(text: &str, generation: u64) -> Self {
         let candidate_page = crate::candidate_prefs::parse_candidate_page_prefs(text);
+        // Learning runs on the shared FIFO writer, separately from the
+        // per-pipe decoder which receives the TSF mode flags.
+        let mut learning_mode = 0;
+        let mut engine_section = false;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') && line.ends_with(']') {
+                engine_section = line.eq_ignore_ascii_case("[engine]");
+            } else if engine_section {
+                if let Some((name, value)) = line.split_once('=') {
+                    if name.trim().eq_ignore_ascii_case("learning_sensitivity") {
+                        learning_mode = match value.trim().to_ascii_lowercase().as_str() {
+                            "aggressive" => crate::core::MODE_LEARNING_AGGRESSIVE,
+                            "conservative" => crate::core::MODE_LEARNING_CONSERVATIVE,
+                            _ => 0,
+                        };
+                    }
+                }
+            }
+        }
         Self {
+            learning_mode,
+            double_pinyin: crate::core::DoublePinyin::parse(text),
             candidate_page_size: candidate_page.page_size,
             effective_candidate_page_size: if candidate_page.horizontal {
                 candidate_page

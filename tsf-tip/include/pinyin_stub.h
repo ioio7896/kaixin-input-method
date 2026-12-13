@@ -68,7 +68,7 @@ void SrfTip_LearnCorrection(const std::wstring& rawReading, const std::wstring& 
 void SrfTip_LearnSelectionFeedback(const std::wstring& reading, const std::wstring& committedText,
                                    unsigned long selectedIndex, unsigned long page,
                                    const std::vector<std::wstring>& skippedCandidates = {});
-void SrfTip_ResetLearningContext();
+void SrfTip_ResetLearningContext(bool deletion = false);
 bool SrfTip_SetCandidatePin(const std::wstring& reading, const std::wstring& committedText,
                             bool pinned);
 void SrfTip_ApplyCandidateAction(const std::wstring& reading, const std::wstring& committedText,

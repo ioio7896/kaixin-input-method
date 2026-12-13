@@ -556,6 +556,13 @@ impl SettingsApp {
 
     fn save(&mut self) -> Result<(), String> {
         let mut next_model = self.model.clone();
+        next_model.double_pinyin_custom = next_model.double_pinyin_custom.split_whitespace().collect::<Vec<_>>().join(" ");
+        if next_model.double_pinyin_schema == "custom" {
+            if let Err(error) = pinyin_ime::shuangpin::Layout::new("custom", &next_model.double_pinyin_custom) {
+                self.status = format!("双拼方案未保存，{error}");
+                return Err(self.status.clone());
+            }
+        }
         invalidate_changed_game_test_results(&model_from_config(&self.config), &mut next_model);
         for rule in &next_model.compat_rules {
             for (label, value) in [
@@ -2215,6 +2222,13 @@ fn input_behavior_settings_changed(before: &SettingsModel, after: &SettingsModel
         || before.fuzzy_en_eng != after.fuzzy_en_eng
         || before.fuzzy_in_ing != after.fuzzy_in_ing
         || before.default_double_pinyin != after.default_double_pinyin
+        || before.double_pinyin_mode != after.double_pinyin_mode
+        || before.double_pinyin_display != after.double_pinyin_display
+        || before.double_pinyin_custom != after.double_pinyin_custom
+        || before.double_pinyin_full != after.double_pinyin_full
+        || before.double_pinyin_abbrev != after.double_pinyin_abbrev
+        || before.double_pinyin_correction != after.double_pinyin_correction
+        || before.double_pinyin_preview != after.double_pinyin_preview
         || before.double_pinyin_schema != after.double_pinyin_schema
         || before.jianpin != after.jianpin
         || before.mixed_pinyin != after.mixed_pinyin
@@ -2358,6 +2372,8 @@ fn compatibility_settings_changed(before: &SettingsModel, after: &SettingsModel)
         || before.fullscreen_detection != after.fullscreen_detection
         || before.fullscreen_policy != after.fullscreen_policy
         || before.commit_transport != after.commit_transport
+        || before.game_block_ime_hotkeys != after.game_block_ime_hotkeys
+        || before.game_block_tool_hotkeys != after.game_block_tool_hotkeys
         || before.builtin_game_list != after.builtin_game_list
         || before.auto_suggest_app_options != after.auto_suggest_app_options
         || before.game_processes != after.game_processes

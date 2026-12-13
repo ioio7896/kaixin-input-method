@@ -1291,7 +1291,17 @@ UINT CSrfTip::CandidatePageSize() const {
 
 std::wstring CSrfTip::CandidateBarMainTitle() const {
   if (CurrentCandidatesClipboardQuickMode()) return L"\u5feb\u6377\u526a\u8d34\u677f";
-  return BuildCompositionDisplay();
+  auto title = BuildCompositionDisplay();
+  if (m_doublePinyin && m_config.input.doubleDisplay != L"raw" &&
+      m_candidateView.candidatesReading == m_compositionState.reading &&
+      m_candidateView.candSel < m_candidateView.candidateMeta.size()) {
+    const auto& expanded = m_candidateView.candidateMeta[m_candidateView.candSel].doubleReading;
+    if (!expanded.empty() && expanded != title) {
+      if (m_config.input.doubleDisplay == L"pinyin") return expanded;
+      title += L"  ·  " + expanded;
+    }
+  }
+  return title;
 }
 
 std::vector<std::wstring> CSrfTip::CandidateBarModeTags() const {
@@ -1313,7 +1323,7 @@ std::vector<std::wstring> CSrfTip::CandidateBarModeTags() const {
   tags.push_back(m_imeOpen ? L"\u4e2d" : L"\u82f1");
   tags.push_back(m_fullShape ? L"\u5168\u89d2" : L"\u534a\u89d2");
   tags.push_back(m_cnPunct ? L"\u4e2d\u6807" : L"\u82f1\u6807");
-  tags.push_back(m_doublePinyin ? L"\u53cc\u62fc" : L"\u5168\u62fc");
+  tags.push_back(m_doublePinyin ? m_config.input.doubleScheme : L"全拼");
   if (m_fuzzyPinyin) tags.push_back(L"\u6a21\u7cca");
   const ULONGLONG now = GetTickCount64();
   if (tags != m_lastCandidateModeTags) {

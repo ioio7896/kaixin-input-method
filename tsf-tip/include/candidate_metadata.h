@@ -8,6 +8,10 @@ struct CandidateMetaParts {
   std::wstring annotation;
   std::wstring score;
   std::wstring correctedReading;
+  std::wstring doubleReading;
+  std::wstring doubleFeedback;
+  std::wstring doubleWidths;
+  size_t doubleConsumed = 0;
   bool noLearn = false;
   bool clipboardQuick = false;
   std::wstring clipboardId;
@@ -28,12 +32,13 @@ struct CandidateMetaParts {
   bool extCandidate = false;
 
   bool operator==(const CandidateMetaParts& other) const {
-    return std::tie(display, annotation, score, correctedReading, noLearn, clipboardQuick,
+    return std::tie(display, annotation, score, correctedReading, doubleReading, doubleFeedback, doubleWidths, doubleConsumed, noLearn, clipboardQuick,
                     clipboardId, clipboardSource, clipboardTime, clipboardType, clipboardFilter,
                     clipboardPage, clipboardPages, clipboardPinned, forceVerticalLayout,
                     partialResult, correctionCandidate, prefixPlaceholder, pinnedExactInput,
                     userCandidate, userSourceLabel, extCandidate) ==
            std::tie(other.display, other.annotation, other.score, other.correctedReading,
+                    other.doubleReading, other.doubleFeedback, other.doubleWidths, other.doubleConsumed,
                     other.noLearn, other.clipboardQuick, other.clipboardId, other.clipboardSource,
                     other.clipboardTime, other.clipboardType, other.clipboardFilter,
                     other.clipboardPage, other.clipboardPages, other.clipboardPinned,

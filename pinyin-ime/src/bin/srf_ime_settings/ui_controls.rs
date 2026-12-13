@@ -1110,6 +1110,7 @@ pub(super) fn navigation(
 fn nav_key(section: SettingsSection) -> egui::Key {
     use egui::Key;
     match section {
+        SettingsSection::DoublePinyin => Key::B,
         SettingsSection::Input => Key::I,
         SettingsSection::Appearance => Key::A,
         SettingsSection::Lexicon => Key::D,

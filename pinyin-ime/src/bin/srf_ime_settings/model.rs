@@ -5,6 +5,7 @@ pub(crate) const DEFAULT_CANDIDATE_FONT_FAMILY: &str = "Microsoft YaHei";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SettingsSection {
     Input,
+    DoublePinyin,
     Appearance,
     Lexicon,
     Learning,
@@ -56,6 +57,7 @@ pub(crate) enum SystemSettingsPage {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SettingsIcon {
     Input,
+    DoublePinyin,
     Appearance,
     Lexicon,
     Learning,
@@ -72,8 +74,9 @@ pub(crate) enum SettingsIcon {
 }
 
 impl SettingsSection {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::Input,
+        Self::DoublePinyin,
         Self::Appearance,
         Self::Hotkeys,
         Self::Lexicon,
@@ -92,6 +95,7 @@ impl SettingsSection {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Input => "输入",
+            Self::DoublePinyin => "双拼设置",
             Self::Appearance => "皮肤",
             Self::Lexicon => "词库",
             Self::Learning => "学习词",
@@ -111,6 +115,7 @@ impl SettingsSection {
     pub(crate) fn icon(self) -> SettingsIcon {
         match self {
             Self::Input => SettingsIcon::Input,
+            Self::DoublePinyin => SettingsIcon::DoublePinyin,
             Self::Appearance => SettingsIcon::Appearance,
             Self::Lexicon => SettingsIcon::Lexicon,
             Self::Learning => SettingsIcon::Learning,
@@ -129,7 +134,8 @@ impl SettingsSection {
 
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Self::Input => "全拼、双拼、模糊音、标点和输入习惯。",
+            Self::Input => "全拼、简拼、模糊音、标点和输入习惯。",
+            Self::DoublePinyin => "双拼方案、输入模式、键位图与编码反查。",
             Self::Appearance => "布局与显示、字体与主题、高级标记；页内实时预览。",
             Self::Lexicon => "搜索、启用、导入扩展词库，查看词条数量和来源。",
             Self::Learning => "学习策略、用户词条、自定义短语和永远不学的词。",
@@ -148,7 +154,7 @@ impl SettingsSection {
 
     pub(crate) fn nav_group(self) -> &'static str {
         match self {
-            Self::Input | Self::Appearance | Self::Lexicon | Self::Learning | Self::Hotkeys => {
+            Self::Input | Self::DoublePinyin | Self::Appearance | Self::Lexicon | Self::Learning | Self::Hotkeys => {
                 "输入法"
             }
             Self::Screenshot
@@ -214,6 +220,13 @@ pub(crate) struct SettingsModel {
     pub(crate) fuzzy_en_eng: bool,
     pub(crate) fuzzy_in_ing: bool,
     pub(crate) default_double_pinyin: bool,
+    pub(crate) double_pinyin_mode: String,
+    pub(crate) double_pinyin_display: String,
+    pub(crate) double_pinyin_custom: String,
+    pub(crate) double_pinyin_full: bool,
+    pub(crate) double_pinyin_abbrev: bool,
+    pub(crate) double_pinyin_correction: bool,
+    pub(crate) double_pinyin_preview: bool,
     pub(crate) double_pinyin_schema: String,
     pub(crate) jianpin: bool,
     pub(crate) mixed_pinyin: bool,
@@ -319,6 +332,8 @@ pub(crate) struct SettingsModel {
     pub(crate) fullscreen_detection: bool,
     pub(crate) fullscreen_policy: String,
     pub(crate) commit_transport: String,
+    pub(crate) game_block_ime_hotkeys: bool,
+    pub(crate) game_block_tool_hotkeys: bool,
     pub(crate) builtin_game_list: bool,
     pub(crate) auto_suggest_app_options: bool,
     pub(crate) game_processes: String,
@@ -417,7 +432,8 @@ pub(crate) struct GameChatOptions {
     pub(crate) enter_select_candidate: String,
     pub(crate) auto_uia: String,
     pub(crate) status_indicator: String,
-    pub(crate) shift_toggle: String,
+    pub(crate) left_shift: String,
+    pub(crate) right_shift: String,
     pub(crate) status_duration_ms: u32,
     pub(crate) status_scale_percent: u32,
     pub(crate) open_key: String,
@@ -437,8 +453,9 @@ impl Default for GameChatOptions {
             enter_behavior: "auto".to_string(),
             enter_select_candidate: "1".to_string(),
             auto_uia: "1".to_string(),
-            status_indicator: "1".to_string(),
-            shift_toggle: "0".to_string(),
+            status_indicator: "0".to_string(),
+            left_shift: "chat".to_string(),
+            right_shift: "chat".to_string(),
             status_duration_ms: 1600,
             status_scale_percent: 100,
             open_key: "off".to_string(),
@@ -461,7 +478,8 @@ impl GameChatOptions {
             enter_select_candidate: "inherit".to_string(),
             auto_uia: "inherit".to_string(),
             status_indicator: "inherit".to_string(),
-            shift_toggle: "inherit".to_string(),
+            left_shift: "inherit".to_string(),
+            right_shift: "inherit".to_string(),
             ..Self::default()
         }
     }
@@ -511,14 +529,17 @@ pub(crate) fn invalidate_changed_game_test_results(
             || old.game_input_mode != rule.game_input_mode
             || old_chat.open_key != chat.open_key
             || old_chat.auto_uia != chat.auto_uia
-            || old_chat.shift_toggle != chat.shift_toggle
+            || old_chat.left_shift != chat.left_shift
+            || old_chat.right_shift != chat.right_shift
             || before.game_mode_hotkey != after.game_mode_hotkey
             || (rule.game_input_mode == "inherit"
                 && before.game_input_mode != after.game_input_mode)
             || (chat.auto_uia == "inherit"
                 && before.game_chat.auto_uia != after.game_chat.auto_uia)
-            || (chat.shift_toggle == "inherit"
-                && before.game_chat.shift_toggle != after.game_chat.shift_toggle);
+            || (chat.left_shift == "inherit"
+                && before.game_chat.left_shift != after.game_chat.left_shift)
+            || (chat.right_shift == "inherit"
+                && before.game_chat.right_shift != after.game_chat.right_shift);
         let candidate_changed = input_changed
             || old_chat.force_ui != chat.force_ui
             || old.overlay_anchor != rule.overlay_anchor
@@ -642,6 +663,13 @@ impl Default for SettingsModel {
             fuzzy_en_eng: true,
             fuzzy_in_ing: true,
             default_double_pinyin: false,
+            double_pinyin_mode: "smart".into(),
+            double_pinyin_display: "both".into(),
+            double_pinyin_custom: "".into(),
+            double_pinyin_full: true,
+            double_pinyin_abbrev: true,
+            double_pinyin_correction: true,
+            double_pinyin_preview: true,
             double_pinyin_schema: "builtin".to_string(),
             jianpin: true,
             mixed_pinyin: true,
@@ -751,6 +779,8 @@ impl Default for SettingsModel {
             fullscreen_detection: true,
             fullscreen_policy: schema_default::FULLSCREEN_POLICY.to_string(),
             commit_transport: schema_default::COMMIT_TRANSPORT.to_string(),
+            game_block_ime_hotkeys: true,
+            game_block_tool_hotkeys: true,
             builtin_game_list: true,
             auto_suggest_app_options: true,
             game_processes: String::new(),

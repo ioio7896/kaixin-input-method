@@ -39,7 +39,18 @@ impl PinyinEngine {
         self.learn_commit_with_flags(reading, phrase, 0)
     }
 
+    #[cfg(windows)]
+    pub(crate) fn set_learning_mode(&mut self, mode: u32) {
+        let mask = MODE_LEARNING_AGGRESSIVE | MODE_LEARNING_CONSERVATIVE;
+        self.mode_flags = (self.mode_flags & !mask) | (mode & mask);
+    }
+
     pub fn reset_learning_context(&mut self) {
+        self.end_phrase_context(false);
+    }
+
+    pub(crate) fn end_phrase_context(&mut self, undo: bool) {
+        Arc::make_mut(&mut self.usage).boundary(self.client, undo);
         self.user_lexicon.clear_context_history();
         self.clear_user_sensitive_lookup_caches();
         self.last_lookup = None;
@@ -61,6 +72,24 @@ impl PinyinEngine {
         }
         let phrase = phrase.trim();
         let key = compact_lookup_key(reading);
+        self.expire_context();
+        let before = self.user_lexicon.current_clock();
+        self.learn_single_commit(reading, phrase, flags, key.clone())?;
+        if self.user_lexicon.current_clock() != before
+            && flags & (LEARN_FLAG_WEAK | LEARN_FLAG_COMPOSED_PHRASE) == 0
+        {
+            self.observe_conversation(reading, &key, phrase, flags);
+        }
+        Ok(())
+    }
+
+    fn learn_single_commit(
+        &mut self,
+        reading: &str,
+        phrase: &str,
+        flags: u32,
+        key: String,
+    ) -> Result<(), String> {
         if key.is_empty() || phrase.is_empty() {
             return Ok(());
         }
@@ -101,8 +130,9 @@ impl PinyinEngine {
                     entry.phrase == phrase && (entry.pinned || entry.selection_count > 0)
                 })
             });
-        if new_short && (flags & LEARN_FLAG_WEAK != 0
-            || (!composed_phrase && flags & LEARN_FLAG_EXPLICIT_SELECTION == 0))
+        if new_short
+            && (flags & LEARN_FLAG_WEAK != 0
+                || (!composed_phrase && flags & LEARN_FLAG_EXPLICIT_SELECTION == 0))
         {
             return Ok(());
         }
@@ -120,7 +150,8 @@ impl PinyinEngine {
             }
             if observed.freq < profile.composed_observe_threshold && !auto_novel {
                 self.invalidate_lookup_readings(std::slice::from_ref(&key));
-                let word_tokens = self.best_phrase_tokens(phrase, self.user_lexicon.current_clock());
+                let word_tokens =
+                    self.best_phrase_tokens(phrase, self.user_lexicon.current_clock());
                 self.user_lexicon
                     .record_word_sequence(phrase, &word_tokens, 1)
                     .map_err(|e| format!("save observed word context: {}", e))?;
@@ -138,7 +169,12 @@ impl PinyinEngine {
             if let Some(observed) = composed_observation {
                 self.user_lexicon
                     .promote_observed_input_with_source_delta_and_tokens(
-                        &key, phrase, profile.exact_delta, profile.source, observed, &word_tokens,
+                        &key,
+                        phrase,
+                        profile.exact_delta,
+                        profile.source,
+                        observed,
+                        &word_tokens,
                     )
                     .map_err(|e| format!("promote mixed user dict: {}", e))?;
                 self.note_phrase_and_tokens_updated(phrase, &word_tokens);
@@ -193,7 +229,7 @@ impl PinyinEngine {
         // 让“缩写也能打出常用词”：如果 reading 可解析为多个完整音节，则额外学习其首字母串（如 bei jing -> bj）。
 
         if let Some(syllables) = full_pinyin_learning_syllables.as_ref() {
-            if (2..=7).contains(&syllables.len()) && syllables.len() == phrase_char_count(phrase) {
+            if (2..=8).contains(&syllables.len()) && syllables.len() == phrase_char_count(phrase) {
                 let mut abbrev = String::with_capacity(syllables.len());
                 for syl in syllables {
                     if let Some(ch) = syl.chars().next() {
@@ -204,7 +240,7 @@ impl PinyinEngine {
                 }
                 let mut mixed_keys = mixed_pinyin_keys_from_syllables(syllables, 128);
                 if !abbrev.is_empty() && abbrev != key {
-                    mixed_keys.push(abbrev);
+                    mixed_keys.insert(0, abbrev);
                 }
                 mixed_keys.retain(|alias| {
                     alias != &key && !self.is_effective_direct_input_shortcut(alias)
@@ -719,12 +755,7 @@ impl PinyinEngine {
         changed
     }
 
-    fn is_auto_novel_phrase(
-        &self,
-        key: &str,
-        reading: &str,
-        phrase: &str,
-    ) -> bool {
+    fn is_auto_novel_phrase(&self, key: &str, reading: &str, phrase: &str) -> bool {
         if reading
             .chars()
             .any(|ch| ch.is_whitespace() || ch == '\'' || ch == '-')
@@ -826,6 +857,7 @@ impl PinyinEngine {
             .remove_exact_input(&key, phrase)
             .map_err(|e| format!("remove user phrase: {}", e))?;
         if removed {
+            Arc::make_mut(&mut self.usage).forget(phrase);
             self.user_lexicon
                 .record_selection_feedback(&key, [(phrase, REMOVED_PHRASE_FEEDBACK_DELTA)])
                 .map_err(|e| format!("remember removed user phrase: {}", e))?;
@@ -843,6 +875,7 @@ impl PinyinEngine {
             .block_phrase(phrase)
             .map_err(|e| format!("block user phrase: {}", e))?;
         if blocked {
+            Arc::make_mut(&mut self.usage).forget(phrase);
             self.note_user_phrases_updated(&[phrase.to_string()]);
         }
         Ok(blocked)
@@ -999,7 +1032,7 @@ pub(super) fn is_cjk_unified(ch: char) -> bool {
 }
 
 pub(super) fn is_mixed_pinyin_learning_key(key: &str, phrase: &str) -> bool {
-    if !(2..=7).contains(&phrase_char_count(phrase)) {
+    if !(2..=8).contains(&phrase_char_count(phrase)) {
         return false;
     }
     crate::thuocl::mixed_pinyin_keys_for_phrase(phrase)
@@ -1008,37 +1041,8 @@ pub(super) fn is_mixed_pinyin_learning_key(key: &str, phrase: &str) -> bool {
 }
 
 pub(super) fn mixed_pinyin_keys_from_syllables(syllables: &[String], limit: usize) -> Vec<String> {
-    let len = syllables.len();
-    if !(2..=7).contains(&len) || limit == 0 {
-        return Vec::new();
-    }
-    let all_full_mask = (1usize << len) - 1;
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-    for mask in 1usize..all_full_mask {
-        let mut key = String::new();
-        let mut valid = true;
-        for (idx, syllable) in syllables.iter().enumerate() {
-            if (mask & (1usize << idx)) != 0 {
-                key.push_str(syllable);
-            } else if let Some(initial) = syllable.chars().next() {
-                if initial.is_ascii_alphabetic() {
-                    key.push(initial.to_ascii_lowercase());
-                } else {
-                    valid = false;
-                    break;
-                }
-            } else {
-                valid = false;
-                break;
-            }
-        }
-        if valid && !key.is_empty() && seen.insert(key.clone()) {
-            out.push(key);
-            if out.len() >= limit {
-                break;
-            }
-        }
-    }
-    out
+    crate::thuocl::mixed_pinyin_keys_for_code(&syllables.join(" "))
+        .into_iter()
+        .take(limit)
+        .collect()
 }

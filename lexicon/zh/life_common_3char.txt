@@ -1,4 +1,4 @@
-# 开心输入法原生词库：48907 条三字词读音记录
+# 开心输入法原生词库：48906 条三字词读音记录
 # Source: data_sources/lexicon_fragments/zh/life_common_3char_full.txt + life_common_3char_hot.txt
 # 已按 shared/short_phrase_quality.json 清理句段碎片；同词同读音只收录一次。
 # 重合项沿用完整来源权重，合法多音读法保留。
@@ -6591,7 +6591,6 @@
 绝缘体	jue yuan ti	6459
 绵阳市	mian yang shi	6459
 罗瑞卿	luo rui qing	6458
-而出名	er chu ming	6458
 聚居区	ju ju qu	6457
 肚子痛	du zi tong	6457
 胡椒粉	hu jiao fen	6456

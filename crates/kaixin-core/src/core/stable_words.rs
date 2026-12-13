@@ -5,14 +5,26 @@ use super::*;
 const DIRECT_WORDS_PER_ROUTE: usize = 16;
 const PERSONAL_WORDS_PER_ROUTE: usize = 8;
 const CONTEXT_WORDS_PER_ROUTE: usize = 8;
-const DIRECT_WORD_MAX_CHARS: usize = 7;
+const DIRECT_WORD_MAX_CHARS: usize = 8;
 
-struct DirectWord {
-    entry: ThuoclEntry,
-    meta: &'static str,
-    quality: u8,
+// A request typically visits recall, first-page shaping and cache replay.
+// Reuse the same scored pool, including the tail needed for personalization.
+#[derive(Default)]
+pub(super) struct DirectCache {
+    entries: VecDeque<(String, u64, u64, u32, Arc<[DirectWord]>)>,
+}
+impl DirectCache {
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+pub(super) struct DirectWord {
+    pub(super) entry: ThuoclEntry,
+    pub(super) meta: &'static str,
+    pub(super) quality: u8,
     bonus: f64,
-    score: f64,
+    pub(super) score: f64,
     protected: bool,
 }
 
@@ -79,7 +91,30 @@ impl PinyinEngine {
         self.adjust_final_negative_selection_feedback(key, rows, scale);
     }
 
-    fn direct_words(&self, raw: &str, key: &str, include_unprotected: bool) -> Vec<DirectWord> {
+    pub(super) fn direct_words(&self, raw: &str, key: &str) -> Arc<[DirectWord]> {
+        let generation = self.shared_data_generation;
+        let clock = self.user_lexicon.current_clock();
+        if let Some((_, _, _, _, pool)) = self
+            .direct_cache
+            .borrow()
+            .entries
+            .iter()
+            .find(|(input, g, tick, mode, _)| *mode == self.mode_flags && input == raw && *g == generation && *tick == clock)
+        {
+            return pool.clone();
+        }
+        let pool: Arc<[DirectWord]> = self.score_direct_words(raw, key).into();
+        if raw.len() <= 64 && pool.len() <= 640 {
+            let mut cache = self.direct_cache.borrow_mut();
+            cache
+                .entries
+                .push_front((raw.to_owned(), generation, clock, self.mode_flags, pool.clone()));
+            cache.entries.truncate(12);
+        }
+        pool
+    }
+
+    fn score_direct_words(&self, raw: &str, key: &str) -> Vec<DirectWord> {
         if key.len() < 2 || self.is_effective_direct_input_shortcut(raw) {
             return Vec::new();
         }
@@ -105,6 +140,8 @@ impl PinyinEngine {
         }
         let now = self.user_lexicon.current_clock();
         let mut words = Vec::new();
+        let recent = self.recent_text();
+        let local = self.local_preferences(key, now);
         let mut add = |entries: Option<Arc<[ThuoclEntry]>>,
                        meta,
                        quality,
@@ -171,17 +208,27 @@ impl PinyinEngine {
                     CONTEXT_WORDS_PER_ROUTE,
                 );
                 for ((entry, signal), protected) in route.into_iter().zip(signals).zip(protected) {
-                    if !protected && !include_unprotected {
-                        continue;
-                    }
                     let mut entry = entry.clone();
                     entry.freq = lex.phrase_frequency(&entry.phrase);
                     words.push(DirectWord {
-                        entry,
                         meta,
                         quality,
                         bonus,
-                        score: signal.score,
+                        score: signal.score
+                            + local
+                                .get(entry.phrase.as_str())
+                                .copied()
+                                .unwrap_or_default()
+                            + conversation::context_weight(&recent, &entry.phrase)
+                            + if meta == ABBREV_CANDIDATE_META {
+                                conversation::everyday_prior(
+                                    &entry.phrase,
+                                    lex.phrase_layer(&entry.phrase),
+                                )
+                            } else {
+                                0.0
+                            },
+                        entry,
                         protected,
                     });
                 }
@@ -228,13 +275,16 @@ impl PinyinEngine {
                 &|len| len == key.len(),
             );
         }
-        if compact_input && self.mixed_pinyin_enabled() && key.len() >= 3 {
+        let spelled_initials = self.jianpin_enabled()
+            && ["zh", "ch", "sh"].iter().any(|pair| key.contains(*pair))
+            && key.bytes().all(|b| !b"aeiouv".contains(&b));
+        if compact_input && (self.mixed_pinyin_enabled() || spelled_initials) && key.len() >= 3 {
             add(
                 lex.lookup_mixed_hot(key),
                 MIXED_HIGH_CANDIDATE_META,
                 2,
                 self.mixed_pinyin_bonus() + MIXED_PINYIN_HIGH_CONFIDENCE_BONUS,
-                &|_| true,
+                &|len| len < key.len(),
             );
         }
         if compact_input {
@@ -276,7 +326,12 @@ impl PinyinEngine {
                         meta,
                         quality: 2,
                         bonus: USER_MIXED_INPUT_BONUS,
-                        score: signal[0].score,
+                        score: signal[0].score
+                            + local
+                                .get(entry.phrase.as_str())
+                                .copied()
+                                .unwrap_or_default()
+                            + conversation::context_weight(&recent, &entry.phrase),
                         protected: true,
                     });
                 }
@@ -309,8 +364,8 @@ impl PinyinEngine {
         now: u64,
         merged: &mut MergedCandidateMap,
     ) -> Vec<String> {
-        let words = self.direct_words(raw, key, false);
-        for word in &words {
+        let words = self.direct_words(raw, key);
+        for word in words.iter().filter(|w| w.protected) {
             merge_phrase_entries(
                 merged,
                 std::iter::once(&word.entry),
@@ -337,7 +392,12 @@ impl PinyinEngine {
         }
         // If a partial pool exceeds its cap, explicit user choices get the
         // first protected slots, before system hits and generated aliases.
-        protected.extend(words.into_iter().map(|word| word.entry.phrase));
+        protected.extend(
+            words
+                .iter()
+                .filter(|w| w.protected)
+                .map(|word| word.entry.phrase.clone()),
+        );
         if !self.is_effective_direct_input_shortcut(raw) && self.mixed_pinyin_enabled() {
             if let Some(entries) = self.user_lexicon.lookup_mixed_input(key) {
                 protected.extend(
@@ -362,7 +422,7 @@ impl PinyinEngine {
         ranked: &mut Vec<RankedCandidate>,
         frequency_context: Option<(InputIntent, usize)>,
     ) {
-        let words = self.direct_words(raw, key, true);
+        let words = self.direct_words(raw, key);
         // The direct route already establishes intent. Avoid running mixed
         // beam expansion again on the common hot-word presentation boundary.
         let context = words
@@ -391,7 +451,7 @@ impl PinyinEngine {
         };
         let mut direct = HashMap::new();
         let mut strongest_quality = 0;
-        for word in words {
+        for word in words.iter() {
             let phrase = display(&word.entry.phrase);
             if self.user_lexicon.phrase_is_blocked(&phrase) {
                 continue;
@@ -428,7 +488,7 @@ impl PinyinEngine {
                                 rerank_prefs::get_rerank_prefs(),
                             )
                             + self.stability_bonus_for_candidate(key, &word.entry.phrase),
-                        phrase: word.entry.phrase,
+                        phrase: word.entry.phrase.clone(),
                         meta: candidate.meta,
                     }];
                     self.apply_selection_feedback(key, &mut restored);

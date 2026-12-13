@@ -279,6 +279,9 @@ struct SrfInputOptions {
   bool defaultChinesePunct = true;
   bool defaultFuzzyPinyin = false;
   bool defaultDoublePinyin = false;
+  bool doubleSemicolon = false;
+  std::wstring doubleScheme = L"开心双拼";
+  std::wstring doubleDisplay = L"both";
   bool curlyPunct = true;
   bool autoPairPunct = true;
   bool numberFullwidth = false;
@@ -334,8 +337,11 @@ struct SrfCompatibilityOptions {
   SrfGameEnterBehavior gameEnterBehavior = SrfGameEnterBehavior::Auto;
   bool gameEnterSelectCandidate = true;
   bool gameAutoUia = true;
-  bool gameStatusIndicator = true;
-  bool gameShiftToggle = false;
+  bool gameStatusIndicator = false;
+  bool gameBlockImeHotkeys = true;
+  bool gameBlockToolHotkeys = true;
+  SrfGameShiftMode gameLeftShift = SrfGameShiftMode::Chat;
+  SrfGameShiftMode gameRightShift = SrfGameShiftMode::Chat;
   UINT gameStatusDurationMs = 1600;
   UINT gameStatusScalePercent = 100;
   bool fullscreenDetection = true;
@@ -355,8 +361,8 @@ struct SrfAppOptions {
   bool gameAutoUia = true;
   bool hasGameStatusIndicator = false;
   bool gameStatusIndicator = true;
-  bool hasGameShiftToggle = false;
-  bool gameShiftToggle = false;
+  SrfGameShiftMode gameLeftShift = SrfGameShiftMode::Inherit;
+  SrfGameShiftMode gameRightShift = SrfGameShiftMode::Inherit;
   SrfHotkeyOptions gameChatOpenKey = {};
   SrfHotkeyOptions gameChatCloseKey = {true, VK_ESCAPE, 0};
   bool overlayForceUi = false;

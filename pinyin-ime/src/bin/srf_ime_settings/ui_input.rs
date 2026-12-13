@@ -133,12 +133,6 @@ pub(super) fn input_habits_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
         });
         setting_toggle(
             ui,
-            "默认双拼",
-            "启动后默认使用双拼解析输入。",
-            &mut model.default_double_pinyin,
-        );
-        setting_toggle(
-            ui,
             "简拼",
             "允许用声母组合快速输入长词。",
             &mut model.jianpin,

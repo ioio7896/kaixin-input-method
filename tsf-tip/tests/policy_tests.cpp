@@ -308,8 +308,8 @@ void TestGameInputPolicy() {
             SrfShiftTapAction::ToggleImeOpen,
         "always-Chinese game Shift tap toggles CN/EN");
   Check(SrfResolveShiftTapAction(true, false, true, M::AutoText, false, false, false, false) ==
-            SrfShiftTapAction::HintGamePassthrough,
-        "game passthrough with game_shift_toggle off hints instead of toggling");
+            SrfShiftTapAction::None,
+        "passthrough Shift taps stay silent");
   Check(SrfResolveShiftTapAction(true, false, true, M::AutoText, false, true, false, false) ==
             SrfShiftTapAction::ToggleGameChat,
         "game passthrough with game_shift_toggle on opens game chat");
@@ -336,12 +336,6 @@ void TestGameInputPolicy() {
   tracker.ObserveKeyDown(true, false, false, false, 900);
   Check(!tracker.ObserveShiftUp(false, false, 1400),
         "long Shift hold beyond 420ms never triggers tap toggle");
-  Check(!tracker.ObservePassthroughHintTap(1000), "single passthrough Shift tap stays silent");
-  Check(tracker.ObservePassthroughHintTap(1300), "double passthrough Shift tap shows hint");
-  Check(!tracker.ObservePassthroughHintTap(1600) && !tracker.ObservePassthroughHintTap(1800),
-        "passthrough Shift hint respects cooldown");
-  Check(!tracker.ObservePassthroughHintTap(20000) && tracker.ObservePassthroughHintTap(20200),
-        "passthrough Shift hint works again after cooldown");
 }
 
 void TestClipboardQuickPolicy() {

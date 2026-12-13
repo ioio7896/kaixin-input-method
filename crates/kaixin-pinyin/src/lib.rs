@@ -12,5 +12,6 @@ pub mod engine;
 pub mod lm;
 pub mod model_resources;
 pub mod segment;
+pub mod shuangpin;
 pub mod text_norm;
 pub mod traditional;

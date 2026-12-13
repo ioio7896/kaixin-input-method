@@ -109,6 +109,23 @@ void CollectCandidateRowSink(void* ctx, const KxCandidateRowView* row) {
     meta.annotation = WideFromSlice(row->annotation);
     meta.score = WideFromSlice(row->score);
     meta.correctedReading = WideFromSlice(row->corrected_reading);
+    if (meta.correctedReading.rfind(L"sp:", 0) == 0) {
+      // The v6 reading slot carries the raw key count, feedback scope and
+      // canonical reading for double-pinyin candidates (including mixed ones).
+      const auto& value = meta.correctedReading;
+      const auto countEnd = value.find(L':', 3);
+      if (countEnd != std::wstring::npos) {
+        const auto keyEnd = value.find(L':', countEnd + 1);
+        if (keyEnd != std::wstring::npos && keyEnd + 1 < value.size()) {
+          meta.doubleConsumed = wcstoul(value.c_str() + 3, nullptr, 10);
+          const auto widths = value.find(L',', 3);
+          if (widths < countEnd) meta.doubleWidths = value.substr(widths + 1, countEnd - widths - 1);
+          meta.doubleFeedback = value.substr(countEnd + 1, keyEnd - countEnd - 1);
+          meta.doubleReading = value.substr(keyEnd + 1);
+        }
+      }
+      meta.correctedReading.clear();
+    }
     meta.userSourceLabel = WideFromSlice(row->user_source_label);
     meta.clipboardId = WideFromSlice(row->clipboard_id);
     meta.clipboardSource = WideFromSlice(row->clipboard_source);
@@ -303,6 +320,7 @@ std::vector<std::wstring> HotLookupPrewarmReadings() {
 }
 
 enum class PendingLearnKind : unsigned char {
+  Boundary,
   Commit,
   Correction,
   SelectionFeedback,
@@ -2271,7 +2289,7 @@ bool RemoteCandidateActionLocked(const std::wstring& reading, const std::wstring
   return true;
 }
 
-bool RemoteResetLearningContextLocked(std::wstring* error) {
+bool RemoteResetLearningContextLocked(bool deletion, std::wstring* error) {
   std::vector<BYTE> payload;
   ScopedSecureZero zeroPayload{payload};
   if (!kx_tip_wire_encode_cap_only(IsCurrentProcessAppContainer(), AssignBytesSink, &payload,
@@ -2280,6 +2298,7 @@ bool RemoteResetLearningContextLocked(std::wstring* error) {
     return false;
   }
 
+  if (deletion) payload.insert(payload.end(), {1, 0, 0, 0});
   int status = -1;
   if (!EngineBridgeClient::Instance().SendRemoteRequestLocked(
           EnginePipeCommand::ResetLearningContext, payload, &status, nullptr, error)) {
@@ -3065,6 +3084,10 @@ bool ProcessQueuedLearnRequest(PendingLearnRequest request) {
       if (!EngineBridgeClient::Instance().EnsureLoadedLocked()) return false;
       if (EngineBridgeClient::Instance().connection.backend == EngineBackend::Remote) {
         switch (request.kind) {
+          case PendingLearnKind::Boundary:
+            completed = RemoteResetLearningContextLocked(request.flags != 0, &error);
+            if (completed) ClearLocalLookupCache();
+            break;
           case PendingLearnKind::Commit:
             if (RemoteLearnLocked(request.reading, request.committedText, request.flags, &error,
                                   &fatalBackendError)) {
@@ -3091,7 +3114,7 @@ bool ProcessQueuedLearnRequest(PendingLearnRequest request) {
         }
 
         if (!completed && !error.empty()) engineBusy = IsRemoteEngineBusyError(error);
-        if (completed && request.kind != PendingLearnKind::Commit) {
+        if (completed && request.kind != PendingLearnKind::Commit && request.kind != PendingLearnKind::Boundary) {
           // The Rust completion response now means the mutation actually
           // finished, rather than merely entering the helper queue.
           InvalidateLocalLookupCacheReading(request.reading);
@@ -3172,6 +3195,7 @@ void EnsureLearnCommitWorkerRunning() {
 }
 
 int LearnRequestPriority(const PendingLearnRequest& request) {
+  if (request.kind == PendingLearnKind::Boundary) return 4;
   if (request.kind == PendingLearnKind::Correction) return 3;
   if (request.kind == PendingLearnKind::SelectionFeedback) return 1;
   if ((request.flags & kSrfLearnCommitComposedPhrase) != 0) return 2;
@@ -3207,23 +3231,15 @@ unsigned long long QueueLearnCommitAsync(const std::wstring& reading,
           : 0;
   {
     std::lock_guard<std::mutex> guard(EngineBridgeClient::Instance().learnQueueMutex);
-    for (auto it = EngineBridgeClient::Instance().learnQueue.begin();
-         it != EngineBridgeClient::Instance().learnQueue.end(); ++it) {
-      if (completionId == 0 && it->completionId == 0 && it->kind == PendingLearnKind::Commit &&
-          it->flags == flags && it->reading == reading && it->committedText == committedText) {
-        it->repeatCount = (std::min)(it->repeatCount + 1, kLearnQueueMaxRepeatCount);
-        PendingLearnRequest merged = std::move(*it);
-        EngineBridgeClient::Instance().learnQueue.erase(it);
-        EngineBridgeClient::Instance().learnQueue.push_back(std::move(merged));
-        break;
-      }
-    }
-    if (completionId != 0 || EngineBridgeClient::Instance().learnQueue.empty() ||
-        EngineBridgeClient::Instance().learnQueue.back().completionId != 0 ||
-        EngineBridgeClient::Instance().learnQueue.back().kind != PendingLearnKind::Commit ||
-        EngineBridgeClient::Instance().learnQueue.back().reading != reading ||
-        EngineBridgeClient::Instance().learnQueue.back().committedText != committedText ||
-        EngineBridgeClient::Instance().learnQueue.back().flags != flags) {
+    // Coalesce adjacent repetitions only. Moving a commit across another
+    // word or a context boundary would manufacture a false phrase.
+    auto& queue = EngineBridgeClient::Instance().learnQueue;
+    if (completionId == 0 && !queue.empty() && queue.back().completionId == 0 &&
+        queue.back().kind == PendingLearnKind::Commit && queue.back().flags == flags &&
+        queue.back().reading == reading && queue.back().committedText == committedText) {
+      auto& count = queue.back().repeatCount;
+      count = (std::min)(count + 1, kLearnQueueMaxRepeatCount);
+    } else {
       while (EngineBridgeClient::Instance().learnQueue.size() >= kLearnQueueCapacity) {
         DropLowestPriorityLearnRequestLocked();
       }
@@ -3373,39 +3389,27 @@ void SrfTip_LearnSelectionFeedback(const std::wstring& reading, const std::wstri
   InvalidateLocalLookupCacheReading(reading);
 }
 
-void SrfTip_ResetLearningContext() {
+void SrfTip_ResetLearningContext(bool deletion) {
   if (IsCurrentProcessAppContainer()) return;
-  if ((EngineBridgeClient::Instance().pendingModeFlagsMirror.load(std::memory_order_acquire) &
-       kRustModeTraditionalOutput) != 0) {
-    return;
-  }
-  PruneLocalLookupCachePreservingHot();
-
-  const SrfEngineState state =
-      EngineBridgeClient::Instance().engineState.load(std::memory_order_acquire);
-  if (state != SrfEngineState::Ready) {
-    return;
-  }
-
-  std::wstring failureSnap;
-  std::unique_lock<std::mutex> guard(EngineBridgeClient::Instance().connectionMutex,
-                                     std::try_to_lock);
-  if (!guard.owns_lock()) return;
-  if (!EngineBridgeClient::Instance().EnsureLoadedLocked()) return;
-  if (EngineBridgeClient::Instance().connection.backend == EngineBackend::Remote) {
-    std::wstring error;
-    if (RemoteResetLearningContextLocked(&error)) {
-      guard.unlock();
-      PruneLocalLookupCachePreservingHot();
+  auto& bridge = EngineBridgeClient::Instance();
+  ClearLocalLookupCache();
+  if (bridge.engineState.load(std::memory_order_acquire) != SrfEngineState::Ready) return;
+  // Boundaries must follow pending commits on the same writer queue. Do
+  // not block the TSF key callback or drop the reset on a busy pipe.
+  {
+    std::lock_guard<std::mutex> guard(bridge.learnQueueMutex);
+    auto& queue = bridge.learnQueue;
+    if (!queue.empty() && queue.back().kind == PendingLearnKind::Boundary) {
+      queue.back().flags = deletion ? 1 : 0;
       return;
     }
-    SetFailureDetailLocked(error.empty() ? L"shared engine reset learning context failed" : error);
-    failureSnap = EngineBridgeClient::Instance().lastEngineFailure;
-    EngineBridgeClient::Instance().InvalidateRemoteBackendLocked();
-    PublishEngineState(SrfEngineState::Failed, ERROR_SUCCESS, L"reset_learning_failed");
-    EnsureRetryLoopScheduled();
+    while (queue.size() >= kLearnQueueCapacity) DropLowestPriorityLearnRequestLocked();
+    PendingLearnRequest request;
+    request.kind = PendingLearnKind::Boundary;
+    request.flags = deletion ? 1 : 0;
+    queue.push_back(std::move(request));
   }
-  if (!failureSnap.empty()) AppendEngineFailureLogDeduped(failureSnap);
+  EnsureLearnCommitWorkerRunning();
 }
 
 bool SrfTip_SetCandidatePin(const std::wstring& reading, const std::wstring& committedText,

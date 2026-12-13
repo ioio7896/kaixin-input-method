@@ -28,7 +28,7 @@ const DELETION_INDEX_MAX_KEY_LEN: usize = 40;
 const DELETION_INDEX_MAX_KEYS_TO_BUILD: usize = 250_000;
 const MAX_HETERONYM_KEYS_PER_PHRASE: usize = 64;
 const MAX_MIXED_KEYS_PER_PHRASE: usize = 128;
-const MAX_MIXED_KEY_PHRASE_CHARS: usize = 7;
+const MAX_MIXED_KEY_PHRASE_CHARS: usize = 8;
 /// All curated text lexicons use this normalized frequency scale.
 pub(crate) const MAX_LEXICON_FREQ: u64 = 10_000;
 /// Base contains both common words and a sizeable tail. Keep the direct mixed
@@ -38,7 +38,7 @@ const MIXED_HOT_BASE_MIN_FREQ: u64 = MAX_LEXICON_FREQ * 35 / 100;
 /// Only curated/frequent explicit 5–7 character entries enter the long-word
 /// full-pinyin and mixed indexes. A seven-syllable code has at most 126 aliases.
 const LONG_PHRASE_HOT_MIN_CHARS: usize = 5;
-const LONG_PHRASE_HOT_MAX_CHARS: usize = 7;
+const LONG_PHRASE_HOT_MAX_CHARS: usize = 8;
 const LONG_PHRASE_HOT_MIN_FREQ: u64 = MAX_LEXICON_FREQ * 60 / 100;
 const LONG_PHRASE_HOT_TOP_K: usize = 16;
 const PREBAKED_ENTRIES_PER_KEY_TOP_K: usize = 96;
@@ -376,11 +376,37 @@ pub fn mixed_pinyin_keys_for_phrase(phrase: &str) -> Vec<String> {
 /// readings. It is therefore suitable for the prebaked direct-hit index, where
 /// a false reading would become an exact match.
 pub fn mixed_pinyin_keys_for_code(code: &str) -> Vec<String> {
-    let syllable_options = explicit_pinyin_syllables(code)
-        .into_iter()
+    let syllables = explicit_pinyin_syllables(code);
+    let syllable_options = syllables.iter().cloned()
         .map(|syllable| vec![syllable])
         .collect();
-    mixed_pinyin_keys_from_options(syllable_options)
+    let mut keys = mixed_pinyin_keys_from_options(syllable_options);
+    if (2..=MAX_MIXED_KEY_PHRASE_CHARS).contains(&syllables.len()) {
+        // Keep spelled-out retroflex initials distinct from z/c/s. Do not
+        // infer a new pronunciation for a polyphonic character.
+        let initials: Vec<_> = syllables.iter().map(|s| {
+            if s.starts_with("zh") || s.starts_with("ch") || s.starts_with("sh") { &s[..2] } else { &s[..1] }
+        }).collect();
+        // Long words can exhaust the per-word mask budget before the
+        // final syllables. Reserve coverage for both ends.
+        if syllables.len() >= 7 {
+            keys.truncate(MAX_MIXED_KEYS_PER_PHRASE - 2 * syllables.len() - 3);
+            for i in 0..syllables.len() {
+                let key: String = syllables.iter().enumerate()
+                    .map(|(j, s)| if i == j { s.as_str() } else { &s[..1] }).collect();
+                if !keys.contains(&key) { keys.push(key); }
+            }
+        }
+        if initials.iter().any(|initial| initial.len() == 2) {
+            for i in 0..=syllables.len() {
+                let key: String = initials.iter().enumerate().map(|(j, &s)| {
+                    if i == syllables.len() || i == j { s } else { &s[..1] }
+                }).collect();
+                if key.len() > syllables.len() && keys.len() < MAX_MIXED_KEYS_PER_PHRASE && !keys.contains(&key) { keys.push(key); }
+            }
+        }
+    }
+    keys
 }
 
 fn explicit_pinyin_syllables(code: &str) -> Vec<String> {
@@ -3032,6 +3058,7 @@ fn is_absolute_priority_source(path: &Path) -> bool {
                 name.eq_ignore_ascii_case("kaixin_polyphone.txt")
                     || name.eq_ignore_ascii_case("kaixin_pronunciation_aliases.txt")
                     || name.eq_ignore_ascii_case("kaixin_reviewed_common.txt")
+                    || name.eq_ignore_ascii_case("kaixin_conversation.txt")
             })
 }
 

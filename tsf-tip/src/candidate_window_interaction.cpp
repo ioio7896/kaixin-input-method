@@ -249,7 +249,12 @@ LRESULT CALLBACK CCandidateWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
           self->UpdateHotIndex(-1);
         } else {
           self->UpdatePageNavHot(0);
-          self->UpdateHotIndex(self->HitTest(pt));
+          const int hit = self->HitTest(pt);
+          if (hit >= 0 && self->m_hotIndex < 0 && self->m_events &&
+              (self->m_style.candidateLeftClick || self->m_style.candidateRightClick)) {
+            self->m_events->OnCandidateInteractionStarted();
+          }
+          self->UpdateHotIndex(hit);
         }
       }
       return 0;

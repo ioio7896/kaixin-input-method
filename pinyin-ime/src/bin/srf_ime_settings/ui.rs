@@ -584,6 +584,7 @@ fn settings_content_ui(
             scroll_area.show(ui, |ui| {
                 ui.set_width(ui.available_width().min(content_width));
                 match app.active_section {
+                    SettingsSection::DoublePinyin => double_pinyin::page(ui, app),
                     SettingsSection::Input => input_page_ui(ui, app),
                     SettingsSection::Appearance => {
                         candidate_page_ui(ui, app, request_real_candidate_preview)
@@ -846,6 +847,18 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
         }};
     }
     match app.active_section {
+        SettingsSection::DoublePinyin => copy_fields!(
+            default_double_pinyin,
+            double_pinyin_schema,
+            double_pinyin_hotkey,
+            double_pinyin_mode,
+            double_pinyin_display,
+            double_pinyin_custom,
+            double_pinyin_full,
+            double_pinyin_abbrev,
+            double_pinyin_correction,
+            double_pinyin_preview,
+        ),
         SettingsSection::Input => copy_fields!(
             default_ascii,
             global_ascii,
@@ -869,8 +882,6 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
             fuzzy_an_ang,
             fuzzy_en_eng,
             fuzzy_in_ing,
-            default_double_pinyin,
-            double_pinyin_schema,
             jianpin,
             mixed_pinyin,
             mixed_pinyin_aggressive,
@@ -1163,9 +1174,9 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     },
     SettingsSearchEntry {
         title: "双拼方案",
-        hint: "双拼开关与方案",
-        keywords: "double pinyin",
-        section: SettingsSection::Input,
+        hint: "方案、键位图、反查与自定义",
+        keywords: "双拼设置 小鹤 自然码 微软 搜狗 紫光 国标 智能ABC 拼音加加 双拼混输 double pinyin shuangpin",
+        section: SettingsSection::DoublePinyin,
         tool_page: None,
         system_page: None,
         appearance_page: None,
@@ -1495,6 +1506,13 @@ fn paint_settings_icon(ui: &egui::Ui, center: egui::Pos2, icon: SettingsIcon, co
     };
 
     match icon {
+        SettingsIcon::DoublePinyin => {
+            for x in [-5.0, 5.0] {
+                let key = center + egui::vec2(x, 0.0);
+                rounded_rect(egui::Rect::from_center_size(key, egui::vec2(8.0, 13.0)));
+                line(key + egui::vec2(-1.5, 3.0), key + egui::vec2(1.5, 3.0));
+            }
+        }
         SettingsIcon::Input => {
             rounded_rect(egui::Rect::from_center_size(center, egui::vec2(19.0, 13.0)));
             for x in [-5.0, -1.0, 3.0] {
@@ -2116,6 +2134,8 @@ fn setting_combo_row(
     });
 }
 
+#[path = "ui_double_pinyin.rs"]
+mod double_pinyin;
 #[path = "ui_input.rs"]
 mod input;
 use input::{custom_shortcuts_ui, input_habits_ui, input_tools_ui};

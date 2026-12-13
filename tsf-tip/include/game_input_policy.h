@@ -149,11 +149,12 @@ inline bool SrfShouldRetryKeyEditSession(bool callbackInvoked) {
   return !callbackInvoked;
 }
 
+enum class SrfGameShiftMode { Inherit, Off, Chat, Manual };
+
 enum class SrfShiftTapAction {
   None,
   ToggleImeOpen,
   ToggleGameChat,
-  HintGamePassthrough,
 };
 
 inline bool SrfGameAllowChatImeHotkeys(bool game, bool pureGameMode, SrfGameInputMode mode,
@@ -174,7 +175,7 @@ inline SrfShiftTapAction SrfResolveShiftTapAction(bool shiftTapEnabled, bool pur
       return SrfShiftTapAction::ToggleImeOpen;
     }
     if (gameShiftToggle) return SrfShiftTapAction::ToggleGameChat;
-    return SrfShiftTapAction::HintGamePassthrough;
+    return SrfShiftTapAction::None;
   }
   if (forceAsciiNonGame || !imeHotkeysAllowed) return SrfShiftTapAction::None;
   return SrfShiftTapAction::ToggleImeOpen;
@@ -186,11 +187,6 @@ class SrfShiftTapTracker {
     active_ = false;
     tainted_ = false;
     downTick_ = 0;
-  }
-
-  void ResetHints() {
-    lastHintTapTick_ = 0;
-    lastHintShownTick_ = 0;
   }
 
   void ObserveKeyDown(bool isShift, bool repeated, bool otherModifiersDown, bool mouseDown,
@@ -220,27 +216,10 @@ class SrfShiftTapTracker {
     return pureTap;
   }
 
-  bool ObservePassthroughHintTap(std::uint64_t now, std::uint64_t doubleTapWindowMs = 450,
-                                 std::uint64_t cooldownMs = 15000) {
-    const bool isDoubleTap = lastHintTapTick_ != 0 && now >= lastHintTapTick_ &&
-                             (now - lastHintTapTick_) <= doubleTapWindowMs;
-    lastHintTapTick_ = now;
-    if (!isDoubleTap) return false;
-    lastHintTapTick_ = 0;
-    if (lastHintShownTick_ != 0 && now >= lastHintShownTick_ &&
-        (now - lastHintShownTick_) < cooldownMs) {
-      return false;
-    }
-    lastHintShownTick_ = now;
-    return true;
-  }
-
   bool Active() const { return active_; }
 
  private:
   bool active_ = false;
   bool tainted_ = false;
   std::uint64_t downTick_ = 0;
-  std::uint64_t lastHintTapTick_ = 0;
-  std::uint64_t lastHintShownTick_ = 0;
 };

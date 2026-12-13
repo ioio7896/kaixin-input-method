@@ -382,20 +382,23 @@ void CSrfTip::CommitReadingAndToggleImeOpen(ITfContext* /*pic*/) {
   ToggleImeOpen();
 }
 
-void CSrfTip::HandleObservedShiftTap(ITfContext* pic) {
+void CSrfTip::HandleObservedShiftTap(ITfContext* pic, UINT side) {
   RefreshKeyHotPathState();
   if (m_pureGameMode) return;
-  if (!EnsureEngineInputReady()) return;
-
   const bool gameActive = IsGameHotkeyPassthroughActive();
   const SrfGameInputMode gameMode = EffectiveGameInputMode();
+  const auto shiftMode = gameActive ? EffectiveGameShiftMode(side) : SrfGameShiftMode::Chat;
+  if (gameActive && (shiftMode == SrfGameShiftMode::Off || m_sensitiveInputActive ||
+                     m_config.privacy.enabled || !m_compatibilityHwnd ||
+                     GetAncestor(GetForegroundWindow(), GA_ROOT) != m_compatibilityHwnd)) return;
+  const bool manualShift = shiftMode == SrfGameShiftMode::Manual;
   const bool forceAsciiNonGame =
       !gameActive && (ShouldForceAsciiForCompatibility() || m_status.disabled);
   const SrfShiftTapAction action =
       SrfResolveShiftTapAction(m_config.input.shiftTapHotkeyEnabled, m_pureGameMode, gameActive,
-                               gameMode, m_gameChat.chatActive, EffectiveGameShiftToggle(),
+                               gameMode, m_gameChat.chatActive, manualShift,
                                forceAsciiNonGame, ShouldHandleImeHotkeys());
-  if (action == SrfShiftTapAction::None) return;
+  if (action == SrfShiftTapAction::None || !EnsureEngineInputReady()) return;
 
   if (action == SrfShiftTapAction::ToggleGameChat) {
     m_gameChat.autoGameChatDismissedFocus = m_gameChat.autoGameChatFocus;
@@ -407,23 +410,9 @@ void CSrfTip::HandleObservedShiftTap(ITfContext* pic) {
     return;
   }
 
-  if (action == SrfShiftTapAction::HintGamePassthrough) {
-    if (m_shiftTapTracker.ObservePassthroughHintTap(GetTickCount64())) {
-      ShowGameInputStatus(L"游戏直通中，按聊天热键或开启设置中Shift切换");
-    }
-    return;
-  }
-
-  // ToggleImeOpen: if this game chat session was opened manually via Shift
-  // toggle on an unverified self-drawn input box, tapping Shift again in
-  // Chinese mode cleanly returns to game passthrough.
-  if (gameActive && m_gameChat.chatActive && EffectiveGameShiftToggle() &&
-      !m_gameChat.editableVerified && m_imeOpen) {
-    if (!m_compositionState.reading.empty()) {
-      (void)RequestCommitReadingText(false);
-    }
+  if (gameActive && m_gameChat.chatActive && manualShift &&
+      m_gameChat.chatSource == SrfGameTextSource::Manual && !m_gameChat.editableVerified) {
     SetGameChatActive(false);
-    SrfTsfDiagnosticLog(L"game-chat.shift-toggle", L"action=close");
     return;
   }
 
@@ -434,10 +423,23 @@ bool CSrfTip::WouldEatKey(UINT vk) {
   SrfScopedPerfTimer perf(L"Key/WouldEat");
   RefreshKeyHotPathState();
   if (m_pureGameMode) return false;
+  const bool gameCompatibilityActive = IsGameHotkeyPassthroughActive();
+  if (gameCompatibilityActive) {
+    // All physical Shift edges stay with the host, even without a trace sink.
+    if (IsVkShift(vk) || (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000))
+      return false;
+    if (ShouldHandleGameChatHotkey() && IsConfiguredHotkey(vk, m_config.input.gameModeHotkey))
+      return EnsureEngineInputReady();
+    if (ShouldForceAsciiForCompatibility()) return false;
+    if (m_config.compatibility.gameBlockImeHotkeys &&
+        (HasCtrlOrAltDown() || vk == VK_TAB || (vk >= VK_F1 && vk <= VK_F24))) return false;
+    if (m_config.compatibility.gameBlockToolHotkeys && vk == VK_RETURN &&
+        (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+    if (m_compositionState.reading.empty() && vk == VK_SPACE &&
+        (!m_pKeySink || !m_pKeySink->m_pendingKeyEdits.Pending())) return false;
+  }
   if (!EnsureEngineInputReady()) return false;
   const bool allowImeHotkeys = ShouldHandleImeHotkeys();
-  if (ShouldHandleGameChatHotkey() && IsConfiguredHotkey(vk, m_config.input.gameModeHotkey))
-    return true;
   if (allowImeHotkeys && (IsConfiguredHotkey(vk, m_config.input.traditionalHotkey) ||
                           IsConfiguredHotkey(vk, m_config.input.gameModeHotkey) ||
                           IsConfiguredHotkey(vk, m_config.input.temporaryAsciiHotkey))) {
@@ -446,7 +448,6 @@ bool CSrfTip::WouldEatKey(UINT vk) {
   if (ShouldForceAsciiForCompatibility()) return false;
   if (m_status.disabled) return false;
 
-  const bool gameCompatibilityActive = IsGameHotkeyPassthroughActive();
   if (gameCompatibilityActive && m_gameChat.chatActive && m_pKeySink &&
       m_pKeySink->m_pendingKeyEdits.Pending() && (vk == VK_RETURN || vk == VK_ESCAPE))
     return true;
@@ -457,12 +458,6 @@ bool CSrfTip::WouldEatKey(UINT vk) {
   // toggles Chinese/English cleanly on release.
   if (IsVkShift(vk)) {
     if (m_pKeySink && m_pKeySink->m_traceAvailable) {
-      m_shiftTapActive = false;
-      m_shiftTapUsedWithOtherKey = false;
-      return false;
-    }
-    if (gameCompatibilityActive && !m_gameChat.chatActive &&
-        EffectiveGameInputMode() != SrfGameInputMode::Chinese) {
       m_shiftTapActive = false;
       m_shiftTapUsedWithOtherKey = false;
       return false;
@@ -485,7 +480,7 @@ bool CSrfTip::WouldEatKey(UINT vk) {
                                     (GetKeyState(VK_MENU) & 0x8000) == 0;
     if (translateCandidate) return true;
     const auto prefs = CurrentInlineOptions();
-    if (prefs.delay && ((vk == prefs.key && !(GetKeyState(VK_MENU) & 0x8000)) ||
+    if (!gameCompatibilityActive && prefs.delay && ((vk == prefs.key && !(GetKeyState(VK_MENU) & 0x8000)) ||
         (vk >= '1' && vk <= '5' && (GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000)))) return true;
     const bool ctrlArrow = (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
                            (GetKeyState(VK_MENU) & 0x8000) == 0 &&
@@ -613,7 +608,9 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
     RedrawCandidateUi();
     return S_OK;
   }
-  const bool translateCandidate = inlineKey || (!m_compositionState.reading.empty() && vk == VK_RETURN &&
+  const bool allowTranslation = !IsGameHotkeyPassthroughActive() ||
+      (!m_config.compatibility.gameBlockToolHotkeys && !m_config.compatibility.gameBlockImeHotkeys);
+  const bool translateCandidate = inlineKey || (allowTranslation && !m_compositionState.reading.empty() && vk == VK_RETURN &&
                                   (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
                                   (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
                                   (GetKeyState(VK_MENU) & 0x8000) == 0);
@@ -1115,6 +1112,20 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
       return CommitCandidate(ec, idx, true);
     }
 
+    if (m_doublePinyin && m_config.input.doubleSemicolon && vk == VK_OEM_1 &&
+        !shiftDown && !HasCtrlOrAltDown()) {
+      size_t count = 0;
+      for (size_t i = 0; i < m_compositionState.readingCursor && i < m_compositionState.reading.size(); ++i) {
+        if (m_compositionState.reading[i] != L'\'') ++count;
+      }
+      if (count % 2 == 1) {
+        invalidateUserPhraseCompose();
+        m_compositionState.reading.insert(m_compositionState.readingCursor, L";");
+        ++m_compositionState.readingCursor;
+        *pHandled = true;
+        return SyncCompositionText(ec, pic, true);
+      }
+    }
     std::wstring reading = resolveDirectText();
     if (reading.empty() && IsLetterVk(vk)) reading.push_back(static_cast<wchar_t>(vk));
 

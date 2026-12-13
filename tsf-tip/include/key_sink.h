@@ -9,6 +9,8 @@ struct CKeyEventSink : public ITfKeyEventSink, public ITfKeyTraceEventSink {
   CSrfTip* m_pTip = nullptr;
   bool m_leftShiftDown = false;
   bool m_rightShiftDown = false;
+  UINT m_shiftTapSide = 0;
+  HWND m_shiftTapWindow = nullptr;
   SrfGameKeyOwnership m_keyOwnership;
   bool m_traceAvailable = false;
   bool m_gameToggleLatched = false;

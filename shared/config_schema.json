@@ -1363,6 +1363,55 @@
     },
     {
       "section": "input",
+      "key": "double_pinyin_mode",
+      "type": "string",
+      "aliases": [],
+      "default": "smart"
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_display",
+      "type": "string",
+      "aliases": [],
+      "default": "both"
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_custom",
+      "type": "string",
+      "aliases": [],
+      "default": ""
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_full",
+      "type": "bool",
+      "aliases": [],
+      "default": "1"
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_abbrev",
+      "type": "bool",
+      "aliases": [],
+      "default": "1"
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_correction",
+      "type": "bool",
+      "aliases": [],
+      "default": "1"
+    },
+    {
+      "section": "input",
+      "key": "double_pinyin_preview",
+      "type": "bool",
+      "aliases": [],
+      "default": "1"
+    },
+    {
+      "section": "input",
       "key": "double_pinyin_schema",
       "type": "string",
       "aliases": [],
@@ -1515,7 +1564,7 @@
     {
       "section": "compatibility",
       "key": "game_status_indicator",
-      "default": "1",
+      "default": "0",
       "type": "bool",
       "options": []
     },
@@ -1537,6 +1586,42 @@
       "section": "compatibility",
       "key": "game_shift_toggle",
       "default": "0",
+      "type": "bool",
+      "options": []
+    },
+    {
+      "section": "compatibility",
+      "key": "game_left_shift",
+      "default": "chat",
+      "type": "string",
+      "options": [
+        "off",
+        "chat",
+        "manual"
+      ]
+    },
+    {
+      "section": "compatibility",
+      "key": "game_right_shift",
+      "default": "chat",
+      "type": "string",
+      "options": [
+        "off",
+        "chat",
+        "manual"
+      ]
+    },
+    {
+      "section": "compatibility",
+      "key": "game_block_ime_hotkeys",
+      "default": "1",
+      "type": "bool",
+      "options": []
+    },
+    {
+      "section": "compatibility",
+      "key": "game_block_tool_hotkeys",
+      "default": "1",
       "type": "bool",
       "options": []
     }
