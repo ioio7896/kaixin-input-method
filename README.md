@@ -6,6 +6,8 @@
 TSF（Text Services Framework）接入系统输入法，Rust 进程负责拼音解析、候选排序、
 用户学习和辅助工具。
 
+可选联动 · [HY2 翻译](https://github.com/ioio7896/hy2-translator) 支持候选词、整句、选区和 OCR 本地翻译。两个项目均可独立使用。[查看配置方法](https://github.com/ioio7896/hy2-translator/blob/main/docs/KAIXIN_IME.md)
+
 项目强调三个方向：
 
 - **本地优先**：拼音计算、词库、手写和 OCR 均在本机运行。
@@ -549,7 +551,7 @@ crates/kaixin-release/  开发构建、验证、暂存和管理员安装器发�
 
 ## HY-MT2 翻译机联动
 
-另行安装 HY-MT2 翻译机后，输入法自动查找 `%LOCALAPPDATA%\Programs\Hy-MT2\hy-mt2-desktop.exe`。开发或自定义目录可在“设置 → 工具 → 中英翻译”选择 `hy-mt2-desktop.exe`，保存后点击“检测”启动服务并验证协议；也可通过 `HYMT_TRANSLATOR_EXE` 指定程序。旧配置键 `tools.wintranslator_path` 保留兼容，并可保存 HY-MT2 程序路径；明确配置的路径优先于自动发现。
+从 [HY2 翻译源码仓库](https://github.com/ioio7896/hy2-translator) 自行构建并安装，在「模型管理」下载或导入模型并准备好本地引擎后，输入法自动查找 `%LOCALAPPDATA%\Programs\Hy-MT2\hy-mt2-desktop.exe`。开发或自定义目录可在“设置 → 工具 → 中英翻译”选择 `hy-mt2-desktop.exe`，保存后点击“检测”启动服务并验证协议；也可通过 `HYMT_TRANSLATOR_EXE` 指定程序。旧配置键 `tools.wintranslator_path` 保留兼容，并可保存 HY-MT2 程序路径；明确配置的路径优先于自动发现。
 
 候选、选区和 OCR 翻译使用独立结果卡片，不覆盖翻译机中正在编辑的文本。结果动作可选择显示、复制或粘贴，后两种通过后台结果回调执行。翻译期间剪贴板变化时保留用户的新内容；自动粘贴还检查前台窗口、进程、最近输入时间、焦点及光标，无法确认安全时显示结果卡片，支持手动插入原窗口。HY-MT2 模型和推理运行时由独立翻译机提供。
 
