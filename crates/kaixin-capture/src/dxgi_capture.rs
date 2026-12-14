@@ -33,14 +33,17 @@ use windows::{
             },
             Dxgi::{
                 Common::{
-                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY,
-                    DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270,
-                    DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_UNSPECIFIED,
+                    DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION,
+                    DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE180,
+                    DXGI_MODE_ROTATION_ROTATE270, DXGI_MODE_ROTATION_ROTATE90,
+                    DXGI_MODE_ROTATION_UNSPECIFIED,
                 },
                 CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1,
-                IDXGIOutputDuplication, IDXGIResource, IDXGISurface1, DXGI_ERROR_ACCESS_DENIED,
-                DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED,
-                DXGI_ERROR_WAIT_TIMEOUT, DXGI_MAPPED_RECT, DXGI_MAP_READ, DXGI_OUTDUPL_FRAME_INFO,
+                IDXGIOutput5, IDXGIOutput6, IDXGIOutputDuplication, IDXGIResource, IDXGISurface1,
+                DXGI_ERROR_ACCESS_DENIED, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND,
+                DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_MAPPED_RECT, DXGI_MAP_READ,
+                DXGI_OUTDUPL_FRAME_INFO,
             },
         },
     },
@@ -449,6 +452,52 @@ fn enumerate_dxgi_outputs() -> Result<Vec<DxgiOutput>, CaptureError> {
 }
 
 #[cfg(windows)]
+fn is_hdr(output: &DxgiOutput) -> bool {
+    output
+        .output
+        .cast::<IDXGIOutput6>()
+        .and_then(|out| unsafe { out.GetDesc1() })
+        .is_ok_and(|desc| desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
+}
+
+#[cfg(windows)]
+pub(crate) fn hdr_desktop() -> bool {
+    enumerate_dxgi_outputs().is_ok_and(|outputs| outputs.iter().any(is_hdr))
+}
+
+// Convert linear half floats once per helper, not powf per pixel. Map the
+// scRGB reference white (80 nits) below clipping with a soft highlight rolloff.
+#[cfg(windows)]
+fn scrgb_to_srgb() -> &'static [u8] {
+    static LUT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        let mut table = vec![0; 65536];
+        for (bits, slot) in table.iter_mut().enumerate().take(0x7c00) {
+            let exponent = bits >> 10;
+            let mantissa = bits & 1023;
+            let linear = if exponent == 0 {
+                mantissa as f32 / 16_777_216.0
+            } else {
+                f32::from_bits((((exponent + 112) << 23) | (mantissa << 13)) as u32)
+            };
+            let mapped = if linear <= 0.70 {
+                linear
+            } else {
+                1.0 - 0.09 / (linear - 0.40)
+            };
+            let srgb = if mapped <= 0.0031308 {
+                12.92 * mapped
+            } else {
+                1.055 * mapped.powf(1.0 / 2.4) - 0.055
+            };
+            *slot = (srgb * 255.0).round() as u8;
+        }
+        table[0x7c00] = 255;
+        table
+    })
+}
+
+#[cfg(windows)]
 fn capture_dxgi_output(output: &DxgiOutput) -> Result<RgbaImage, CaptureError> {
     let (device, context) = create_d3d11_device(&output.adapter).map_err(|err| {
         map_windows_dxgi_error(
@@ -461,7 +510,26 @@ fn capture_dxgi_output(output: &DxgiOutput) -> Result<RgbaImage, CaptureError> {
             err,
         )
     })?;
-    let duplication = unsafe { output.output.DuplicateOutput(&device) }.map_err(|err| {
+    // Ask only HDR outputs for linear scRGB. Older drivers continue to
+    // supply the standard BGRA desktop, including on mixed monitor setups.
+    let duplication = unsafe {
+        if is_hdr(output) {
+            output
+                .output
+                .cast::<IDXGIOutput5>()
+                .and_then(|out| {
+                    out.DuplicateOutput1(
+                        &device,
+                        0,
+                        &[DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM],
+                    )
+                })
+                .or_else(|_| output.output.DuplicateOutput(&device))
+        } else {
+            output.output.DuplicateOutput(&device)
+        }
+    }
+    .map_err(|err| {
         map_windows_dxgi_error(
             format!(
                 "复制 DXGI 输出 {}（显卡 {} / 输出 {}）失败",
@@ -522,7 +590,8 @@ fn capture_dxgi_output(output: &DxgiOutput) -> Result<RgbaImage, CaptureError> {
         .map_err(|err| map_windows_dxgi_error("读取 DXGI 桌面纹理失败", err))?;
     let mut texture_desc = D3D11_TEXTURE2D_DESC::default();
     unsafe { texture.GetDesc(&mut texture_desc) };
-    if texture_desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+    let scrgb = texture_desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    if !scrgb && texture_desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
         return Err(error(
             CaptureErrorKind::Backend,
             format!(
@@ -569,8 +638,9 @@ fn capture_dxgi_output(output: &DxgiOutput) -> Result<RgbaImage, CaptureError> {
         )
     })?;
     let mut mapped_surface = MappedSurfaceGuard::new(&surface);
-    let image = copy_mapped_bgra_surface(
+    let image = copy_mapped_surface(
         mapped,
+        scrgb,
         texture_desc.Width,
         texture_desc.Height,
         output.rotation,
@@ -623,8 +693,9 @@ fn create_d3d11_device(
 }
 
 #[cfg(windows)]
-fn copy_mapped_bgra_surface(
+fn copy_mapped_surface(
     mapped: DXGI_MAPPED_RECT,
+    scrgb: bool,
     source_width: u32,
     source_height: u32,
     rotation: DXGI_MODE_ROTATION,
@@ -663,9 +734,10 @@ fn copy_mapped_bgra_surface(
 
     let pitch = usize::try_from(mapped.Pitch)
         .map_err(|_| error(CaptureErrorKind::Backend, "DXGI 行跨度无法表示。"))?;
+    let stride = if scrgb { 8 } else { 4 };
     let source_row_bytes = usize::try_from(source_width)
         .ok()
-        .and_then(|width| width.checked_mul(4))
+        .and_then(|width| width.checked_mul(stride))
         .ok_or_else(|| error(CaptureErrorKind::Backend, "DXGI 源图像行大小溢出。"))?;
     if pitch < source_row_bytes {
         return Err(error(
@@ -683,6 +755,7 @@ fn copy_mapped_bgra_surface(
     let source = unsafe { std::slice::from_raw_parts(mapped.pBits, source_len) };
     let mut rgba = vec![0u8; output_len];
 
+    let lut = scrgb.then(scrgb_to_srgb);
     for y in 0..output_height {
         for x in 0..output_width {
             let (source_x, source_y) = match rotation {
@@ -692,11 +765,19 @@ fn copy_mapped_bgra_surface(
                 DXGI_MODE_ROTATION_ROTATE270 => (source_width - 1 - y, x),
                 _ => unreachable!("rotation validated above"),
             };
-            let source_offset = source_y as usize * pitch + source_x as usize * 4;
+            let source_offset = source_y as usize * pitch + source_x as usize * stride;
             let target_offset = (y as usize * output_width as usize + x as usize) * 4;
-            rgba[target_offset] = source[source_offset + 2];
-            rgba[target_offset + 1] = source[source_offset + 1];
-            rgba[target_offset + 2] = source[source_offset];
+            if let Some(table) = lut {
+                for channel in 0..3 {
+                    let i = source_offset + channel * 2;
+                    rgba[target_offset + channel] =
+                        table[u16::from_le_bytes([source[i], source[i + 1]]) as usize];
+                }
+            } else {
+                rgba[target_offset] = source[source_offset + 2];
+                rgba[target_offset + 1] = source[source_offset + 1];
+                rgba[target_offset + 2] = source[source_offset];
+            }
             rgba[target_offset + 3] = 255;
         }
     }

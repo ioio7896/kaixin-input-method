@@ -85,7 +85,7 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
     let hint = if !manual {
         "当前窗口"
     } else if model.screenshot_confirm_on_release {
-        "松开鼠标立即完成"
+        "松手完成 · 按住空格松手标注"
     } else {
         "960 × 540"
     };
@@ -169,7 +169,7 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
         setting_combo_row(
             ui,
             "截图方案",
-            "使用内置原生截图，可智能吸附窗口和控件，也可自由拖动框选。受保护视频、DRM 和安全桌面无法截取；WGC 不可用时自动回退 DXGI 或系统截图。",
+            "使用内置原生截图，可智能吸附窗口和控件，也可自由拖动框选。受保护视频、DRM 和安全桌面无法截取；HDR 桌面优先使用 DXGI 高精度采集并转换为 SDR，失败时自动切换截图方式。",
             screenshot_capture_scheme_label(&app.model.screenshot_mode).to_owned(),
             "screenshot_scheme",
             |ui| {
@@ -193,7 +193,7 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             setting_toggle(
                 ui,
                 "松开鼠标立即完成",
-                "开启后，自由拖动框选并松开鼠标时立即提交截图；关闭后可继续移动或缩放选区，再点击“完成”、双击选区或按 Enter。",
+                "开启后松手即完成。按住空格再松开鼠标可临时进入标注。关闭后可调整选区，双击或按 Enter 完成。",
                 &mut app.model.screenshot_confirm_on_release,
             );
             setting_toggle(
@@ -205,7 +205,7 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             setting_toggle(
                 ui,
                 "显示选区快捷操作",
-                "在选区旁显示复制、另存、OCR、标注和固定按钮。标注会打开系统画图，固定会显示可移动的置顶图片；完成和取消始终显示。开启松手立即完成时，拖动后不会停留在工具栏。",
+                "在选区旁显示复制、另存、OCR、标注和固定。Ctrl+A 进入标注，Ctrl+Z / Y 撤销或重做，Tab 移动工具栏。固定后用滚轮缩放，Ctrl+滚轮调透明度，Ctrl+T 开启穿透。",
                 &mut app.model.screenshot_show_quick_actions,
             );
         }

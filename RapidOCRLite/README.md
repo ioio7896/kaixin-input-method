@@ -73,7 +73,7 @@ If this project helps your work, a ⭐ Star helps it reach the next person.
 
 - C++ PP-OCRv6 detector and recognizer. The library does not link ONNX Runtime, Paddle Inference, or OpenCV.
 - One binary dispatches at runtime to AVX-512, AVX2+FMA, or AArch64 NEON. `PPOCR_FORCE_ISA=scalar|avx2|avx512|neon` selects a legal path for measurements. An AVX2-only machine never executes the AVX-512 object file.
-- LoongArch (loongarch64, Linux): LSX (the la64v1.0 baseline) runs the NEON code paths through `src/neon_lsx_shim.hpp`; LASX GEMM (FMA, 4-row), depthwise, GELU, CTC argmax, elementwise, fused ExpandGeluProjectAdd, gated fused depthwise+pointwise 3x3/5x5, and gated fused depthwise+ExpandGelu 3x3 are entered only when `getauxval(AT_HWCAP)` reports LASX (`PPOCR_FORCE_ISA=lasx|lsx|scalar`). Cross-built with `cmake/toolchains/loongarch64-linux-gnu.cmake` and verified only under QEMU user mode (CI job `loongarch64 qemu`: text identical to `expected_cpu_texts.json`, raw scores within about 4e-5 of x86; LASX kernels round in a different order than LSX, so scores can differ from LSX by about 1e-6, text unchanged). No real-hardware benchmarks; CI ships a C/C++ SDK tarball and `manylinux_2_38_loongarch64` CPython 3.9–3.13 wheels on the GitHub Release only (PyPI rejects loongarch64 tags); the wheels are install- and OCR-tested under QEMU (Debian loong64) against the x86 reference texts. The Java fat jar also ships `native/linux-loongarch64/`, likewise verified only under QEMU (Debian loong64 OpenJDK; OCR text identical to x86_64).
+- LoongArch (loongarch64, Linux): LSX (the la64v1.0 baseline) runs the NEON code paths through `src/neon_lsx_shim.hpp`; LASX GEMM (FMA, 4-row), depthwise, GELU, CTC argmax, elementwise, fused ExpandGeluProjectAdd, gated fused depthwise+pointwise 3x3/5x5, and gated fused depthwise+ExpandGelu 3x3 are entered only when `getauxval(AT_HWCAP)` reports LASX (`PPOCR_FORCE_ISA=lasx|lsx|scalar`). Cross-built with `cmake/toolchains/loongarch64-linux-gnu.cmake` and verified only under QEMU user mode (CI job `loongarch64 qemu`: text identical to `expected_cpu_texts.json`, raw scores within about 4e-5 of x86; LASX kernels round in a different order than LSX, so scores can differ from LSX by about 1e-6, text unchanged). No real-hardware benchmarks; CI ships a C/C++ SDK tarball and `manylinux_2_38_loongarch64` CPython 3.9–3.14 wheels on the GitHub Release only (PyPI rejects loongarch64 tags); the wheels are install- and OCR-tested under QEMU (Debian loong64) against the x86 reference texts. The Java fat jar also ships `native/linux-loongarch64/`, likewise verified only under QEMU (Debian loong64 OpenJDK; OCR text identical to x86_64).
 - Optional Vulkan compute. Source builds embed SPIR-V when `third_party/Vulkan-Headers` and `glslangValidator` are present (`PPOCR_ENABLE_VULKAN` defaults to `ON`). The loader is `dlopen` / `LoadLibrary` of `libvulkan.so.1` or `vulkan-1.dll`, so Vulkan is not a `DT_NEEDED` dependency. Published wheels pass `-DPPOCR_ENABLE_VULKAN=OFF`.
 - C ABI (`include/rapidocrlite/rapidocrlite.h`), C++ API (`include/rapidocrlite/rapidocrlite.hpp`), and the Python package `rapidocr`. Python calls the C ABI with ctypes.
 - The Python call shape follows 3.x: `RapidOCR(params={"Section.key": value})`, then `result.txts`, `result.scores`, `result.boxes`, `result.elapse`, `to_json()`, `to_markdown()`, and `vis()`.
@@ -200,11 +200,11 @@ pip install --pre RapidOCRLite
 from rapidocr import RapidOCR
 ```
 
-**LoongArch64 (Linux, glibc ≥ 2.38).** PyPI does not accept any loongarch64 platform tag yet, so the `manylinux_2_38_loongarch64` wheels (CPython 3.9–3.13) are attached to the GitHub Release only, never uploaded to PyPI. They are verified under QEMU user-mode emulation only (no real-hardware testing, no performance numbers). Install one from its release URL; pick the file that matches your Python version and the release tag:
+**LoongArch64 (Linux, glibc ≥ 2.38).** PyPI does not accept any loongarch64 platform tag yet, so the `manylinux_2_38_loongarch64` wheels (CPython 3.9–3.14) are attached to the GitHub Release only, never uploaded to PyPI. They are verified under QEMU user-mode emulation only (no real-hardware testing, no performance numbers). Install one from its release URL; pick the file that matches your Python version and the release tag:
 
 ```bash
 pip install numpy Pillow PyYAML requests tqdm   # or your distro's python3-* packages
-pip install https://github.com/RapidAI/RapidOCRLite/releases/download/v5.0.0a15/rapidocrlite-5.0.0a15-cp312-cp312-manylinux_2_38_loongarch64.whl
+pip install https://github.com/RapidAI/RapidOCRLite/releases/download/v5.0.0a18/rapidocrlite-5.0.0a18-cp312-cp312-manylinux_2_38_loongarch64.whl
 ```
 
 From a checkout of this branch (CMake ≥ 3.20, a C++20 compiler, and the Python dependencies in `pyproject.toml`):
@@ -254,6 +254,27 @@ target_link_libraries(ocr_app PRIVATE RapidOCRLite::rapidocrlite)
 ```
 
 The install prefix contains `librapidocrlite.so` (SONAME `librapidocrlite.so.5`), headers under `include/rapidocrlite/`, and `lib/cmake/RapidOCRLite/RapidOCRLiteConfig.cmake`. Link `RapidOCRLite::static` (`librapidocrlite.a`) for the static library. The old `find_package(ppocr)` / `ppocr::ppocr` / `ppocr::static` names still work as compatibility wrappers. At run time the dynamic loader has to see `librapidocrlite.so.5` (`LD_LIBRARY_PATH` or an rpath).
+
+### 🤖 Agent Skill (Claude Code, Cursor, Codex, ...)
+
+[`skills/rapidocrlite`](skills/rapidocrlite) is an [Agent Skill](https://agentskills.io): `SKILL.md` plus `scripts/ocr.py`, which OCRs images, folders, URLs or PDF pages and prints JSON (text, score and 4-point box per line; word boxes with `--word-box`). Agents that support skills use it when asked to read text from an image or a scan.
+
+```bash
+pip install --pre rapidocrlite
+rapidocr skill install     # ~/.agents/skills (Codex, Cursor, Gemini CLI, Copilot, ...) + ~/.claude/skills if Claude Code is installed
+```
+
+`--agent claude-code` (repeatable; `rapidocr skill agents` lists the names) installs for chosen agents only, `--project [DIR]` installs into `DIR/.agents/skills` (and `DIR/.claude/skills` when `DIR/.claude` exists), `--target DIR` into any skills folder. `rapidocr skill uninstall` removes the copies; `python -m rapidocr.skill` is the same command. Run `install` again after upgrading. The `skill` command ships in 5.0.0a17.
+
+Without the `skill` command, fetch the two files directly (the script still needs `pip install --pre rapidocrlite`):
+
+```bash
+npx skills add RapidAI/RapidOCRLite
+# or
+d=~/.claude/skills/rapidocrlite && mkdir -p $d/scripts \
+  && curl -fsSL https://raw.githubusercontent.com/RapidAI/RapidOCRLite/main/skills/rapidocrlite/SKILL.md -o $d/SKILL.md \
+  && curl -fsSL https://raw.githubusercontent.com/RapidAI/RapidOCRLite/main/skills/rapidocrlite/scripts/ocr.py -o $d/scripts/ocr.py
+```
 
 ### 📋 Usage
 
@@ -410,6 +431,30 @@ options.backend = rpocr::Backend::metal;  // rpocr::MetalAvailable() reports sup
 
 In C, set `RPOCR_BACKEND_METAL`; `rpocr_metal_available()` reports support. Without Metal (other platforms, a build without it, `PPOCR_DISABLE_METAL=1`) all three fall back to CPU and do not fail. The driver is chosen once per process: Metal and Vulkan do not mix in one process. `ppocr_metal_check` compares Metal to CPU and runs a multithreaded determinism check; `tests/run_metal_macos.sh` runs it under Metal API validation (`MTL_DEBUG_LAYER=1`).
 
+### 🔤 Word and character boxes (`return_word_box`, `return_single_char_box`)
+
+Ported from rapidocr main (`cal_rec_boxes.py`: `CTCLabelDecode.get_word_info` + `CalRecBoxes`); `word_results` has the same format as main. `return_word_box=True` gives English/number runs as words and CJK as single characters; adding `return_single_char_box=True` gives one box per character. Available on CPU (AVX-512 / AVX2 / NEON), hybrid, Vulkan, Metal, `model_type="lite"`, the C/C++ API and Java. CI (`word-box-parity.yml`) requires the same words and integer boxes as main, and hybrid, Metal and the strict Vulkan GPU-only graph to equal the CPU run exactly; the lite model has no main counterpart and is checked for sane geometry and C/Python agreement.
+
+```python
+from rapidocr import RapidOCR
+
+engine = RapidOCR()
+result = engine("hello.png", return_word_box=True)            # or params={"Global.return_word_box": True}
+for line in result.word_results:                               # one tuple per kept line
+    for word, conf, box in line:                               # box: [[x, y]] * 4, integer pixels
+        print(word, conf, box)
+
+chars = engine("hello.png", return_word_box=True, return_single_char_box=True)
+```
+
+With `use_det=False` the result is main's `TextRecOutput` whose `word_results` holds a `WordInfo` per line. `vis()` does not draw word boxes.
+
+- C: `rpocr_result_words(result, i, single_char, &words)` (release with `rpocr_words_free`); the raw per-character CTC data is `rpocr_result_chars(result, i, &chars)`. C++: `rpocr::WordBoxes(line, single_char)`.
+- Java: `TextLine.words()` (return_word_box), `TextLine.charBoxes()` (return_single_char_box), `TextLine.words(boolean)`; each `Word` has `text()`, `confidence()`, `box()` (4×2 int). See [`java/README.md`](java/README.md).
+- `PPOCR_VULKAN_DEVICE_FRONTEND=1` / `PPOCR_METAL_DEVICE_FRONTEND=1` restore the old all-GPU route (device resize, axis-aligned crops): faster, but not bit-exact with CPU (word edges can move by a few CTC columns). `PPOCR_FORCE_ISA=avx2` gives main's AVX2 result on an AVX-512 machine (see the accuracy section).
+
+Details: [`docs/API.md`](docs/API.md#word-and-character-boxes-return_word_box-5000a15).
+
 ### 🔄 Text-line orientation (`use_cls`, on by default)
 
 Like rapidocr main, the engine classifies every detected line as 0° or 180° between detection and recognition and turns upside-down lines before reading them. `Global.use_cls` is `true` by default; the first run downloads `ch_ppocr_mobile_v2.0_cls_mobile.onnx` (PP-OCRv4 `Cls`, 0.6 MB) into `Global.model_root_dir`, the same way as the det/rec models.
@@ -423,9 +468,9 @@ Turn it off:
 - Environment: `PPOCR_USE_CLS=0` (Python, C, C++ and Java; `1` forces it on).
 - C: `opts.use_cls = 0` (appended `rpocr_options` fields; see [`docs/API.md`](docs/API.md)). C/C++/Java classify only when a classifier model is given (`cls_model`, `OcrOptions.clsModel(...)`, or `PPOCR_CLS_MODEL`).
 
-`use_det=False, use_rec=False, use_cls=True` returns `TextClsOutput` (`img_list`, `cls_res`) as on main. The classifier runs on the CPU, hybrid and Metal backends; the strict Vulkan GPU-only graph and `model_type="lite"` do not classify (logged once).
+`use_det=False, use_rec=False, use_cls=True` returns `TextClsOutput` (`img_list`, `cls_res`) as on main. The classifier runs on the CPU, hybrid, Metal and strict Vulkan GPU-only backends; `model_type="lite"` and the legacy device routes (`PPOCR_*_DEVICE_FRONTEND=1`) do not classify (logged once).
 
-Speed: on the first 100 SWHL det pages (GitHub Actions runners, PP-OCRv6 small, per-page median of 3 interleaved runs) the classifier adds 9.1 ms per page on x86 AVX-512 (403.7 → 412.8 ms, +2.2%; AVX2 +12.2 ms, +3.1%) and 19.2 ms on macOS arm64 NEON (511.7 → 530.9 ms, +3.8%; the macOS runner is noisy); one classifier call on a single crop takes 2.10 ms (x86) / 3.19 ms (arm64). Before the classifier graph fusions the same runs measured +19.2 ms (x86) and 2.65 ms per rec crop (now 1.59 ms). Turn it off when your text is never upside down. Accuracy on the SWHL sets is identical to rapidocr main with cls on (det H-mean 0.8492; rec exact 0.8387, char 0.9516) and off (0.8492; 0.8419, 0.9515); cls labels match main on all 310 rec crops on AVX-512, AVX2 and scalar.
+Speed: on the first 100 SWHL det pages (GitHub Actions runners, PP-OCRv6 small, per-page median of 3 interleaved runs) the classifier adds 9.1 ms per page on x86 AVX-512 (403.7 → 412.8 ms, +2.2%; AVX2 +12.2 ms, +3.1%) and 19.2 ms on macOS arm64 NEON (511.7 → 530.9 ms, +3.8%; the macOS runner is noisy); one classifier call on a single crop takes 2.10 ms (x86) / 3.19 ms (arm64). Before the classifier graph fusions the same runs measured +19.2 ms (x86) and 2.65 ms per rec crop (now 1.59 ms). On an Apple M4 (NEON) the classifier costs about 2.4–3.8 ms per page. Turn it off when your text is never upside down. Accuracy on the SWHL sets is identical to rapidocr main with cls on (det H-mean 0.8492; rec exact 0.8387, char 0.9516) and off (0.8492; 0.8419, 0.9515); cls labels match main on all 310 rec crops on AVX-512, AVX2 and scalar.
 
 ### ⚙️ Configuration
 
@@ -465,9 +510,9 @@ keep the same names. `result.txts`, `result.scores`, `result.boxes`, `result.ela
 | --- | --- |
 | ONNX Runtime, OpenVINO, Paddle, PyTorch, TensorRT, MNN | Built-in PP-OCRv6 interpreter. `EngineType.ONNXRUNTIME` and `EngineType.PPOCR_CPP` both select it. Other engine names raise `NotImplementedError`. |
 | PP-OCRv4 and PP-OCRv5 model zoo | PP-OCRv6 ONNX detector and recognizer. |
-| Angle classifier (`use_cls=True` by default) | Same: on by default, same model, preprocessing and threshold; output equals main on the accuracy sets (see `tools/cls_parity`). Not run by the strict Vulkan GPU-only graph or the lite model. |
+| Angle classifier (`use_cls=True` by default) | Same: on by default, same model, preprocessing and threshold; output equals main on the accuracy sets (see `tools/cls_parity`). Runs on CPU, hybrid, Metal and strict Vulkan GPU-only; not with the lite model or the legacy device routes. |
 | `use_det=False` or `use_rec=False` | Supported as on 3.x: `use_rec=False` returns `TextDetOutput` (boxes, DB scores); `use_det=False` returns `TextRecOutput` for the whole image. All three of use_det/use_cls/use_rec False raises `RapidOCRError`; use_cls alone returns `TextClsOutput`. These modes run on the CPU graph, also with `backend: metal` (Metal keeps the full pipeline); the strict Vulkan GPU backend rejects them. Per-call arguments are stored on the engine and stay in effect for later calls, as in rapidocr 3.x main. |
-| Word and character boxes | `return_word_box` / `return_single_char_box` give main's `word_results` (`(word, conf, box)` per line; one entry per character with `return_single_char_box`; `use_det=False` returns main's `WordInfo`). Same words and integer boxes as main on its word-box test pages and the SWHL sets (see `tools/word_parity`). Every backend computes them the same way (per-character CTC step and probability plus the crop geometry): CPU, hybrid and Metal match main; the strict Vulkan GPU-only graph (axis-aligned crops) and the lite model (its own recognizer) are checked against CPU (see docs/API.md). `vis()` does not draw them. |
+| Word and character boxes | `return_word_box` / `return_single_char_box` give main's `word_results` (`(word, conf, box)` per line; one entry per character with `return_single_char_box`; `use_det=False` returns main's `WordInfo`). Same words and integer boxes as main on its word-box test pages and the SWHL sets (see `tools/word_parity`). Every backend computes them the same way (per-character CTC step and probability plus the crop geometry): CPU, hybrid, Metal and the strict Vulkan GPU-only graph match main (GPU backends checked to equal CPU exactly); the lite model (its own recognizer) is checked against CPU (see docs/API.md). `vis()` does not draw them. |
 | `elapse_list` is `[det, cls, rec]` | `[None, None, total]`. An empty page is `RapidOCROutput()` (`boxes` / `txts` / `img` are `None`). |
 | `vis()` draws with OpenCV in BGR | `vis()` draws with Pillow and returns RGB. |
 | `EngineConfig` CUDA, OpenVINO, TensorRT, MNN, … | Those keys load and can be read. They are not applied. Vulkan keys above are applied. |
@@ -478,11 +523,10 @@ There is no 4.x tag in this repository. Details and the C ABI are in [`docs/API.
 
 ### ⚠️ Known limits
 
-- The orientation classifier does not run in the strict GPU-only (Vulkan) / Metal graphs or with `model_type="lite"`.
-- No per-word or per-character boxes. `word_results` stays empty.
-- The native engine runs PP-OCRv6 ONNX graphs. PP-OCRv4 / v5 files are not executed.
-- GPU-only mode has no CPU neural fallback. Hybrid stays on CPU unless `PPOCR_ENABLE_HYBRID_GPU_GRAPH` is set.
-- Published wheels do not contain Vulkan shaders.
+- `model_type="lite"` has no orientation classifier (`use_cls` is ignored, with a warning). The legacy all-device routes (`PPOCR_VULKAN_DEVICE_FRONTEND=1` / `PPOCR_METAL_DEVICE_FRONTEND=1`) skip it too; the default CPU, hybrid, Metal and strict Vulkan GPU-only paths run it.
+- Detection and recognition run PP-OCRv6 ONNX graphs only; `Det/Rec.ocr_version` other than PP-OCRv6 raises `NotImplementedError`. (The orientation classifier uses main's PP-OCRv4 / PP-OCRv5 cls models.)
+- Strict GPU-only (`gpu_only`) has no CPU neural fallback: Vulkan errors are raised, and `use_det=False` / `use_rec=False` are refused. Hybrid runs the networks on the CPU plus qualified Vulkan segments; the whole det/rec graph goes to Vulkan only with `PPOCR_ENABLE_HYBRID_GPU_GRAPH` set (and not while the classifier runs).
+- Linux wheels (x86_64, aarch64, loongarch64) are built without Vulkan shaders; Windows wheels embed them and macOS wheels embed Metal. For Vulkan on Linux, build from source or use the C/C++ SDK.
 
 ### 📚 Documentation
 

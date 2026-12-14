@@ -1,6 +1,6 @@
 [package]
 name = "kaixin-core"
-version = "2026.1213.1828"
+version = "2026.1214.1310"
 edition = "2021"
 rust-version = "1.99"
 license = "Apache-2.0"

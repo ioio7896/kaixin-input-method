@@ -119,22 +119,6 @@ fn finish_captured_screenshot(
         };
         return save_screenshot_image(&captured.image, &destination, format, trace).map(|()| true);
     }
-    if captured.action == screenshot_region_selector::RegionAction::Annotate {
-        let destination = trace.measure("save_prepare", next_temporary_screenshot_path)?;
-        save_screenshot_image(
-            &captured.image,
-            &destination,
-            image::ImageFormat::Png,
-            trace,
-        )?;
-        trace.measure("annotate_launch", || {
-            Command::new("mspaint.exe")
-                .arg(&destination)
-                .spawn()
-                .map_err(|err| format!("打开画图标注失败：{err}"))
-        })?;
-        return Ok(true);
-    }
     if captured.action == screenshot_region_selector::RegionAction::Pin {
         pinned_screenshot::spawn(captured.image.clone(), trace);
         return Ok(true);
@@ -166,9 +150,10 @@ fn finish_captured_screenshot(
     let mut persistent = false;
     let mut errors = Vec::new();
 
+    let mut encoded_png = None;
     let copy_status = if !prefs.copy_after_capture {
         "disabled"
-    } else if let Err(err) = copy_image_to_clipboard(&captured.image, trace) {
+    } else if let Err(err) = copy_and_retain_png(&captured.image, trace, &mut encoded_png) {
         errors.push(err);
         "failed"
     } else {
@@ -177,7 +162,13 @@ fn finish_captured_screenshot(
 
     if needs_handoff_path {
         if prefs.auto_save {
-            match save_automatic_screenshot(&captured.image, prefs, action_target, trace) {
+            match save_automatic_screenshot_cached(
+                &captured.image,
+                prefs,
+                action_target,
+                trace,
+                encoded_png.as_deref(),
+            ) {
                 Ok(destination) => {
                     persistent = true;
                     if let Some(dir) = prefs
@@ -200,11 +191,12 @@ fn finish_captured_screenshot(
             match trace
                 .measure("save_prepare", next_temporary_screenshot_path)
                 .and_then(|destination| {
-                    save_screenshot_image(
+                    save_screenshot_image_cached(
                         &captured.image,
                         &destination,
                         image::ImageFormat::Png,
                         trace,
+                        encoded_png.as_deref(),
                     )
                     .map(|()| destination)
                 }) {
@@ -302,11 +294,21 @@ fn save_screenshot_image(
     format: image::ImageFormat,
     trace: ScreenshotTrace,
 ) -> Result<(), String> {
+    save_screenshot_image_cached(image, path, format, trace, None)
+}
+
+fn save_screenshot_image_cached(
+    image: &image::RgbaImage,
+    path: &Path,
+    format: image::ImageFormat,
+    trace: ScreenshotTrace,
+    cached_png: Option<&[u8]>,
+) -> Result<(), String> {
     let dir = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut pending = encode_screenshot_file(image, dir, format, trace)?;
+    let mut pending = encode_screenshot_file(image, dir, format, trace, cached_png)?;
     trace.measure("save_publish", || {
         pending
             .publish(path, true)
@@ -367,6 +369,7 @@ fn encode_screenshot_file(
     dir: &Path,
     format: image::ImageFormat,
     trace: ScreenshotTrace,
+    cached_png: Option<&[u8]>,
 ) -> Result<PendingScreenshotFile, String> {
     trace.measure("save_encode_write", || {
         let (pending, output) = PendingScreenshotFile::create(dir)
@@ -376,7 +379,10 @@ fn encode_screenshot_file(
             image::ImageFormat::Jpeg => {
                 image::codecs::jpeg::JpegEncoder::new(&mut output).encode_image(image)
             }
-            image::ImageFormat::Png => encode_screenshot_png(image, &mut output),
+            image::ImageFormat::Png => match cached_png {
+                Some(bytes) => output.write_all(bytes).map_err(image::ImageError::IoError),
+                None => encode_screenshot_png(image, &mut output),
+            },
             _ => return Err("截图仅支持 PNG 和 JPG。".to_string()),
         };
         encoded.map_err(|err| format!("编码截图失败：{err}"))?;
@@ -388,14 +394,28 @@ fn encode_screenshot_file(
 }
 
 fn copy_image_to_clipboard(image: &image::RgbaImage, trace: ScreenshotTrace) -> Result<(), String> {
-    let (png, dibv5) = trace.measure("clipboard_encode", || {
+    copy_and_retain_png(image, trace, &mut None)
+}
+
+// The cached bytes belong only to this capture. Preserve them even if the
+// Windows clipboard is busy or the DIB fallback cannot be prepared.
+fn copy_and_retain_png(
+    image: &image::RgbaImage,
+    trace: ScreenshotTrace,
+    cached: &mut Option<Vec<u8>>,
+) -> Result<(), String> {
+    let dibv5 = trace.measure("clipboard_encode", || {
         let mut png = Vec::new();
         encode_screenshot_png(image, &mut png)
             .map_err(|err| format!("编码剪贴板 PNG 失败：{err}"))?;
-        Ok::<_, String>((png, encode_clipboard_dibv5(image)?))
+        *cached = Some(png);
+        encode_clipboard_dibv5(image)
     })?;
     trace.measure("clipboard_write", || {
-        write_screenshot_formats_to_clipboard(&png, &dibv5)
+        write_screenshot_formats_to_clipboard(
+            cached.as_deref().ok_or("没有可复制的 PNG 数据")?,
+            &dibv5,
+        )
     })
 }
 

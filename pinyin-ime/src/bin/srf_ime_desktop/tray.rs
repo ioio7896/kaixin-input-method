@@ -2618,7 +2618,7 @@ mod win {
             }));
         }
 
-        let selected = screenshot_region_selector::select_region_action_controlled(
+        let selected = screenshot_region_selector::select_edited_region(
             &frame,
             selector_options,
             &session.cancellation,
@@ -2631,12 +2631,15 @@ mod win {
                 format!("自定义框选界面失败：{err}")
             }
         })?;
-        let Some((selected, action)) = selected else {
+        let Some((selected, action, edited)) = selected else {
             return Ok(ScreenshotCaptureResult::Cancelled);
         };
-        let image = session
-            .trace
-            .measure("crop", || screenshot_capture::crop(&frame, selected))?;
+        let image = match edited {
+            Some(image) => image,
+            None => session
+                .trace
+                .measure("crop", || screenshot_capture::crop(&frame, selected))?,
+        };
         runtime_log::log_screenshot_health(
             "screenshot_capture_health",
             format!(
@@ -2916,11 +2919,22 @@ mod win {
         }
     }
 
+    #[cfg(test)]
     fn save_automatic_screenshot(
         image: &image::RgbaImage,
         prefs: &ScreenshotPrefs,
         target_hwnd: HWND,
         trace: ScreenshotTrace,
+    ) -> Result<PathBuf, String> {
+        save_automatic_screenshot_cached(image, prefs, target_hwnd, trace, None)
+    }
+
+    fn save_automatic_screenshot_cached(
+        image: &image::RgbaImage,
+        prefs: &ScreenshotPrefs,
+        target_hwnd: HWND,
+        trace: ScreenshotTrace,
+        cached_png: Option<&[u8]>,
     ) -> Result<PathBuf, String> {
         let captured_at = Local::now().fixed_offset();
         let overwrite = prefs.conflict_strategy == "overwrite";
@@ -2954,7 +2968,7 @@ mod win {
         } else {
             image::ImageFormat::Png
         };
-        let mut output = encode_screenshot_file(image, &output_dir, format, trace)?;
+        let mut output = encode_screenshot_file(image, &output_dir, format, trace, cached_png)?;
         trace.measure("save_publish", || {
             let stem_for = |index| {
                 render_screenshot_name_pattern_at(
@@ -3498,7 +3512,17 @@ mod win {
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{BS_OWNERDRAW, WS_CLIPCHILDREN};
 
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, ReleaseCapture, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+            MOD_SHIFT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetLayeredWindowAttributes, CS_DBLCLKS, GWL_EXSTYLE, HTCAPTION, LWA_ALPHA,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_HOTKEY,
+            WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WS_EX_TRANSPARENT,
+        };
         const CLASS: &str = "KaixinPinnedScreenshot_v1";
+        const RESTORE_PIN: i32 = 0x4b19;
         const ID_COPY: usize = 2101;
         const ID_SAVE: usize = 2102;
         const ID_OCR: usize = 2103;
@@ -3514,6 +3538,7 @@ mod win {
         }
 
         struct PendingAction {
+            edited: Receiver<image::RgbaImage>,
             action: RegionAction,
             receiver: Receiver<Result<bool, String>>,
         }
@@ -3554,6 +3579,8 @@ mod win {
             workers: Vec<thread::JoinHandle<()>>,
         }
         struct State {
+            opacity: u8,
+            pass_key: Option<u32>,
             theme: Option<UiPalette>,
             image: Arc<image::RgbaImage>,
             trace: ScreenshotTrace,
@@ -3650,7 +3677,7 @@ mod win {
                 .as_ref()
                 .map(|_| "截图结果".to_string())
                 .unwrap_or_else(|| {
-                    "固定截图 · 拖动边框缩放 · Ctrl+C 复制 · 关闭取消固定".to_string()
+                    "固定截图 · 滚轮缩放 · Ctrl+滚轮透明度 · Ctrl+T 穿透".to_string()
                 });
             let title = wide(&title_text);
             let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -3660,14 +3687,21 @@ mod win {
                 lpszClassName: class.as_ptr(),
                 hCursor: unsafe { LoadCursorW(0, IDC_ARROW) },
                 hbrBackground: unsafe { GetSysColorBrush(COLOR_WINDOW) },
-                style: CS_HREDRAW | CS_VREDRAW,
+                style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
                 ..unsafe { zeroed() }
             };
             unsafe { RegisterClassW(&wc) };
             let style = UiDesignStyle::from_config(&pinyin_ime::tool_prefs::ui_design_style());
             let theme = (style == UiDesignStyle::LinearDark && !unsafe { high_contrast_enabled() })
-                .then(|| UiPalette::for_style(style, pinyin_ime::tool_prefs::ui_theme_preference() == "dark"));
+                .then(|| {
+                    UiPalette::for_style(
+                        style,
+                        pinyin_ime::tool_prefs::ui_theme_preference() == "dark",
+                    )
+                });
             let mut state = Box::new(State {
+                opacity: 255,
+                pass_key: None,
                 theme,
                 image,
                 trace,
@@ -3687,7 +3721,9 @@ mod win {
                     if is_result {
                         WS_EX_TOOLWINDOW
                     } else {
-                        WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+                        WS_EX_TOPMOST
+                            | WS_EX_TOOLWINDOW
+                            | windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_LAYERED
                     },
                     class.as_ptr(),
                     title.as_ptr(),
@@ -3716,6 +3752,9 @@ mod win {
                     ] {
                         DwmSetWindowAttribute(hwnd, attribute, (&color as *const u32).cast(), 4);
                     }
+                }
+                if !is_result {
+                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
                 }
                 let show = if is_result && ACTIVE_SCREENSHOT.lock().unwrap().is_some() {
                     SW_SHOWNOACTIVATE
@@ -3767,7 +3806,7 @@ mod win {
                 RegionAction::SaveAs => "正在另存，可继续截图",
                 RegionAction::Copy => "正在复制图片",
                 RegionAction::Ocr => "正在启动 OCR",
-                RegionAction::Annotate => "正在准备画图",
+                RegionAction::Annotate => "正在标注，应用后可复制或另存",
                 RegionAction::Pin => "正在固定图片",
                 RegionAction::Configured => "正在处理截图，可继续截图",
             }
@@ -3779,10 +3818,11 @@ mod win {
                     RegionAction::SaveAs => "图片已保存",
                     RegionAction::Copy => "图片已复制",
                     RegionAction::Ocr => "OCR 已启动",
-                    RegionAction::Annotate => "已在画图中打开",
+                    RegionAction::Annotate => "标注已应用到预览，请复制或另存",
                     RegionAction::Pin => "图片已固定",
                     RegionAction::Configured => "截图处理完成",
                 },
+                Ok(false) if action == RegionAction::Annotate => "图片未修改",
                 Ok(false) => "已取消另存，图片仍保留",
                 Err(error) => return (format!("操作失败，可重试：{error}"), true),
             };
@@ -3860,7 +3900,14 @@ mod win {
             let mut captured = actions.captured.clone();
             captured.action = action;
             let target = actions.target;
+            let (send_image, edited) = mpsc::channel();
             let job = spawn_action_job(move || {
+                if action == RegionAction::Annotate {
+                    let result = screenshot_region_selector::edit_screenshot(&captured.image)
+                        .map(|image| image.is_some_and(|image| send_image.send(image).is_ok()))
+                        .map_err(|err| err.to_string());
+                    return (result, None);
+                }
                 let stage = captured.trace.stage("output_prepare");
                 let prefs = prefs.unwrap_or_else(screenshot_prefs);
                 stage.finish("ok");
@@ -3869,7 +3916,11 @@ mod win {
             match job {
                 Ok(ActionJob { worker, receiver }) => {
                     stage.finish("ok");
-                    actions.pending.push(PendingAction { action, receiver });
+                    actions.pending.push(PendingAction {
+                        action,
+                        receiver,
+                        edited,
+                    });
                     if actions.wait_for_workers {
                         actions.workers.retain(|worker| !worker.is_finished());
                         actions.workers.push(worker);
@@ -3891,6 +3942,7 @@ mod win {
             let Some(actions) = ptr.as_mut().and_then(|state| state.actions.as_mut()) else {
                 return;
             };
+            let mut updated = None;
             let mut completed = None;
             actions.pending.retain(|job| {
                 let result = match job.receiver.try_recv() {
@@ -3898,6 +3950,9 @@ mod win {
                     Err(TryRecvError::Empty) => return true,
                     Err(TryRecvError::Disconnected) => Err("截图后台操作已中断。".to_string()),
                 };
+                if let Ok(image) = job.edited.try_recv() {
+                    updated = Some(image);
+                }
                 let status = completed_status(job.action, result);
                 if status.1 || completed.as_ref().is_none_or(|(_, failed)| !failed) {
                     completed = Some(status);
@@ -3906,6 +3961,16 @@ mod win {
             });
             if actions.pending.is_empty() {
                 KillTimer(hwnd, RESULT_TIMER_ID);
+            }
+            if let Some(image) = updated {
+                let image = Arc::new(image);
+                actions.captured.image = image.clone();
+                let state = &mut *ptr;
+                state.image = image;
+                for (target, p) in state.pixels.chunks_exact_mut(4).zip(state.image.pixels()) {
+                    target.copy_from_slice(&[p[2], p[1], p[0], 255]);
+                }
+                windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
             }
             if let Some((status, failed)) = completed {
                 refresh_action_buttons(ptr);
@@ -3996,6 +4061,91 @@ mod win {
             RestoreDC(dc, saved);
         }
 
+        unsafe fn toggle_pass(hwnd: HWND, ptr: *mut State) {
+            let enable = (*ptr).pass_key.is_none();
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let flag = WS_EX_TRANSPARENT as isize;
+            if enable {
+                let Some(key) = (1u32..=9).find(|n| {
+                    RegisterHotKey(
+                        hwnd,
+                        RESTORE_PIN,
+                        MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+                        0x30 + *n,
+                    ) != 0
+                }) else {
+                    show_error_message("无法注册恢复贴图快捷键，未开启穿透。");
+                    return;
+                };
+                (*ptr).pass_key = Some(key);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | flag);
+                if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & flag == 0 {
+                    UnregisterHotKey(hwnd, RESTORE_PIN);
+                    (*ptr).pass_key = None;
+                    show_error_message("无法开启贴图穿透。");
+                    return;
+                }
+                SetWindowTextW(
+                    hwnd,
+                    wide(&format!("Ctrl+Alt+Shift+{key} 恢复 · 已穿透")).as_ptr(),
+                );
+            } else {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !flag);
+                if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & flag != 0 {
+                    return;
+                }
+                UnregisterHotKey(hwnd, RESTORE_PIN);
+                (*ptr).pass_key = None;
+                SetWindowTextW(hwnd, wide("固定截图 · 已恢复 · Ctrl+T 穿透").as_ptr());
+            }
+            SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
+            );
+        }
+
+        unsafe fn resize_pin(hwnd: HWND, ptr: *mut State, factor: f64) {
+            use windows_sys::Win32::Graphics::Gdi::{
+                GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            };
+            use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+            let mut client: RECT = zeroed();
+            let mut outer: RECT = zeroed();
+            let mut info: MONITORINFO = zeroed();
+            info.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetClientRect(hwnd, &mut client) == 0
+                || GetWindowRect(hwnd, &mut outer) == 0
+                || GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info)
+                    == 0
+            {
+                return;
+            }
+            let (iw, ih) = ((*ptr).width as f64, (*ptr).height as f64);
+            let scale = if factor == 0.0 {
+                1.0
+            } else {
+                factor * (client.right as f64 / iw).min(client.bottom as f64 / ih)
+            };
+            let work = info.rcWork;
+            let border_x = outer.right - outer.left - client.right;
+            let border_y = outer.bottom - outer.top - client.bottom;
+            let max = ((work.right - work.left - border_x) as f64 / iw)
+                .min((work.bottom - work.top - border_y) as f64 / ih);
+            let scale = scale.max(64.0 / iw.max(ih)).min(max).max(0.0);
+            let width = ((iw * scale).round() as i32).max(110) + border_x;
+            let height = ((ih * scale).round() as i32).max(40) + border_y;
+            let x = ((outer.left + outer.right - width) / 2)
+                .clamp(work.left, (work.right - width).max(work.left));
+            let y = ((outer.top + outer.bottom - height) / 2)
+                .clamp(work.top, (work.bottom - height).max(work.top));
+            SetWindowPos(hwnd, 0, x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+
         unsafe extern "system" fn window_proc(
             hwnd: HWND,
             message: u32,
@@ -4007,6 +4157,62 @@ mod win {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
             }
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut State;
+            if ptr.as_ref().is_some_and(|s| s.actions.is_none()) {
+                match message {
+                    WM_MOUSEWHEEL => {
+                        let delta = (wparam >> 16) as i16;
+                        if delta == 0 {
+                            return 0;
+                        }
+                        if GetKeyState(i32::from(VK_CONTROL)) < 0 {
+                            let opacity = (i32::from((*ptr).opacity)
+                                + if delta > 0 { 25 } else { -25 })
+                            .clamp(55, 255) as u8;
+                            if SetLayeredWindowAttributes(hwnd, 0, opacity, LWA_ALPHA) != 0 {
+                                (*ptr).opacity = opacity;
+                                SetWindowTextW(
+                                    hwnd,
+                                    wide(&format!(
+                                        "固定截图 · 不透明度 {}% · Ctrl+T 穿透",
+                                        opacity as u32 * 100 / 255
+                                    ))
+                                    .as_ptr(),
+                                );
+                            }
+                        } else {
+                            resize_pin(hwnd, ptr, if delta > 0 { 1.12 } else { 1.0 / 1.12 });
+                        }
+                        return 0;
+                    }
+                    WM_LBUTTONDOWN => {
+                        ReleaseCapture();
+                        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, lparam);
+                        return 0;
+                    }
+                    WM_LBUTTONDBLCLK => {
+                        resize_pin(hwnd, ptr, 0.0);
+                        return 0;
+                    }
+                    WM_KEYDOWN if wparam == 27 => {
+                        DestroyWindow(hwnd);
+                        return 0;
+                    }
+                    WM_KEYDOWN if wparam == 0x54 && GetKeyState(i32::from(VK_CONTROL)) < 0 => {
+                        if lparam & (1 << 30) == 0 {
+                            toggle_pass(hwnd, ptr);
+                        }
+                        return 0;
+                    }
+                    WM_HOTKEY if wparam == RESTORE_PIN as usize && (*ptr).pass_key.is_some() => {
+                        toggle_pass(hwnd, ptr);
+                        return 0;
+                    }
+                    WM_NCDESTROY if (*ptr).pass_key.is_some() => {
+                        UnregisterHotKey(hwnd, RESTORE_PIN);
+                    }
+                    _ => {}
+                }
+            }
             match message {
                 WM_KEYDOWN if wparam == 0x43 && GetKeyState(i32::from(VK_CONTROL)) < 0 => {
                     if let Some(state) = ptr.as_ref() {
@@ -4061,7 +4267,7 @@ mod win {
                             (ID_COPY, "复制(&C)"),
                             (ID_SAVE, "另存(&S)"),
                             (ID_OCR, "OCR(&O)"),
-                            (ID_ANNOTATE, "画图(&A)"),
+                            (ID_ANNOTATE, "标注(&A)"),
                             (ID_PIN, "固定(&P)"),
                             (ID_CLOSE, "关闭(&X)"),
                         ];
@@ -4101,7 +4307,7 @@ mod win {
                     info.ptMinTrackSize.y = 260 * dpi / 96;
                     0
                 }
-                WM_DPICHANGED if ptr.as_ref().is_some_and(|state| state.actions.is_some()) => {
+                WM_DPICHANGED if lparam != 0 => {
                     let dpi = (wparam & 0xffff) as u32;
                     if let Some(actions) = ptr.as_mut().and_then(|state| state.actions.as_mut()) {
                         update_fonts(actions, dpi);
@@ -4388,12 +4594,14 @@ pub(super) fn run() {
         }
         return;
     }
-    std::thread::spawn(||{
+    std::thread::spawn(|| {
         use pinyin_ime::external_translation as hy;
-        let prefs=hy::TranslationPrefs::load();
-        if prefs.performance=="fast" {
-            let _=hy::engine_command("performance","fast");
-        } else if hy::continuous_translate_enabled(){hy::preload_translator_async();}
+        let prefs = hy::TranslationPrefs::load();
+        if prefs.performance == "fast" {
+            let _ = hy::engine_command("performance", "fast");
+        } else if hy::continuous_translate_enabled() {
+            hy::preload_translator_async();
+        }
     });
     win::run();
 }

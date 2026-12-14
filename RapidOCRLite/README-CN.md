@@ -198,7 +198,7 @@
 
 ```text
 1. RapidoCRLite 部署说明/ Deployment Notes v5.0
-2. 1. 安装:执行 pip install rapidocrlite即可，无需ONNX Runtime、OpenCV或PaddlePaddle；Python 3.9-3.13 均受支持。
+2. 1. 安装:执行 pip install rapidocrlite即可，无需ONNX Runtime、OpenCV或PaddlePaddle；Python 3.9-3.14 均受支持。
 3. 2. 线程：通过环境变量 PPOCR_BENCH_THREADS=4 设置推理线程数；在 Apple M4 上可设置 PPOCR_INDRA_METAL=2 启用Metal GP
 4. U。
 5. 3. 模型选择:Det.model_type 与 Rec.model_type设为"lite"即使用内置 lite 模型，权重许可证见 models/lite/LICENSE(OpenRAIL-
@@ -215,7 +215,7 @@
 
 ```text
 1. RapidOCRLite 部署说明/ Deployment Notes v5.0
-2. 1. 安装：执行 pip install rapidocrlite 即可，无需 ONNX Runtime、OpenCV 或 PaddlePaddle，Python 3.9-3.13 均受支持。
+2. 1. 安装：执行 pip install rapidocrlite 即可，无需 ONNX Runtime、OpenCV 或 PaddlePaddle，Python 3.9-3.14 均受支持。
 3. 2. 线程：通过环境变量 PPOCR_BENCH_THREADS=4 设置推理线程数；在 Apple M4 上可设置 PPOCR_INDRA_METAL=2 启用 Metal GP
 4. Ue
 5. 3. 模型选择：Det.model_type 与 Rec.model_type 设为 "lite” 即使用内置 lite 模型，权重许可证见 models/lite/LICENSE（OpenRAIL-
@@ -470,7 +470,7 @@ RapidOCR 是面向小模型、离线部署的开源 OCR。5.x 保留 3.x 应用�
 
 - C++ PP-OCRv6 检测与识别。库不链接 ONNX Runtime、Paddle Inference 或 OpenCV。
 - 同一个二进制在运行时分派到 AVX-512、AVX2+FMA 或 AArch64 NEON。`PPOCR_FORCE_ISA=scalar|avx2|avx512|neon` 只选择当前 CPU 合法的路径。只有 AVX2 的机器不会执行 AVX-512 目标文件。
-- LoongArch（loongarch64，Linux）：LSX（la64v1.0 基线）通过 `src/neon_lsx_shim.hpp` 复用 NEON 代码路径；仅当 `getauxval(AT_HWCAP)` 报告 LASX 时才进入 LASX GEMM（FMA、4 行分块）、深度卷积、GELU、CTC argmax、逐元素、融合 ExpandGeluProjectAdd，门控的融合 depthwise+pointwise 3x3/5x5，以及门控的融合 depthwise+ExpandGelu 3x3 内核（`PPOCR_FORCE_ISA=lasx|lsx|scalar`）。用 `cmake/toolchains/loongarch64-linux-gnu.cmake` 交叉编译，只在 QEMU 用户模式下验证（CI 任务 `loongarch64 qemu`：文本与 `expected_cpu_texts.json` 一致，原始分数与 x86 相差约 4e-5 以内；LASX 内核的运算顺序与 LSX 不同，分数与 LSX 可能相差约 1e-6，文本不变）。没有真机性能数据；CI 产出 C/C++ SDK 压缩包，以及只发布到 GitHub Release 的 `manylinux_2_38_loongarch64` CPython 3.9–3.13 wheel（PyPI 不接受 loongarch64 标签）；这些 wheel 在 QEMU（Debian loong64）中做安装和 OCR 测试，文本与 x86 参考结果一致。Java fat jar 也内置 `native/linux-loongarch64/`，同样只在 QEMU（Debian loong64 OpenJDK）中验证，OCR 文本与 x86_64 一致。
+- LoongArch（loongarch64，Linux）：LSX（la64v1.0 基线）通过 `src/neon_lsx_shim.hpp` 复用 NEON 代码路径；仅当 `getauxval(AT_HWCAP)` 报告 LASX 时才进入 LASX GEMM（FMA、4 行分块）、深度卷积、GELU、CTC argmax、逐元素、融合 ExpandGeluProjectAdd，门控的融合 depthwise+pointwise 3x3/5x5，以及门控的融合 depthwise+ExpandGelu 3x3 内核（`PPOCR_FORCE_ISA=lasx|lsx|scalar`）。用 `cmake/toolchains/loongarch64-linux-gnu.cmake` 交叉编译，只在 QEMU 用户模式下验证（CI 任务 `loongarch64 qemu`：文本与 `expected_cpu_texts.json` 一致，原始分数与 x86 相差约 4e-5 以内；LASX 内核的运算顺序与 LSX 不同，分数与 LSX 可能相差约 1e-6，文本不变）。没有真机性能数据；CI 产出 C/C++ SDK 压缩包，以及只发布到 GitHub Release 的 `manylinux_2_38_loongarch64` CPython 3.9–3.14 wheel（PyPI 不接受 loongarch64 标签）；这些 wheel 在 QEMU（Debian loong64）中做安装和 OCR 测试，文本与 x86 参考结果一致。Java fat jar 也内置 `native/linux-loongarch64/`，同样只在 QEMU（Debian loong64 OpenJDK）中验证，OCR 文本与 x86_64 一致。
 - 可选 Vulkan 计算。源码构建在存在 `third_party/Vulkan-Headers` 和 `glslangValidator` 时嵌入 SPIR-V（`PPOCR_ENABLE_VULKAN` 默认 `ON`）。加载器通过 `dlopen` / `LoadLibrary` 打开 `libvulkan.so.1` 或 `vulkan-1.dll`，因此 Vulkan 不是 `DT_NEEDED` 依赖。发布的 wheel 传入 `-DPPOCR_ENABLE_VULKAN=OFF`。
 - C ABI（`include/rapidocrlite/rapidocrlite.h`）、C++ API（`include/rapidocrlite/rapidocrlite.hpp`）和 Python 包 `rapidocr`。Python 用 ctypes 调用 C ABI。
 - Python 调用形式跟随 3.x：`RapidOCR(params={"Section.key": value})`，然后使用 `result.txts`、`result.scores`、`result.boxes`、`result.elapse`、`to_json()`、`to_markdown()` 和 `vis()`。
@@ -597,11 +597,11 @@ pip install --pre RapidOCRLite
 from rapidocr import RapidOCR
 ```
 
-**LoongArch64（Linux，glibc ≥ 2.38）。** PyPI 目前不接受任何 loongarch64 平台标签，所以 `manylinux_2_38_loongarch64` wheel（CPython 3.9–3.13）只附在 GitHub Release 上，不会上传 PyPI。这些 wheel 只在 QEMU 用户模式模拟器中验证过（没有真机测试，也没有性能数据）。从 Release 地址安装，文件名中的 Python 版本和标签按实际情况选择：
+**LoongArch64（Linux，glibc ≥ 2.38）。** PyPI 目前不接受任何 loongarch64 平台标签，所以 `manylinux_2_38_loongarch64` wheel（CPython 3.9–3.14）只附在 GitHub Release 上，不会上传 PyPI。这些 wheel 只在 QEMU 用户模式模拟器中验证过（没有真机测试，也没有性能数据）。从 Release 地址安装，文件名中的 Python 版本和标签按实际情况选择：
 
 ```bash
 pip install numpy Pillow PyYAML requests tqdm   # 或用发行版的 python3-* 包
-pip install https://github.com/RapidAI/RapidOCRLite/releases/download/v5.0.0a15/rapidocrlite-5.0.0a15-cp312-cp312-manylinux_2_38_loongarch64.whl
+pip install https://github.com/RapidAI/RapidOCRLite/releases/download/v5.0.0a18/rapidocrlite-5.0.0a18-cp312-cp312-manylinux_2_38_loongarch64.whl
 ```
 
 在本分支的检出目录安装（需要 CMake ≥ 3.20、C++20 编译器，以及 `pyproject.toml` 里的 Python 依赖）：
@@ -651,6 +651,27 @@ target_link_libraries(ocr_app PRIVATE RapidOCRLite::rapidocrlite)
 ```
 
 安装前缀里有 `librapidocrlite.so`（SONAME `librapidocrlite.so.5`）、`include/rapidocrlite/` 下的头文件，以及 `lib/cmake/RapidOCRLite/RapidOCRLiteConfig.cmake`。静态库目标是 `RapidOCRLite::static`（`librapidocrlite.a`）。旧的 `find_package(ppocr)` / `ppocr::ppocr` / `ppocr::static` 仍可用（兼容包装）。运行时动态加载器必须能找到 `librapidocrlite.so.5`（`LD_LIBRARY_PATH` 或 rpath）。
+
+### 🤖 Agent Skill（Claude Code、Cursor、Codex 等）
+
+[`skills/rapidocrlite`](skills/rapidocrlite) 是一个 [Agent Skill](https://agentskills.io)：`SKILL.md` 加 `scripts/ocr.py`。脚本对图片、文件夹、URL 或 PDF 页做 OCR，输出 JSON（每行的文字、置信度和四点框；`--word-box` 另给单词框）。支持 Skill 的 agent 在需要读取图片或扫描件中的文字时会自动调用它。
+
+```bash
+pip install --pre rapidocrlite
+rapidocr skill install     # 安装到 ~/.agents/skills（Codex、Cursor、Gemini CLI、Copilot 等），检测到 Claude Code 时同时装到 ~/.claude/skills
+```
+
+`--agent claude-code`（可重复；`rapidocr skill agents` 列出可用名称）只装到指定 agent；`--project [DIR]` 装到 `DIR/.agents/skills`（`DIR/.claude` 存在时也装到 `DIR/.claude/skills`）；`--target DIR` 装到任意 skills 目录。`rapidocr skill uninstall` 删除已安装的副本；`python -m rapidocr.skill` 与之等价。升级 rapidocrlite 后重新执行一次 `install`。`skill` 命令从 5.0.0a17 起提供。
+
+不用 `skill` 命令时，可以直接获取这两个文件（脚本运行仍需 `pip install --pre rapidocrlite`）：
+
+```bash
+npx skills add RapidAI/RapidOCRLite
+# 或
+d=~/.claude/skills/rapidocrlite && mkdir -p $d/scripts \
+  && curl -fsSL https://raw.githubusercontent.com/RapidAI/RapidOCRLite/main/skills/rapidocrlite/SKILL.md -o $d/SKILL.md \
+  && curl -fsSL https://raw.githubusercontent.com/RapidAI/RapidOCRLite/main/skills/rapidocrlite/scripts/ocr.py -o $d/scripts/ocr.py
+```
 
 ### 📋 使用
 
@@ -807,6 +828,30 @@ options.backend = rpocr::Backend::metal;  // rpocr::MetalAvailable() 报告是�
 
 C 接口用 `RPOCR_BACKEND_METAL`，`rpocr_metal_available()` 报告是否支持。没有 Metal 时（其他平台、未启用 Metal 的构建、`PPOCR_DISABLE_METAL=1`）三种接口都回退到 CPU，不会失败。驱动按进程选定一次：同一进程里不能混用 Metal 和 Vulkan。`ppocr_metal_check` 对比 Metal 与 CPU 并做多线程确定性检查；`tests/run_metal_macos.sh` 在 Metal API validation（`MTL_DEBUG_LAYER=1`）下运行它。
 
+### 🔤 单词框与单字框（`return_word_box`、`return_single_char_box`）
+
+移植自 rapidocr main 的 `cal_rec_boxes.py`（`CTCLabelDecode.get_word_info` + `CalRecBoxes`），`word_results` 输出格式与 main 完全相同。`return_word_box=True` 时英文/数字连续串按词输出、中日韩文字按单字输出；再加 `return_single_char_box=True` 则每个字符一个框。CPU（AVX-512 / AVX2 / NEON）、hybrid、Vulkan、Metal、`model_type="lite"`、C/C++ API 和 Java 都支持。CI（`word-box-parity.yml`）要求词和整数框与 main 一致，并要求 hybrid、Metal 和严格 Vulkan GPU-only 图与 CPU 结果完全相同；lite 模型在 main 中没有对应实现，CI 校验其几何合理性以及 C/Python 结果一致。
+
+```python
+from rapidocr import RapidOCR
+
+engine = RapidOCR()
+result = engine("hello.png", return_word_box=True)            # 或 params={"Global.return_word_box": True}
+for line in result.word_results:                               # 每个保留的文本行一个元组
+    for word, conf, box in line:                               # box: [[x, y]] * 4，整数像素
+        print(word, conf, box)
+
+chars = engine("hello.png", return_word_box=True, return_single_char_box=True)
+```
+
+`use_det=False` 时与 main 一样返回 `TextRecOutput`，其 `word_results` 每行是一个 `WordInfo`。`vis()` 不绘制单词框。
+
+- C：`rpocr_result_words(result, i, single_char, &words)`（用 `rpocr_words_free` 释放）；原始逐字 CTC 数据用 `rpocr_result_chars(result, i, &chars)`。C++：`rpocr::WordBoxes(line, single_char)`。
+- Java：`TextLine.words()`（return_word_box）、`TextLine.charBoxes()`（return_single_char_box）、`TextLine.words(boolean)`；每个 `Word` 有 `text()`、`confidence()`、`box()`（4×2 整数）。见 [`java/README.md`](java/README.md)。
+- `PPOCR_VULKAN_DEVICE_FRONTEND=1` / `PPOCR_METAL_DEVICE_FRONTEND=1` 恢复旧的全 GPU 路径（设备端缩放、轴对齐裁剪）：更快，但与 CPU 不逐位一致（词边界可能偏几个 CTC 列）。`PPOCR_FORCE_ISA=avx2` 可在 AVX-512 机器上得到 main 的 AVX2 结果（见精度一节）。
+
+详见 [`docs/API.md`](docs/API.md#word-and-character-boxes-return_word_box-5000a15)。
+
 ### 🔄 文本行方向分类（`use_cls`，默认开启）
 
 与 rapidocr main 一致，引擎在检测和识别之间把每个文本行分为 0° 或 180°，倒置的行先旋转再识别。`Global.use_cls` 默认为 `true`；首次运行会把 `ch_ppocr_mobile_v2.0_cls_mobile.onnx`（PP-OCRv4 `Cls`，0.6 MB）下载到 `Global.model_root_dir`，方式与检测/识别模型相同。
@@ -820,9 +865,9 @@ C 接口用 `RPOCR_BACKEND_METAL`，`rpocr_metal_available()` 报告是否支持
 - 环境变量：`PPOCR_USE_CLS=0`（Python、C、C++、Java 均生效；`1` 强制开启）。
 - C：`opts.use_cls = 0`（`rpocr_options` 末尾新增字段，见 [`docs/API.md`](docs/API.md)）。C/C++/Java 只有在给出分类模型时才分类（`cls_model`、`OcrOptions.clsModel(...)` 或 `PPOCR_CLS_MODEL`）。
 
-`use_det=False, use_rec=False, use_cls=True` 与 main 一样返回 `TextClsOutput`（`img_list`、`cls_res`）。分类器在 CPU、hybrid 和 Metal 后端运行；严格 Vulkan GPU-only 图和 `model_type="lite"` 不做分类（只记录一次日志）。
+`use_det=False, use_rec=False, use_cls=True` 与 main 一样返回 `TextClsOutput`（`img_list`、`cls_res`）。分类器在 CPU、hybrid、Metal 和严格 Vulkan GPU-only 后端运行；`model_type="lite"` 和旧的全设备路径（`PPOCR_*_DEVICE_FRONTEND=1`）不做分类（只记录一次日志）。
 
-速度：在 SWHL 检测集前 100 页上（GitHub Actions runner，PP-OCRv6 small，3 次交替运行的每页中位数），分类器在 x86 AVX-512 上每页增加 9.1 ms（403.7 → 412.8 ms，+2.2%；AVX2 +12.2 ms，+3.1%），在 macOS arm64 NEON 上增加 19.2 ms（511.7 → 530.9 ms，+3.8%；macOS runner 波动较大）；单个切片的一次分类调用为 2.10 ms（x86）/ 3.19 ms（arm64）。分类图融合之前同样的测试为每页 +19.2 ms（x86）、每个识别切片 +2.65 ms（现在 +1.59 ms）。文字从不倒置时可以关闭。开启时 SWHL 精度与 rapidocr main 完全相同（检测 H-mean 0.8492；识别 exact 0.8387、char 0.9516），关闭时为 0.8492；0.8419、0.9515；310 个识别切片上的方向标签在 AVX-512、AVX2、标量下都与 main 一致。
+速度：在 SWHL 检测集前 100 页上（GitHub Actions runner，PP-OCRv6 small，3 次交替运行的每页中位数），分类器在 x86 AVX-512 上每页增加 9.1 ms（403.7 → 412.8 ms，+2.2%；AVX2 +12.2 ms，+3.1%），在 macOS arm64 NEON 上增加 19.2 ms（511.7 → 530.9 ms，+3.8%；macOS runner 波动较大）；单个切片的一次分类调用为 2.10 ms（x86）/ 3.19 ms（arm64）。分类图融合之前同样的测试为每页 +19.2 ms（x86）、每个识别切片 +2.65 ms（现在 +1.59 ms）。在 Apple M4（NEON）上分类器每页开销约 2.4–3.8 ms。文字从不倒置时可以关闭。开启时 SWHL 精度与 rapidocr main 完全相同（检测 H-mean 0.8492；识别 exact 0.8387、char 0.9516），关闭时为 0.8492；0.8419、0.9515；310 个识别切片上的方向标签在 AVX-512、AVX2、标量下都与 main 一致。
 
 ### ⚙️ 配置
 
@@ -862,9 +907,9 @@ C++ 默认值在 `include/rapidocrlite/rapidocrlite.hpp` 的 `rpocr::Options` �
 | --- | --- |
 | ONNX Runtime、OpenVINO、Paddle、PyTorch、TensorRT、MNN | 内置 PP-OCRv6 解释器。`EngineType.ONNXRUNTIME` 和 `EngineType.PPOCR_CPP` 都选它。其他引擎名抛 `NotImplementedError`。 |
 | PP-OCRv4 与 PP-OCRv5 模型库 | PP-OCRv6 ONNX 检测器和识别器。 |
-| 方向分类器（默认 `use_cls=True`） | 相同：默认开启，模型、预处理和阈值一致；在精度测试集上输出与 main 相同（见 `tools/cls_parity`）。严格 Vulkan GPU-only 图和 lite 模型不运行它。 |
+| 方向分类器（默认 `use_cls=True`） | 相同：默认开启，模型、预处理和阈值一致；在精度测试集上输出与 main 相同（见 `tools/cls_parity`）。CPU、hybrid、Metal 和严格 Vulkan GPU-only 都运行；lite 模型和旧的全设备路径不运行。 |
 | `use_det=False` 或 `use_rec=False` | 与 3.x 一样支持：`use_rec=False` 返回 `TextDetOutput`（框和 DB 分数）；`use_det=False` 把整张图当一行识别，返回 `TextRecOutput`。use_det/use_cls/use_rec 全为 False 抛 `RapidOCRError`；只开 use_cls 返回 `TextClsOutput`。这两种模式走 CPU 图，`backend: metal` 时也可用（完整流程仍走 Metal）；严格 Vulkan GPU 后端会拒绝。与 rapidocr 3.x main 一样，调用时传入的参数会保存在引擎上，对之后的调用继续生效。 |
-| 单词框和单字框 | `return_word_box` / `return_single_char_box` 输出与 main 相同的 `word_results`（每行 `(词, 置信度, 框)`；`return_single_char_box` 时每个字符一项；`use_det=False` 返回 main 的 `WordInfo`）。在 main 的单词框测试图和 SWHL 测试集上词与整数框和 main 完全一致（见 `tools/word_parity`）。所有后端按同一方式计算（逐字 CTC 时间步与概率加裁剪几何）：CPU、hybrid、Metal 与 main 一致；严格 Vulkan GPU-only 图（轴对齐裁剪）和 lite 模型（自有识别器）与 CPU 对比校验（见 docs/API.md）。`vis()` 不绘制单词框。 |
+| 单词框和单字框 | `return_word_box` / `return_single_char_box` 输出与 main 相同的 `word_results`（每行 `(词, 置信度, 框)`；`return_single_char_box` 时每个字符一项；`use_det=False` 返回 main 的 `WordInfo`）。在 main 的单词框测试图和 SWHL 测试集上词与整数框和 main 完全一致（见 `tools/word_parity`）。所有后端按同一方式计算（逐字 CTC 时间步与概率加裁剪几何）：CPU、hybrid、Metal 和严格 Vulkan GPU-only 图与 main 一致（GPU 后端经校验与 CPU 完全相同）；lite 模型（自有识别器）与 CPU 对比校验（见 docs/API.md）。`vis()` 不绘制单词框。 |
 | `elapse_list` 为 `[det, cls, rec]` | `[None, None, total]`。空白页是 `RapidOCROutput()`（`boxes` / `txts` / `img` 为 `None`）。 |
 | `vis()` 用 OpenCV 按 BGR 绘制 | `vis()` 用 Pillow 绘制并返回 RGB。 |
 | `EngineConfig` 的 CUDA、OpenVINO、TensorRT、MNN 等 | 这些键可以载入和读取，不会生效。上面的 Vulkan 键会生效。 |
@@ -875,11 +920,10 @@ C++ 默认值在 `include/rapidocrlite/rapidocrlite.hpp` 的 `rpocr::Options` �
 
 ### ⚠️ 已知限制
 
-- 严格 GPU-only（Vulkan）图以及 `model_type="lite"` 不运行方向分类器。
-- 没有单词框或单字框。`word_results` 保持为空。
-- 原生引擎跑 PP-OCRv6 ONNX 图。PP-OCRv4 / v5 文件不会被执行。
-- 纯 GPU 模式没有 CPU 神经网络回退。除非设置 `PPOCR_ENABLE_HYBRID_GPU_GRAPH`，hybrid 留在 CPU。
-- 发布的 wheel 不含 Vulkan 着色器。
+- `model_type="lite"` 没有方向分类器（`use_cls` 被忽略并给出警告）。旧的全设备路径（`PPOCR_VULKAN_DEVICE_FRONTEND=1` / `PPOCR_METAL_DEVICE_FRONTEND=1`）同样不分类；默认的 CPU、hybrid、Metal 和严格 Vulkan GPU-only 路径都会运行分类器。
+- 检测和识别只跑 PP-OCRv6 ONNX 图；`Det/Rec.ocr_version` 设为 PP-OCRv6 以外会抛 `NotImplementedError`。（方向分类器使用 main 的 PP-OCRv4 / PP-OCRv5 cls 模型。）
+- 严格 GPU-only（`gpu_only`）没有 CPU 神经网络回退：Vulkan 错误直接抛出，`use_det=False` / `use_rec=False` 会被拒绝。hybrid 在 CPU 上跑网络，并使用经过验证的 Vulkan 片段；只有设置 `PPOCR_ENABLE_HYBRID_GPU_GRAPH`（且不在运行分类器时）才把整个检测/识别图交给 Vulkan。
+- Linux wheel（x86_64、aarch64、loongarch64）编译时不含 Vulkan 着色器；Windows wheel 内置 Vulkan 着色器，macOS wheel 内置 Metal。Linux 上要用 Vulkan 请从源码构建或使用 C/C++ SDK。
 
 ### 📚 文档
 

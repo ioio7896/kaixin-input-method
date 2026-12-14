@@ -175,6 +175,32 @@ pub fn select_region_action_controlled(
     )
 }
 
+#[cfg(windows)]
+pub type EditedSelection = (CaptureRect, RegionAction, Option<RgbaImage>);
+
+#[cfg(windows)]
+pub fn select_edited_region(
+    frame: &CapturedFrame,
+    options: RegionSelectorOptions,
+    cancellation: &RegionSelectorCancellation,
+    trace: crate::screenshot_trace::ScreenshotTrace,
+) -> Result<Option<EditedSelection>, RegionSelectorError> {
+    platform::run_selector(
+        &frame.image,
+        frame.origin_x,
+        frame.origin_y,
+        options,
+        Some((cancellation, trace)),
+        false,
+    )
+}
+
+#[cfg(windows)]
+pub fn edit_screenshot(image: &RgbaImage) -> Result<Option<RgbaImage>, RegionSelectorError> {
+    platform::run_selector(image, 0, 0, RegionSelectorOptions::default(), None, true)
+        .map(|result| result.and_then(|(_, _, image)| image))
+}
+
 /// Opens the selector for an RGBA virtual-desktop image.
 ///
 /// `origin_x` and `origin_y` are physical-pixel coordinates in the Windows
@@ -272,6 +298,8 @@ mod platform {
         WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW,
         WS_EX_TOPMOST, WS_POPUP,
     };
+
+    include!("screenshot_annotation.rs");
 
     const CLASS_NAME: &str = "KaixinScreenshotRegionSelector_v1";
     const WINDOW_TITLE: &str = "开心输入法截图区域选择";
@@ -591,6 +619,26 @@ mod platform {
     }
 
     fn sort_snap_candidates(candidates: &mut Vec<SnapCandidate>) {
+        // UIA providers may report elements outside the owning window, or
+        // return a duplicate root control. Clip before ranking by area.
+        let roots: std::collections::HashMap<_, _> = candidates
+            .iter()
+            .filter(|c| !c.is_control)
+            .map(|c| (c.z_rank, c.rect))
+            .collect();
+        candidates.retain_mut(|c| {
+            if !c.is_control {
+                return true;
+            }
+            let Some(root) = roots.get(&c.z_rank) else {
+                return false;
+            };
+            c.rect.left = c.rect.left.max(root.left);
+            c.rect.top = c.rect.top.max(root.top);
+            c.rect.right = c.rect.right.min(root.right);
+            c.rect.bottom = c.rect.bottom.min(root.bottom);
+            c.rect.width() >= 8 && c.rect.height() >= 8 && c.rect != *root
+        });
         candidates.sort_by_key(|candidate| {
             let area = i64::from(candidate.rect.width()) * i64::from(candidate.rect.height());
             (
@@ -610,6 +658,17 @@ mod platform {
     unsafe extern "system" fn collect_top_level_candidate(hwnd: HWND, lparam: LPARAM) -> i32 {
         let collector = &mut *(lparam as *mut CandidateCollector);
         if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(
+            hwnd,
+            windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED as u32,
+            (&mut cloaked as *mut u32).cast(),
+            4,
+        ) >= 0
+            && cloaked != 0
+        {
             return 1;
         }
         let mut window_pid = 0u32;
@@ -952,6 +1011,9 @@ mod platform {
         uia_cancel: Arc<AtomicBool>,
         snap_matches: Vec<usize>,
         snap_match_index: usize,
+        editor: Editor,
+        snap_anchor: POINT,
+        user_cycled: bool,
         stable_snap: Option<LocalRect>,
         pressed_snap: Option<LocalRect>,
         drag_kind: DragKind,
@@ -991,6 +1053,7 @@ mod platform {
             origin_x: i32,
             origin_y: i32,
             options: RegionSelectorOptions,
+            standalone: bool,
         ) -> Result<Self, RegionSelectorError> {
             let image_width = i32::try_from(image.width()).map_err(|_| {
                 RegionSelectorError::new("截图宽度超过 Win32 覆盖窗口可支持的范围。")
@@ -1052,13 +1115,17 @@ mod platform {
             };
 
             let uia_cancel = Arc::new(AtomicBool::new(false));
-            let (snap_candidates, uia_candidates) = enumerate_snap_candidates(
-                origin_x,
-                origin_y,
-                image_width,
-                image_height,
-                uia_cancel.clone(),
-            );
+            let (snap_candidates, uia_candidates) = if standalone {
+                (Vec::new(), mpsc::channel().1)
+            } else {
+                enumerate_snap_candidates(
+                    origin_x,
+                    origin_y,
+                    image_width,
+                    image_height,
+                    uia_cancel.clone(),
+                )
+            };
             Ok(Self {
                 origin_x,
                 origin_y,
@@ -1078,6 +1145,9 @@ mod platform {
                 uia_cancel,
                 snap_matches: Vec::new(),
                 snap_match_index: 0,
+                editor: Editor::default(),
+                snap_anchor: POINT { x: 0, y: 0 },
+                user_cycled: false,
                 stable_snap: None,
                 pressed_snap: None,
                 drag_kind: DragKind::Create,
@@ -1265,18 +1335,26 @@ mod platform {
             let merged = self.merge_ready_uia_candidates();
             self.cursor = self.clamp_point(point);
             self.snap_matches.clear();
+            let mut front = None;
             for (index, candidate) in self.snap_candidates.iter().enumerate() {
+                if front.is_some_and(|z| candidate.z_rank != z) {
+                    break;
+                }
                 if point_in_rect(self.cursor, candidate.rect) {
+                    front = Some(candidate.z_rank);
                     self.snap_matches.push(index);
                 }
             }
-            if merged {
-                self.stable_snap = old_selection.filter(|rect| point_in_rect(self.cursor, *rect));
-            }
-            if self
-                .stable_snap
-                .is_some_and(|rect| !point_in_rect(self.cursor, rect))
-            {
+            // Keep explicit cycling until the pointer leaves the chosen layer.
+            // For automatic snaps use an anchor, not the last mouse event,
+            // so slow movement can still enter smaller controls.
+            let jitter = (self.cursor.x - self.snap_anchor.x)
+                .abs()
+                .max((self.cursor.y - self.snap_anchor.y).abs())
+                <= 4;
+            if merged || (!self.user_cycled && jitter) {
+                self.stable_snap = old_selection;
+            } else if !self.user_cycled {
                 self.stable_snap = None;
             }
             if let Some(index) = self
@@ -1287,6 +1365,9 @@ mod platform {
                 self.snap_match_index = index;
             } else if reset_cycle || self.snap_match_index >= self.snap_matches.len() {
                 self.snap_match_index = 0;
+                self.stable_snap = None;
+                self.user_cycled = false;
+                self.snap_anchor = self.cursor;
             }
             self.selection = self
                 .snap_matches
@@ -1315,6 +1396,8 @@ mod platform {
                 (self.snap_match_index as isize + delta).rem_euclid(len) as usize;
             let index = self.snap_matches[self.snap_match_index];
             self.selection = Some(self.snap_candidates[index].rect);
+            self.stable_snap = self.selection;
+            self.user_cycled = true;
         }
 
         fn merge_ready_uia_candidates(&mut self) -> bool {
@@ -1484,6 +1567,7 @@ mod platform {
                 .map_err(|_| RegionSelectorError::new("框选区域横坐标超出支持范围。"))?;
             let y = i32::try_from(global_y)
                 .map_err(|_| RegionSelectorError::new("框选区域纵坐标超出支持范围。"))?;
+            self.editor.finish();
             self.result = Some(CaptureRect::new(
                 x,
                 y,
@@ -1551,12 +1635,24 @@ mod platform {
         options: RegionSelectorOptions,
         control: Option<(&RegionSelectorCancellation, ScreenshotTrace)>,
     ) -> Result<Option<(CaptureRect, RegionAction)>, RegionSelectorError> {
+        run_selector(image, origin_x, origin_y, options, control, false)
+            .map(|result| result.map(|(rect, action, _)| (rect, action)))
+    }
+
+    pub(super) fn run_selector(
+        image: &RgbaImage,
+        origin_x: i32,
+        origin_y: i32,
+        options: RegionSelectorOptions,
+        control: Option<(&RegionSelectorCancellation, ScreenshotTrace)>,
+        standalone: bool,
+    ) -> Result<Option<EditedSelection>, RegionSelectorError> {
         let cancelled = || control.is_some_and(|(cancel, _)| cancel.is_requested());
         if cancelled() {
             return Ok(None);
         }
         let _dpi_guard = DpiContextGuard::enter();
-        let prepare = || SelectorState::new(image, origin_x, origin_y, options);
+        let prepare = || SelectorState::new(image, origin_x, origin_y, options, standalone);
         let mut state = Box::new(match control {
             Some((_, trace)) => trace.measure("overlay_prepare", prepare)?,
             None => prepare()?,
@@ -1565,6 +1661,34 @@ mod platform {
             return Ok(None);
         }
         state.cancellation = control.map(|(cancel, _)| cancel.clone());
+        let (left, top, width, height) = if standalone {
+            state.editor.standalone = true;
+            state.editor.active = true;
+            state.manual_selection_locked = true;
+            state.selection = Some(LocalRect {
+                left: 0,
+                top: 0,
+                right: state.image_width,
+                bottom: state.image_height,
+            });
+            unsafe {
+                let mut cursor: POINT = zeroed();
+                GetCursorPos(&mut cursor);
+                let mut info: MONITORINFO = zeroed();
+                info.cbSize = size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(
+                    MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
+                    &mut info,
+                ) == 0
+                {
+                    return Err(last_win32_error("读取标注显示器失败"));
+                }
+                let r = info.rcWork;
+                (r.left, r.top, r.right - r.left, r.bottom - r.top)
+            }
+        } else {
+            (origin_x, origin_y, state.image_width, state.image_height)
+        };
         let state_ptr = &raw mut *state;
         let first_paint = control.map(|(_, trace)| trace.stage("overlay_first_paint"));
         let instance = unsafe { GetModuleHandleW(null()) };
@@ -1600,10 +1724,10 @@ mod platform {
                 class_name.as_ptr(),
                 title.as_ptr(),
                 WS_POPUP,
-                origin_x,
-                origin_y,
-                state.image_width,
-                state.image_height,
+                left,
+                top,
+                width,
+                height,
                 0,
                 0,
                 instance,
@@ -1627,10 +1751,10 @@ mod platform {
             SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
-                origin_x,
-                origin_y,
-                state.image_width,
-                state.image_height,
+                left,
+                top,
+                width,
+                height,
                 SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
             )
         };
@@ -1701,7 +1825,22 @@ mod platform {
         if let Some(reason) = state.interrupted {
             return Err(RegionSelectorError::new(reason));
         }
-        Ok(state.result.map(|rect| (rect, state.action)))
+        let Some(rect) = state.result else {
+            return Ok(None);
+        };
+        let edited = if !state.editor.marks.is_empty() {
+            Some(
+                state.editor.export(
+                    &state,
+                    state
+                        .selection
+                        .ok_or_else(|| RegionSelectorError::new("选区已失效"))?,
+                )?,
+            )
+        } else {
+            None
+        };
+        Ok(Some((rect, state.action, edited)))
     }
 
     unsafe extern "system" fn selector_window_proc(
@@ -1724,6 +1863,10 @@ mod platform {
                         return 0;
                     }
                     if let Some(points) = cursor_points(hwnd, state) {
+                        if state.editor.active {
+                            state.edit_click(hwnd, points);
+                            return 0;
+                        }
                         if state.manual_selection_locked {
                             if selector_action_at(hwnd, state, points.client)
                                 == Some(SelectorAction::Ocr)
@@ -1755,7 +1898,9 @@ mod platform {
                                             Some(SelectorAction::SaveAs) => RegionAction::SaveAs,
                                             Some(SelectorAction::Ocr) => RegionAction::Ocr,
                                             Some(SelectorAction::Annotate) => {
-                                                RegionAction::Annotate
+                                                state.editor.active = true;
+                                                InvalidateRect(hwnd, null(), 0);
+                                                return 0;
                                             }
                                             _ => RegionAction::Pin,
                                         };
@@ -1777,6 +1922,10 @@ mod platform {
                                 None => {}
                             }
                         }
+                        if !state.editor.marks.is_empty() {
+                            return 0;
+                        }
+                        state.editor.redo.clear();
                         state.anchor = state.clamp_point(points.image);
                         state.current = state.anchor;
                         state.cursor = state.anchor;
@@ -1814,6 +1963,13 @@ mod platform {
                 if let Some(state) = state {
                     if let Some(points) = cursor_points(hwnd, state) {
                         state.cursor = state.clamp_point(points.image);
+                        if state.editor.active {
+                            if let Some(r) = state.selection {
+                                state.editor.extend(points.image, r);
+                            }
+                            InvalidateRect(hwnd, null(), 0);
+                            return 0;
+                        }
                         if state.dragging {
                             if !matches!(state.drag_kind, DragKind::Create) {
                                 state.update_existing_selection_drag(points.image);
@@ -1832,12 +1988,27 @@ mod platform {
                         } else if !state.manual_selection_locked {
                             if ctrl_down() {
                                 state.selection = None;
+                                state.stable_snap = None;
+                                state.user_cycled = false;
                                 state.snap_matches.clear();
                             } else {
                                 state.update_snap_selection(points.image, true);
                             }
                         }
                         let _ = InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+                0
+            }
+            WM_LBUTTONUP if state.as_ref().is_some_and(|s| s.editor.active) => {
+                if let Some(state) = state {
+                    if state.editor.drawing() {
+                        if let (Some(p), Some(r)) = (cursor_points(hwnd, state), state.selection) {
+                            state.editor.extend(p.image, r);
+                        }
+                        state.editor.finish();
+                        ReleaseCapture();
+                        InvalidateRect(hwnd, null(), 0);
                     }
                 }
                 0
@@ -1858,26 +2029,26 @@ mod platform {
                         state.drag_start_selection = None;
                         state.manual_selection_locked = true;
                         let _ = InvalidateRect(hwnd, null(), 0);
-                    } else if state.pressed_snap.take().is_some() {
-                        if state.confirm_on_release {
-                            if state.confirm().unwrap_or(false) {
-                                let _ = DestroyWindow(hwnd);
-                            }
-                        } else {
-                            state.manual_selection_locked = true;
-                            let _ = InvalidateRect(hwnd, null(), 0);
-                        }
+                    } else if GetKeyState(0x20) < 0 && state.selection.is_some_and(|r| r.is_valid())
+                    {
+                        state.pressed_snap = None;
+                        state.manual_selection_locked = true;
+                        state.editor.active = true;
+                        InvalidateRect(hwnd, null(), 0);
                     } else if state.confirm_on_release {
+                        state.pressed_snap = None;
                         if state.confirm().unwrap_or(false) {
                             let _ = DestroyWindow(hwnd);
                         }
                     } else {
+                        state.pressed_snap = None;
                         state.manual_selection_locked = true;
                         let _ = InvalidateRect(hwnd, null(), 0);
                     }
                 }
                 0
             }
+            WM_LBUTTONDBLCLK if state.as_ref().is_some_and(|s| s.editor.active) => 0,
             WM_LBUTTONDBLCLK => {
                 if let Some(state) = state {
                     if state.confirm().unwrap_or(false) {
@@ -1899,6 +2070,10 @@ mod platform {
             }
             WM_KEYDOWN => {
                 if let Some(state) = state {
+                    if state.editor.active {
+                        state.edit_key(hwnd, wparam as u32);
+                        return 0;
+                    }
                     if state.size_input.is_some() {
                         if wparam as u32 == u32::from(VK_ESCAPE) {
                             state.size_input = None;
@@ -1930,12 +2105,25 @@ mod platform {
                         let action =
                             super::quick_action_for_key(wparam as u32, state.ocr_available);
                         if let Some(action) = action {
+                            if action == RegionAction::Annotate
+                                && state.selection.is_some_and(|r| r.is_valid())
+                            {
+                                state.editor.active = true;
+                                InvalidateRect(hwnd, null(), 0);
+                                return 0;
+                            }
                             state.action = action;
                             if state.confirm().unwrap_or(false) {
                                 let _ = DestroyWindow(hwnd);
                             }
                             return 0;
                         }
+                    }
+                    if !state.editor.marks.is_empty() && !matches!(wparam, 13 | 27) {
+                        return 0;
+                    }
+                    if !state.editor.redo.is_empty() {
+                        state.editor.redo.clear();
                     }
                     match wparam as u32 {
                         value if value == u32::from(VK_RETURN) => {
@@ -2031,6 +2219,11 @@ mod platform {
             }
             WM_CHAR => {
                 if let Some(state) = state {
+                    if state.editor.active {
+                        state.editor.input(wparam as u16);
+                        InvalidateRect(hwnd, null(), 0);
+                        return 0;
+                    }
                     if let Some(input) = state.size_input.as_mut() {
                         state.invalid_size = false;
                         let ch = char::from_u32(wparam as u32).unwrap_or('\0');
@@ -2065,7 +2258,12 @@ mod platform {
             }
             WM_SETCURSOR => {
                 let kind = state
-                    .filter(|s| s.manual_selection_locked && s.size_input.is_none())
+                    .filter(|s| {
+                        s.manual_selection_locked
+                            && s.size_input.is_none()
+                            && !s.editor.active
+                            && s.editor.marks.is_empty()
+                    })
                     .and_then(|s| {
                         cursor_points(hwnd, s).and_then(|p| s.selection_hit_test(p.image))
                     });
@@ -2158,6 +2356,16 @@ mod platform {
         }
         let client_width = client_rect.right.saturating_sub(client_rect.left).max(1);
         let client_height = client_rect.bottom.saturating_sub(client_rect.top).max(1);
+        if state.editor.standalone {
+            let view = state.edit_view(client_width, client_height);
+            let image = POINT {
+                x: ((client.x - view.left) as i64 * state.image_width as i64)
+                    .div_euclid(view.width() as i64) as i32,
+                y: ((client.y - view.top) as i64 * state.image_height as i64)
+                    .div_euclid(view.height() as i64) as i32,
+            };
+            return Some(CursorPoints { client, image });
+        }
         let image = POINT {
             x: ((i64::from(client.x) * i64::from(state.image_width)) / i64::from(client_width))
                 as i32,
@@ -2186,13 +2394,7 @@ mod platform {
             client_width,
             client_height,
         );
-        let layout = action_toolbar_layout(
-            display_selection,
-            client_width,
-            client_height,
-            GetDpiForWindow(hwnd).max(96),
-            state.show_quick_actions,
-        );
+        let (layout, _) = screen_toolbar(hwnd, display_selection, state.show_quick_actions);
         if state.show_quick_actions && point_in_win32_rect(point, layout.copy) {
             Some(SelectorAction::Copy)
         } else if state.show_quick_actions && point_in_win32_rect(point, layout.save_as) {
@@ -2371,7 +2573,15 @@ mod platform {
     }
 
     fn magnifier_rect(hwnd: HWND, cursor: POINT, client_width: i32, client_height: i32) -> RECT {
-        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        let (area, dpi) = monitor_area(hwnd, cursor);
+        let (client_width, client_height) = (
+            (area.right - area.left).min(client_width),
+            (area.bottom - area.top).min(client_height),
+        );
+        let cursor = POINT {
+            x: cursor.x - area.left,
+            y: cursor.y - area.top,
+        };
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
         let margin = scale(18);
         let panel_size = scale(160)
@@ -2389,6 +2599,8 @@ mod platform {
             cursor.y - margin - panel_size
         }
         .clamp(0, client_height.saturating_sub(panel_size));
+        let left = left + area.left;
+        let top = top + area.top;
         RECT {
             left,
             top,
@@ -2617,6 +2829,37 @@ mod platform {
                 client_width,
                 client_height,
             );
+            if state.editor.standalone {
+                let dst = state.edit_view(client_width, client_height);
+                let panel = RECT {
+                    left: 0,
+                    top: 0,
+                    right: client_width,
+                    bottom: client_height,
+                };
+                SetDCBrushColor(hdc, PANEL);
+                FillRect(hdc, &panel, GetStockObject(DC_BRUSH));
+                StretchDIBits(
+                    hdc,
+                    dst.left,
+                    dst.top,
+                    dst.width(),
+                    dst.height(),
+                    0,
+                    0,
+                    state.image_width,
+                    state.image_height,
+                    state.original_bgra.as_ptr().cast(),
+                    &state.bitmap_info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                state.editor.render(hdc, selection, dst, true);
+                if let Some(p) = cursor_points(hwnd, state) {
+                    state.edit_toolbar(hwnd, hdc, p.client);
+                }
+                return;
+            }
             // Restore the selected area with exactly the same whole-image
             // transform used for the dimmed background.  Stretching the
             // selected source rectangle independently gives GDI a different
@@ -2633,6 +2876,14 @@ mod platform {
                 client_height,
                 display_selection,
             );
+            if state.editor.active || !state.editor.marks.is_empty() {
+                state.editor.render(hdc, selection, display_selection, true);
+            }
+            if state.editor.active {
+                let hit = cursor_points(hwnd, state).map_or(POINT { x: -1, y: -1 }, |p| p.client);
+                state.edit_toolbar(hwnd, hdc, hit);
+                return;
+            }
             draw_selection_decoration(
                 hwnd,
                 hdc,
@@ -2643,7 +2894,9 @@ mod platform {
                 client_height,
             );
         }
-        draw_magnifier(hwnd, hdc, state, client_width, client_height);
+        if !state.manual_selection_locked || state.dragging {
+            draw_magnifier(hwnd, hdc, state, client_width, client_height);
+        }
         let mut toolbar_bounds = None;
         // Keep toolbar controls above the magnifier while moving the cursor onto a button.
         if state.manual_selection_locked && !state.dragging {
@@ -2815,7 +3068,17 @@ mod platform {
         client_width: i32,
         client_height: i32,
     ) {
-        let dpi = GetDpiForWindow(hwnd).max(96);
+        let dpi = monitor_area(
+            hwnd,
+            scale_local_point_to_client(
+                state.cursor,
+                state.image_width,
+                state.image_height,
+                client_width,
+                client_height,
+            ),
+        )
+        .1;
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
         let sample = 15.min(state.image_width).min(state.image_height).max(1);
         let source_left = (state.cursor.x - sample / 2).clamp(0, state.image_width - sample);
@@ -2910,7 +3173,7 @@ mod platform {
         client_width: i32,
         client_height: i32,
     ) {
-        let dpi = GetDpiForWindow(hwnd).max(96);
+        let dpi = selection_area(hwnd, display_selection).1;
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
         let blue = if state.manual_selection_locked || state.dragging {
             SELECTION_BLUE
@@ -3162,14 +3425,7 @@ mod platform {
         client_width: i32,
         client_height: i32,
     ) -> RECT {
-        let dpi = GetDpiForWindow(hwnd).max(96);
-        let layout = action_toolbar_layout(
-            display_selection,
-            client_width,
-            client_height,
-            dpi,
-            state.show_quick_actions,
-        );
+        let (layout, dpi) = screen_toolbar(hwnd, display_selection, state.show_quick_actions);
         let scale = |v: i32| (v * dpi as i32 + 48) / 96;
         let bar = RECT {
             left: layout.info.left.min(if state.show_quick_actions {
@@ -3285,7 +3541,8 @@ mod platform {
         state: &SelectorState,
         toolbar_bounds: Option<RECT>,
     ) {
-        let dpi = GetDpiForWindow(hwnd).max(96);
+        let (area, dpi) = monitor_area(hwnd, state.cursor);
+        let client_width = client_width.min(area.right - area.left);
         let scale = |value: i32| ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32;
         let instruction = if let Some(input) = &state.size_input {
             format!(
@@ -3297,24 +3554,26 @@ mod platform {
                 },
                 input
             )
+        } else if !state.editor.marks.is_empty() {
+            "已标注 · Ctrl+A 继续标注 · Enter 完成 · Esc 取消截图".to_string()
         } else if state.manual_selection_locked {
             "方向键移动 · Ctrl+方向键调整大小 · Shift 加速 · D 输入尺寸 · R 重新框选 · Ctrl+Tab 吸附 · Enter 完成 · Esc 取消".to_string()
         } else {
-            format!("拖动框选 · 窗口/控件吸附 {} · Tab 或滚轮切换层级 · Ctrl 拖动自由框选 · Enter 完成 · Esc 取消", if state.snap_matches.len() > 1 { "（多个目标）" } else { "" })
+            format!("拖动框选 · 窗口/控件吸附 {} · Tab 或滚轮切换层级 · Ctrl 拖动自由框选 · 按住空格松手标注 · Enter 完成 · Esc 取消", if state.snap_matches.len() > 1 { "（多个目标）" } else { "" })
         };
         let text = wide(&instruction);
         let width = scale(720)
             .min(client_width.saturating_sub(scale(16)))
             .max(scale(220));
         let height = scale(54);
-        let left = (client_width.saturating_sub(width) / 2).max(0);
+        let left = area.left + (client_width.saturating_sub(width) / 2).max(0);
         let top = toolbar_bounds
             .filter(|bar| {
-                bar.top < scale(18) + height + scale(8)
+                bar.top < area.top + scale(18) + height + scale(8)
                     && bar.right > left
                     && bar.left < left + width
             })
-            .map_or(scale(18), |bar| bar.bottom + scale(8));
+            .map_or(area.top + scale(18), |bar| bar.bottom + scale(8));
         let mut rect = RECT {
             left,
             top,

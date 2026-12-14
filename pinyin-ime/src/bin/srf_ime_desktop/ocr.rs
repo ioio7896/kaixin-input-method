@@ -2109,7 +2109,7 @@ fn capture_screenshot_image(
     let fallback_reason = outcome.recovery_note;
     let mut frame = outcome.frame;
     if mode == CaptureMode::ManualRegion {
-        let (selected, _) = screenshot_region_selector::select_region_action_controlled(
+        let (selected, _, edited) = screenshot_region_selector::select_edited_region(
             &frame,
             screenshot_region_selector::RegionSelectorOptions::default(),
             &cancellation,
@@ -2117,7 +2117,10 @@ fn capture_screenshot_image(
         )
         .map_err(|err| format!("打开框选界面失败：{err}"))?
         .ok_or_else(|| "已取消截图。".to_string())?;
-        let image = trace.measure("crop", || screenshot_capture::crop(&frame, selected))?;
+        let image = match edited {
+            Some(image) => image,
+            None => trace.measure("crop", || screenshot_capture::crop(&frame, selected))?,
+        };
         frame = windows_graphics_capture::CapturedFrame {
             image,
             origin_x: selected.x,

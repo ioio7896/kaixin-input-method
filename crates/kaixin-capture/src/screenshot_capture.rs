@@ -360,6 +360,8 @@ fn capture_impl(
     trace: Option<ScreenshotTrace>,
 ) -> Result<CaptureOutcome, String> {
     let generation = DISPLAY_GENERATION.load(Ordering::Acquire);
+    #[cfg(windows)]
+    let prefer_dxgi = prefer_dxgi || (window.is_none() && crate::dxgi_capture::hdr_desktop());
     let result = recover(
         if prefer_dxgi && window.is_none() {
             Backend::Dxgi
