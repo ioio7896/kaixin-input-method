@@ -737,6 +737,7 @@ bool CandidateWindowStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) {
          a.showCandidateReading == b.showCandidateReading &&
          a.showCandidateScore == b.showCandidateScore &&
          a.highlightTypoCandidates == b.highlightTypoCandidates &&
+         a.showCorrectedReading == b.showCorrectedReading &&
          a.showCandidateSource == b.showCandidateSource &&
          a.showModeInCandidateHeader == b.showModeInCandidateHeader &&
          a.candidateTopmost == b.candidateTopmost && a.candidateLeftClick == b.candidateLeftClick &&
@@ -810,6 +811,7 @@ bool CandidateWindowLayoutStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) 
          a.showCandidateReading == b.showCandidateReading &&
          a.showCandidateScore == b.showCandidateScore &&
          a.highlightTypoCandidates == b.highlightTypoCandidates &&
+         a.showCorrectedReading == b.showCorrectedReading &&
          a.showCandidateSource == b.showCandidateSource &&
          a.showModeInCandidateHeader == b.showModeInCandidateHeader &&
          a.candidateLeftClick == b.candidateLeftClick &&

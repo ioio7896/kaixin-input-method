@@ -50,6 +50,72 @@
       "reason": "重表示重新做"
     },
     {
+      "phrase": "睡不着",
+      "rejected": "shui bu zhe",
+      "reading": "shui bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "用不着",
+      "rejected": "yong bu zhe",
+      "reading": "yong bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "用得着",
+      "rejected": "yong de zhe",
+      "reading": "yong de zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "管不着",
+      "rejected": "guan bu zhe",
+      "reading": "guan bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "摸得着",
+      "rejected": "mo de zhe",
+      "reading": "mo de zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "打不着",
+      "rejected": "da bu zhe",
+      "reading": "da bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "够不着",
+      "rejected": "gou bu zhe",
+      "reading": "gou bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "见不着",
+      "rejected": "jian bu zhe",
+      "reading": "jian bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "够得着",
+      "rejected": "gou de zhe",
+      "reading": "gou de zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "偷鸡不着",
+      "rejected": "tou ji bu zhe",
+      "reading": "tou ji bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
+      "phrase": "得不着",
+      "rejected": "de bu zhe",
+      "reading": "de bu zhao",
+      "reason": "着作结果补语，读 zhao"
+    },
+    {
       "phrase": "找不着",
       "rejected": "zhao bu zhe",
       "reading": "zhao bu zhao",

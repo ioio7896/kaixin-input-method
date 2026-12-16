@@ -175,6 +175,7 @@ impl PinyinEngine {
         }
         self.shape_conversation(raw, key, frequency_context, ranked);
         self.keep_one_exact_code_visible(raw, key, frequency_context, ranked);
+        self.promote_keyboard_correction(raw, key, ranked, self.correction_settings());
         ranked.truncate(LOOKUP_FULL_MAX_CANDIDATES);
     }
 

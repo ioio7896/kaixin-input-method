@@ -840,9 +840,12 @@ impl ClipboardApp {
             .and_then(Value::as_u64)
             .unwrap_or(30);
         if data.get("changed").and_then(Value::as_bool).unwrap_or(true) {
-            let snapshot: Snapshot =
-                serde_json::from_value(data.get_mut("snapshot").map(Value::take).unwrap_or_else(|| json!({})))
-                    .map_err(|err| format!("解析剪贴板记录失败：{err}"))?;
+            let snapshot: Snapshot = serde_json::from_value(
+                data.get_mut("snapshot")
+                    .map(Value::take)
+                    .unwrap_or_else(|| json!({})),
+            )
+            .map_err(|err| format!("解析剪贴板记录失败：{err}"))?;
             self.snapshot = snapshot;
             let latest = self
                 .snapshot
@@ -1475,7 +1478,8 @@ impl ClipboardApp {
                         });
                         let preview_limit = if self.dense { 100 } else { 180 };
                         let mut chars = entry.text.chars();
-                        let mut preview = display_text(&chars.by_ref().take(preview_limit).collect::<String>());
+                        let mut preview =
+                            display_text(&chars.by_ref().take(preview_limit).collect::<String>());
                         if chars.next().is_some() {
                             preview.push('…');
                         }

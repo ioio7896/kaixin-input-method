@@ -166,6 +166,8 @@ struct SrfUIStyle {
   bool showCandidateReading = false;
   bool showCandidateScore = false;
   bool highlightTypoCandidates = true;
+  bool showCorrectedReading = false;
+  bool rememberCorrection = true;
   bool showCandidateSource = false;
   bool showModeInCandidateHeader = false;
   bool candidateTopmost = true;

@@ -7,9 +7,9 @@ use crate::rerank_prefs;
 use crate::runtime_log::{self, RuntimeLogLevel};
 use crate::segment::{
     expand_mixed_pinyin_exact_key_details_by_score, expand_mixed_pinyin_exact_keys,
-    parse_input_variants, predict_syllable_completions_by_score,
-    split_syllables_with_tail_mode, IncrementalParseCache, MixedPinyinIncrementalCache,
-    MixedPinyinKeyExpansion, ParseOptions, ParseVariant, ParseVariantSource,
+    parse_input_variants, predict_syllable_completions_by_score, split_syllables_with_tail_mode,
+    IncrementalParseCache, MixedPinyinIncrementalCache, MixedPinyinKeyExpansion, ParseOptions,
+    ParseVariant, ParseVariantSource,
 };
 use crate::text_norm::normalize_pinyin_line;
 use crate::thuocl::{
@@ -32,15 +32,16 @@ use std::sync::{
 use std::time::{Duration, Instant};
 mod cache;
 mod conversation;
-mod usage;
+mod double_pinyin;
 mod learning;
 mod lookup;
 mod postprocess;
 mod presentation;
 mod ranking;
 mod single_char_common;
+mod spelling;
 mod stable_words;
-mod double_pinyin;
+mod usage;
 pub(crate) use double_pinyin::DoublePinyin;
 
 use cache::*;
@@ -375,6 +376,7 @@ fn decode_candidate_limit(syllable_count: usize) -> usize {
 }
 
 pub struct PinyinEngine {
+    trial_correction: Option<CorrectionPrefs>,
     dict: Arc<HashMap<String, Vec<char>>>,
     syllables: Arc<HashSet<String>>,
     lm: Arc<Lm>,

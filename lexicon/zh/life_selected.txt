@@ -1,0 +1,174 @@
+# 开心输入法生活词库：172 条，来源见 data_sources/life/README.md
+# amzxyz 和贡献者的万象拼音（CC BY 4.0）及项目编辑数据，桌面版筛选并重新评分。
+你到哪了	ni dao na le	9230
+你在哪里	ni zai na li	9230
+我到家了	wo dao jia le	9230
+你吃了吗	ni chi le ma	8860
+你还好吗	ni hai hao ma	8860
+到了没有	dao le mei you	8860
+我下班了	wo xia ban le	8860
+我马上来	wo ma shang lai	8860
+一会就到	yi hui jiu dao	8520
+你先走吧	ni xian zou ba	8520
+你回去吧	ni hui qu ba	8520
+你在哪呢	ni zai na ne	8520
+出门了吗	chu men le ma	8520
+回来了吗	hui lai le ma	8520
+我回来了	wo hui lai le	8520
+等会再说	deng hui zai shuo	8520
+等我一会	deng wo yi hui	8520
+发个位置	fa ge wei zhi	8460
+不用等我	bu yong deng wo	8130
+你有空吗	ni you kong ma	8130
+到了叫我	dao le jiao wo	8130
+到了说声	dao le shuo sheng	8130
+到哪儿了	dao na er le	8130
+忙完了吗	mang wan le ma	8130
+我先睡了	wo xian shui le	8130
+我出门了	wo chu men le	8130
+我在开会	wo zai kai hui	8130
+我想你了	wo xiang ni le	8130
+方便接吗	fang bian jie ma	8130
+明天有空	ming tian you kong	8130
+有时间吗	you shi jian ma	8130
+等我回去	deng wo hui qu	8130
+为什么呢	wei shen me ne	7840
+你看一下	ni kan yi xia	7840
+再说一遍	zai shuo yi bian	7840
+帮我看看	bang wo kan kan	7840
+帮我问问	bang wo wen wen	7840
+怎么说呢	zen me shuo ne	7840
+我也觉得	wo ye jue de	7840
+联系客服	lian xi ke fu	7780
+连不上网	lian bu shang wang	7780
+你在哪儿	ni zai na er	7470
+你先吃饭	ni xian chi fan	7250
+你到了吗	ni dao le ma	7250
+你想吃啥	ni xiang chi sha	7250
+回个电话	hui ge dian hua	7250
+帮我拿下	bang wo na xia	7250
+我吃过了	wo chi guo le	7250
+晚点回你	wan dian hui ni	7250
+没空啊	mei kong a	7250
+没问题的	mei wen ti de	7250
+辛苦辛苦	xin ku xin ku	7250
+取消订单	qu xiao ding dan	7100
+密码忘了	mi ma wang le	7100
+放门口吧	fang men kou ba	7100
+确认收货	que ren shou huo	7100
+耳机盒	er ji he	7100
+请放门口	qing fang men kou	7100
+一会儿见	yi hui er jian	6800
+上班了	shang ban le	6800
+下楼吧	xia lou ba	6800
+下班了	xia ban le	6800
+不在	bu zai	6800
+不太清楚	bu tai qing chu	6800
+今晚吃啥	jin wan chi sha	6800
+你到了	ni dao le	6800
+你在吗	ni zai ma	6800
+充电宝	chong dian bao	6800
+先休息	xian xiu xi	6800
+先忙吧	xian mang ba	6800
+先走了	xian zou le	6800
+出发了	chu fa le	6800
+出发了吗	chu fa le ma	6800
+出门了	chu men le	6800
+到了没	dao le mei	6800
+到哪了	dao na le	6800
+发定位	fa ding wei	6800
+取餐	qu can	6800
+吃了没	chi le mei	6800
+吃完了吗	chi wan le ma	6800
+吃饱了	chi bao le	6800
+听到了	ting dao le	6800
+哪儿见	na er jian	6800
+在吗	zai ma	6800
+在家吗	zai jia ma	6800
+在忙吗	zai mang ma	6800
+已发货	yi fa huo	6800
+帮个忙	bang ge mang	6800
+忘记了	wang ji le	6800
+忙不忙	mang bu mang	6800
+我也想	wo ye xiang	6800
+我先走了	wo xian zou le	6800
+我到了	wo dao le	6800
+我回家了	wo hui jia le	6800
+我在上班	wo zai shang ban	6800
+我在家	wo zai jia	6800
+我忘了	wo wang le	6800
+我看看	wo kan kan	6800
+我等你	wo deng ni	6800
+我试试	wo shi shi	6800
+我走了	wo zou le	6800
+我马上到	wo ma shang dao	6800
+截个图	jie ge tu	6800
+提货码	ti huo ma	6800
+收货码	shou huo ma	6800
+改天吧	gai tian ba	6800
+早点回来	zao dian hui lai	6800
+早点睡	zao dian shui	6800
+明天再说	ming tian zai shuo	6800
+晚点说	wan dian shuo	6800
+没事的	mei shi de	6800
+没听到	mei ting dao	6800
+没听清	mei ting qing	6800
+没看见	mei kan jian	6800
+清楚了	qing chu le	6800
+看到了	kan dao le	6800
+睡了没	shui le mei	6800
+等一下啊	deng yi xia a	6800
+等我	deng wo	6800
+给我回电	gei wo hui dian	6800
+视频通话	shi pin tong hua	6800
+语音消息	yu yin xiao xi	6800
+说一声	shuo yi sheng	6800
+辛苦啦	xin ku la	6800
+还没吃	hai mei chi	6800
+还没睡	hai mei shui	6800
+你说吧	ni shuo ba	6380
+充满了	chong man le	6380
+发错了	fa cuo le	6380
+回聊	hui liao	6380
+容易吗	rong yi ma	6380
+开黑	kai hei	6380
+怎么办呢	zen me ban ne	6380
+我想想	wo xiang xiang	6380
+我来吧	wo lai ba	6380
+没信号	mei xin hao	6380
+没电了	mei dian le	6380
+没睡醒	mei shui xing	6380
+睡得着	shui de zhao	6380
+秒回	miao hui	6380
+落下了	luo xia le	6380
+短信通知	duan xin tong zhi	6270
+不加糖	bu jia tang	6190
+代取	dai qu	6190
+催单	cui dan	6190
+充话费	chong hua fei	6190
+免打扰	mian da rao	6190
+到货了	dao huo le	6190
+取件时间	qu jian shi jian	6190
+取钱	qu qian	6190
+少糖	shao tang	6190
+换货	huan huo	6190
+放学了	fang xue le	6190
+流量包	liu liang bao	6190
+点单	dian dan	6190
+行程码	xing cheng ma	6190
+请个假	qing ge jia	6190
+迟到了	chi dao le	6190
+自提	zi ti	5922
+取件	qu jian	5103
+寄件	ji jian	4542
+了吗	le ma	3680
+借个	jie ge	3500
+到付	dao fu	3500
+到店	dao dian	3500
+堂食	tang shi	3500
+就到	jiu dao	3500
+我的	wo de	3500
+找不到	zhao bu dao	3500
+放门口	fang men kou	3500
+还书	huan shu	3500
+还车	huan che	3500

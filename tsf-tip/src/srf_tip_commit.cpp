@@ -87,6 +87,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     return S_OK;
   }
   const bool suppressCandidateLearning =
+      (committedMeta.correctionCandidate && !m_config.style.rememberCorrection) ||
       committedMeta.noLearn || committedMeta.clipboardQuick || committedMeta.partialResult ||
       committedMeta.prefixPlaceholder || m_traditionalOutput || m_sensitiveInputActive ||
       ShouldForceAsciiForCompatibility() || ShouldSuppressLearningForPrivacy();
@@ -95,6 +96,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
   // user's deliberate phrase composition.  Do not let the partial marker
   // discard the whole composed phrase in that path.
   const bool suppressPhraseComposeLearning =
+      (committedMeta.correctionCandidate && !m_config.style.rememberCorrection) ||
       committedMeta.noLearn || committedMeta.clipboardQuick || committedMeta.prefixPlaceholder ||
       m_traditionalOutput || m_sensitiveInputActive || ShouldForceAsciiForCompatibility() ||
       ShouldSuppressLearningForPrivacy();

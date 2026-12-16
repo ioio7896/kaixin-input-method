@@ -1111,7 +1111,7 @@ mod tests {
             &u16s(&module_dir.to_string_lossy()),
             &mut skin,
         ));
-        assert_eq!(skin.window_bg, parse_color_hex("#19191F"));
+        assert_eq!(skin.window_bg, parse_color_hex("#FFFFFF"));
         assert_eq!(skin.selected_bg, parse_color_hex("#573BB8"));
         assert_eq!(skin.selected_text, parse_color_hex("#FFFFFF"));
     }

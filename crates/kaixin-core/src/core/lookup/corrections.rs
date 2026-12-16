@@ -36,7 +36,11 @@ impl PinyinEngine {
         };
 
         // 优先使用个人纠错记忆：raw_input -> corrected_pinyin。
-        if let Some(pairs) = self.user_lexicon.lookup_correction_pairs(compact_key) {
+        if let Some(pairs) = self
+            .user_lexicon
+            .lookup_correction_pairs(compact_key)
+            .filter(|_| self.correction_settings().remember)
+        {
             for (rank, entry) in pairs.iter().enumerate() {
                 if budget.should_stop(rank) {
                     break;
@@ -343,7 +347,7 @@ impl PinyinEngine {
                 }
             }
 
-            if !matched && crate::correction_prefs::get_correction_prefs().enabled {
+            if !matched && self.correction_settings().enabled {
                 for probe_len in (ABBREV_FALLBACK_MIN_CHUNK..=max_probe_len).rev() {
                     let probe = &remaining[..probe_len];
                     let bonus = ABBREV_FALLBACK_BASE_BONUS

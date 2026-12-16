@@ -76,12 +76,7 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 selectable_string(ui, &mut app.model.ocr_result_action, "paste", "自动粘贴");
             },
         );
-        setting_toggle(
-            ui,
-            "OCR 模型常驻",
-            "开启后关闭 OCR 窗口会保留模型，后台空闲 5 分钟后自动退出。",
-            &mut app.model.ocr_keep_alive,
-        );
+        catalog::OCR_KEEP_ALIVE.draw(ui, &mut app.model);
         setting_combo_row(
             ui,
             "OCR 速度与精度",
@@ -113,20 +108,10 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 );
             },
         );
-        setting_toggle(
-            ui,
-            "截图翻译后保留 OCR 窗口",
-            "方便校对截图预览和识别文字。",
-            &mut app.model.ocr_translate_keep_window,
-        );
+        catalog::OCR_TRANSLATE_KEEP_WINDOW.draw(ui, &mut app.model);
     });
     section_panel(ui, "原图保存", |ui| {
-        setting_toggle(
-            ui,
-            "OCR 截图自动保存",
-            "另存 OCR 的原始截图到本地目录。",
-            &mut app.model.ocr_screenshot_auto_save,
-        );
+        catalog::OCR_SCREENSHOT_AUTO_SAVE.draw(ui, &mut app.model);
         folder_path_row(
             ui,
             "OCR 截图保存目录",

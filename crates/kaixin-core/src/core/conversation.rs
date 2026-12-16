@@ -217,6 +217,38 @@ pub(super) fn everyday_prior(word: &str, layer: LexiconLayer) -> f64 {
     index().priors.get(word).copied().unwrap_or(0.0).max(daily) - penalty
 }
 
+fn life_context_weight(recent: &str, phrase: &str) -> f64 {
+    type Pairs = HashMap<&'static str, Vec<(&'static str, f64)>>;
+    static PAIRS: OnceLock<Pairs> = OnceLock::new();
+    let pairs = PAIRS.get_or_init(|| {
+        let mut pairs = Pairs::new();
+        for line in include_str!("../../../../data_sources/life/collocations.tsv").lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut fields = line.split('\t');
+            let before = fields.next().expect("previous word");
+            let after = fields.next().expect("next word");
+            let strength: u16 = fields
+                .next()
+                .expect("context weight")
+                .parse()
+                .expect("integer weight");
+            // Keep the strongest pair below a repeated full-pinyin choice.
+            let bonus = f64::from(strength.min(180)) / 100.0;
+            pairs.entry(after).or_default().push((before, bonus));
+        }
+        pairs
+    });
+    pairs
+        .get(phrase)
+        .into_iter()
+        .flatten()
+        .filter(|(before, _)| recent.ends_with(*before))
+        .map(|&(_, weight)| weight)
+        .fold(0.0, f64::max)
+}
+
 pub(super) fn context_weight(recent: &str, phrase: &str) -> f64 {
     if recent.is_empty() {
         return 0.0;
@@ -266,12 +298,12 @@ pub(super) fn context_weight(recent: &str, phrase: &str) -> f64 {
         "下班" => &["几点", "准备", "马上", "还没"],
         "上班" => &["明天", "还要", "几点", "去"],
         "输入法" => &["开心", "切换", "中文", "安装", "拼音"],
-        _ => return 0.0,
+        _ => &[],
     };
     if previous.iter().any(|suffix| recent.ends_with(suffix)) {
         3.25
     } else {
-        0.0
+        life_context_weight(recent, phrase)
     }
 }
 
@@ -345,6 +377,23 @@ fn transposed_or_extra(key: &str) -> Vec<String> {
 }
 
 impl PinyinEngine {
+    // Single syllables bypass direct word ranking. Apply the two 码 pairs
+    // before page truncation, leaving user priority and feedback in control.
+    pub(super) fn contextual_char_order(&self, syllable: &str) -> std::borrow::Cow<'_, [char]> {
+        let common = self.single_char_common.pinyin_order(syllable);
+        if syllable == "ma"
+            && life_context_weight(&self.recent_text(), "码") > 0.0
+            && !self.user_lexicon.phrase_is_blocked("码")
+        {
+            if let Some(pos) = common.iter().position(|ch| *ch == '码') {
+                let mut ordered = common.to_vec();
+                ordered[..=pos].rotate_right(1);
+                return std::borrow::Cow::Owned(ordered);
+            }
+        }
+        std::borrow::Cow::Borrowed(common)
+    }
+
     // Limit both the number of paths kept at a boundary and the fan-out
     // of learned transitions. Never return an uncovered suffix as a sentence.
     fn sentence_paths(&self, key: &str) -> Vec<PathScore> {
@@ -453,7 +502,7 @@ impl PinyinEngine {
     }
 
     fn abbreviation_repairs(&self, key: &str, offers: &mut Vec<Offer>) {
-        let prefs = crate::correction_prefs::get_correction_prefs();
+        let prefs = self.correction_settings();
         if !prefs.enabled || !(3..=16).contains(&key.len()) {
             return;
         }
@@ -676,8 +725,8 @@ impl PinyinEngine {
             && !single
             && self.mixed_pinyin_enabled()
             && !initial_shape
-            && crate::correction_prefs::get_correction_prefs().enabled
-            && crate::correction_prefs::get_correction_prefs().level != CorrectionLevel::Light
+            && self.correction_settings().enabled
+            && self.correction_settings().level != CorrectionLevel::Light
         {
             if let Some(words) = index().by_initial.get(&key.as_bytes()[0]) {
                 for word in words.iter().filter(|w| w.syllables.len() >= 4) {

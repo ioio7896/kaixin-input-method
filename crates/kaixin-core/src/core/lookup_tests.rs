@@ -220,8 +220,12 @@ fn composed_phrase_respects_hotword_front_policy_on_the_next_full_pinyin_lookup(
     let observed = engine.lookup_full_explain("shishi").0;
     // One observation is persisted but must not pollute the candidate list.
     assert!(!observed.iter().any(|(phrase, _, _)| phrase == "湿十"));
-    assert!(engine.user_lexicon.lookup_observed_input("shishi").unwrap()
-        .iter().any(|entry| entry.phrase == "湿十" && entry.freq == 1));
+    assert!(engine
+        .user_lexicon
+        .lookup_observed_input("shishi")
+        .unwrap()
+        .iter()
+        .any(|entry| entry.phrase == "湿十" && entry.freq == 1));
     engine
         .learn_commit_with_flags("shishi", "湿十", LEARN_FLAG_COMPOSED_PHRASE)
         .expect("confirm composed user phrase");
@@ -695,7 +699,10 @@ fn common_people_names_are_recalled_via_full_pinyin_without_hijacking_short_abbr
 fn lookup_handles_empty_input_gracefully() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
     let candidates = engine.lookup_full("").0;
-    assert!(candidates.is_empty(), "Empty input should return no candidates");
+    assert!(
+        candidates.is_empty(),
+        "Empty input should return no candidates"
+    );
 }
 
 #[test]
@@ -706,17 +713,23 @@ fn lookup_handles_very_long_input() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         engine.lookup_full(&long_input)
     }));
-    assert!(result.is_ok(), "Engine should handle very long input without panicking");
+    assert!(
+        result.is_ok(),
+        "Engine should handle very long input without panicking"
+    );
 }
 
 #[test]
 fn lookup_handles_special_characters_in_input() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
     for input in ["ni@hao", "hello!", "测试123", "a-b-c", "x_y_z"] {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.lookup_full(input)
-        }));
-        assert!(result.is_ok(), "Engine should handle special characters: {}", input);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.lookup_full(input)));
+        assert!(
+            result.is_ok(),
+            "Engine should handle special characters: {}",
+            input
+        );
     }
 }
 
@@ -725,9 +738,8 @@ fn lookup_handles_unicode_edge_cases() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
     // Test various Unicode edge cases
     for input in ["café", "naïve", "resumé", "🚀", "你好", "こんにちは"] {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.lookup_full(input)
-        }));
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.lookup_full(input)));
         assert!(result.is_ok(), "Engine should handle Unicode: {}", input);
     }
 }
@@ -744,8 +756,16 @@ fn lookup_maintains_consistency_across_multiple_calls() {
         let second = engine.lookup_full(input).0;
         let third = engine.lookup_full(input).0;
 
-        assert_eq!(first, second, "Consecutive lookups should be consistent: {}", input);
-        assert_eq!(second, third, "Third lookup should match previous: {}", input);
+        assert_eq!(
+            first, second,
+            "Consecutive lookups should be consistent: {}",
+            input
+        );
+        assert_eq!(
+            second, third,
+            "Third lookup should match previous: {}",
+            input
+        );
     }
 }
 
@@ -793,10 +813,13 @@ fn lookup_handles_whitespace_in_input() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
 
     for input in [" nihao", "nihao ", " nihao ", "ni hao", "  nihao  "] {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.lookup_full(input)
-        }));
-        assert!(result.is_ok(), "Engine should handle whitespace: '{}'", input);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.lookup_full(input)));
+        assert!(
+            result.is_ok(),
+            "Engine should handle whitespace: '{}'",
+            input
+        );
     }
 }
 
@@ -845,7 +868,9 @@ fn lookup_handles_concurrent_access_to_different_inputs() {
     }
 
     for handle in handles {
-        handle.join().expect("Thread panicked during concurrent lookup");
+        handle
+            .join()
+            .expect("Thread panicked during concurrent lookup");
     }
 }
 
@@ -877,10 +902,13 @@ fn lookup_handles_numeric_input_gracefully() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
 
     for input in ["123", "456789", "0", "12345"] {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.lookup_full(input)
-        }));
-        assert!(result.is_ok(), "Engine should handle numeric input: {}", input);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.lookup_full(input)));
+        assert!(
+            result.is_ok(),
+            "Engine should handle numeric input: {}",
+            input
+        );
     }
 }
 
@@ -889,10 +917,13 @@ fn lookup_handles_repeated_characters() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
 
     for input in ["aaa", "nnn", "zzz", "nininini"] {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            engine.lookup_full(input)
-        }));
-        assert!(result.is_ok(), "Engine should handle repeated chars: {}", input);
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.lookup_full(input)));
+        assert!(
+            result.is_ok(),
+            "Engine should handle repeated chars: {}",
+            input
+        );
     }
 }
 
@@ -928,8 +959,10 @@ fn short_exact_first_page_has_a_complete_retry() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
     engine.clear_user_lexicon_for_eval();
     let mut lexicon = AbbrevLexicon::default();
-    let words = ["事实", "实施", "实时", "试试", "时事", "事事", "逝世", "失事",
-        "史诗", "时时", "实事", "石狮", "世事", "诗史", "识时", "誓师"];
+    let words = [
+        "事实", "实施", "实时", "试试", "时事", "事事", "逝世", "失事", "史诗", "时时", "实事",
+        "石狮", "世事", "诗史", "识时", "誓师",
+    ];
     for (i, word) in words.iter().enumerate() {
         assert!(lexicon.insert_parsed_with_layer(
             ThuoclEntry {

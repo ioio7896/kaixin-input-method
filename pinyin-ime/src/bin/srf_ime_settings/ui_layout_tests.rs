@@ -631,6 +631,7 @@ pub(super) fn footer_test_app() -> SettingsApp {
         system_page: SystemSettingsPage::General,
         settings_search: String::new(),
         search_focus_target: None,
+        correction_trial: Default::default(),
         reset_section_scroll: false,
         vv_command_filter: String::new(),
         lexicon_filter: String::new(),
@@ -640,7 +641,7 @@ pub(super) fn footer_test_app() -> SettingsApp {
         diagnostics_rx: None,
         performance_export_rx: None,
         translation_check_rx: None,
-            hy:Default::default(),
+        hy: Default::default(),
         applied_style_key: None,
         pending_design_style: None,
         pending_theme_preference: None,
@@ -1461,4 +1462,131 @@ fn first_run_uses_light_compact_candidates() {
     assert_eq!(model.theme, "light");
     assert_eq!(model.candidate_density, "compact");
     assert!(model.candidate_horizontal_compact);
+}
+
+#[test]
+fn search_resolves_aliases_pinyin_and_ini_keys() {
+    for (q, expected) in [
+        ("打错字", "智能纠错"),
+        ("字太小", "候选字号"),
+        ("游戏不能输入", "游戏输入策略"),
+        ("右Shift", "右 Shift"),
+        ("不想记住", "永不学习"),
+        ("jiucuo", "智能纠错"),
+        ("zhinengjiucuo", "智能纠错"),
+        ("h x z h", "候选字号"),
+        ("style.candidate_font_size", "候选字号"),
+        ("ocr.language", "识别语言"),
+    ] {
+        let hits = settings_matches(q);
+        assert_eq!(
+            hits.first().map(|doc| doc.entry.title),
+            Some(expected),
+            "{q}"
+        );
+    }
+    assert!(settings_matches("候选").len() > 6);
+    assert!(settings_matches("不存在的控制项目").is_empty());
+}
+
+#[test]
+fn catalog_controls_are_persisted_and_restore_scoped_defaults() {
+    let mut app = footer_test_app();
+    let defaults = SettingsModel::default();
+    let mut saved = IniDoc::default();
+    apply_model_to_config(&mut saved, &defaults);
+    for item in catalog::ITEMS {
+        let (section, key) = item.path().split_once('.').unwrap();
+        assert!(saved.get(section, key).is_some(), "{}", item.path());
+    }
+    app.model.chinese_halfwidth = true;
+    for item in [
+        &catalog::DEFAULT_FULL_SHAPE,
+        &catalog::DEFAULT_CHINESE_PUNCT,
+        &catalog::CURLY_PUNCT,
+        &catalog::NUMBER_FULLWIDTH,
+        &catalog::SYMBOL_FULLWIDTH,
+    ] {
+        assert!(!item.is_enabled(&app.model));
+    }
+    assert!(catalog::AUTO_PAIR_PUNCT.is_enabled(&app.model));
+    app.model.ocr_language = "zh_tw".into();
+    app.model.candidate_font_size = 27;
+    app.model.candidate_horizontal = !defaults.candidate_horizontal;
+    app.active_section = SettingsSection::Ocr;
+    reset_active_page_defaults(&mut app);
+    assert_eq!(app.model.ocr_language, defaults.ocr_language);
+    app.active_section = SettingsSection::Appearance;
+    app.appearance_page = AppearanceSettingsPage::Layout;
+    reset_active_page_defaults(&mut app);
+    assert_eq!(
+        app.model.candidate_horizontal,
+        defaults.candidate_horizontal
+    );
+    assert_eq!(app.model.candidate_font_size, 27);
+    app.appearance_page = AppearanceSettingsPage::Theme;
+    reset_active_page_defaults(&mut app);
+    assert_eq!(app.model.candidate_font_size, defaults.candidate_font_size);
+}
+
+#[test]
+fn trial_style_only_exports_unsaved_appearance() {
+    let mut model = SettingsModel::default();
+    model.candidate_skin_file = "cocoa-ember".into();
+    model.candidate_font_size = 23;
+    model.custom_shortcuts = ";private = hidden".into();
+    model.privacy_never_clipboard_processes = "private.exe".into();
+    let before = model.clone();
+    let text = candidate_preview_ini(&model);
+    let style = parse_ini(&text);
+    // The generic INI parser fills missing sections from the schema. Inspect
+    // the transmitted bytes before that expansion.
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with('['))
+            .collect::<Vec<_>>(),
+        ["[style]"]
+    );
+    assert_eq!(
+        style.get("style", "candidate_skin_file"),
+        Some("cocoa-ember")
+    );
+    assert_eq!(style.get("style", "candidate_font_size"), Some("23"));
+    assert!(!text.contains("private") && model == before);
+}
+
+#[test]
+fn settings_round_trip_correction_legacy_and_advanced_preferences() {
+    for (mode, level) in [
+        ("0", CorrectionLevel::Strong),
+        ("1", CorrectionLevel::Light),
+        ("2", CorrectionLevel::Medium),
+        ("3", CorrectionLevel::Strong),
+    ] {
+        let config = parse_ini(&format!("[correction]\nlevel={mode}\nremember=0\nallow_first=0\nprotect_english=0\n[style]\nshow_corrected_reading=1\n"));
+        let model = model_from_config(&config);
+        assert_eq!(model.correction.enabled, mode != "0");
+        assert_eq!(model.correction.level, level);
+        assert!(
+            !model.correction.remember
+                && !model.correction.allow_first
+                && !model.correction.protect_english
+        );
+        let updated = parse_ini(&rendered_config_for_model(&config, &model));
+        let loaded = model_from_config(&updated);
+        assert_eq!(loaded.correction, model.correction);
+        assert!(loaded.show_corrected_reading);
+    }
+}
+
+#[test]
+fn old_correction_aliases_survive_schema_defaults() {
+    for alias in ["mode", "strategy"] {
+        let ini = parse_ini(&format!("[correction]\n{alias}=2\n"));
+        let model = model_from_config(&ini);
+        assert_eq!(model.correction.level, CorrectionLevel::Medium);
+        let saved = rendered_config_for_model(&ini, &model);
+        assert!(saved.contains("level=medium"));
+        assert!(!saved.contains(&format!("{alias}=2")));
+    }
 }

@@ -115,12 +115,7 @@ pub(super) fn privacy_data_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 
     ui.add_space(10.0);
     section_panel(ui, "敏感应用规则", |ui| {
-        setting_toggle(
-            ui,
-            "全局隐私模式",
-            "开启后强制 ASCII，不显示候选、不学习，并停止剪贴板捕获和历史读取。",
-            &mut app.model.privacy_enabled,
-        );
+        catalog::PRIVACY_ENABLED.draw(ui, &mut app.model);
         privacy_process_list_row(
             ui,
             "永不学习",
@@ -454,12 +449,6 @@ pub(super) fn general_notifications_ui(ui: &mut egui::Ui, app: &mut SettingsApp)
                 );
             },
         );
-        setting_slider_usize(
-            ui,
-            "通知显示时长",
-            "通知浮窗停留时间，单位毫秒。",
-            &mut app.model.show_notifications_time,
-            500..=5000,
-        );
+        catalog::SHOW_NOTIFICATIONS_TIME.draw(ui, &mut app.model);
     });
 }

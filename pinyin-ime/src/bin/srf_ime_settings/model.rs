@@ -154,9 +154,12 @@ impl SettingsSection {
 
     pub(crate) fn nav_group(self) -> &'static str {
         match self {
-            Self::Input | Self::DoublePinyin | Self::Appearance | Self::Lexicon | Self::Learning | Self::Hotkeys => {
-                "输入法"
-            }
+            Self::Input
+            | Self::DoublePinyin
+            | Self::Appearance
+            | Self::Lexicon
+            | Self::Learning
+            | Self::Hotkeys => "输入法",
             Self::Screenshot
             | Self::Ocr
             | Self::Clipboard
@@ -240,7 +243,8 @@ pub(crate) struct SettingsModel {
     pub(crate) custom_shortcuts: String,
     pub(crate) show_status_notifications: bool,
     pub(crate) retry_on_failure: bool,
-    pub(crate) correction_enabled: bool,
+    pub(crate) correction: CorrectionPrefs,
+    pub(crate) show_corrected_reading: bool,
     pub(crate) inline_preedit: bool,
     pub(crate) enhanced_position: bool,
     pub(crate) paging_on_scroll: bool,
@@ -683,7 +687,8 @@ impl Default for SettingsModel {
             custom_shortcuts: String::new(),
             show_status_notifications: true,
             retry_on_failure: true,
-            correction_enabled: true,
+            correction: CorrectionPrefs::default(),
+            show_corrected_reading: false,
             inline_preedit: true,
             enhanced_position: true,
             paging_on_scroll: true,

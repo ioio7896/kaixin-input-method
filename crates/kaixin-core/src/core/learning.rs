@@ -374,6 +374,9 @@ impl PinyinEngine {
 
     /// Learn one correction pair after the user commits a correction candidate.
     pub fn learn_correction(&mut self, raw: &str, corrected: &str) -> Result<(), String> {
+        if !self.correction_settings().remember {
+            return Ok(());
+        }
         if self.mode_flags & MODE_TRADITIONAL_OUTPUT != 0 {
             return Ok(());
         }

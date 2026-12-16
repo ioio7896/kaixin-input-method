@@ -377,32 +377,59 @@ pub fn mixed_pinyin_keys_for_phrase(phrase: &str) -> Vec<String> {
 /// a false reading would become an exact match.
 pub fn mixed_pinyin_keys_for_code(code: &str) -> Vec<String> {
     let syllables = explicit_pinyin_syllables(code);
-    let syllable_options = syllables.iter().cloned()
+    let syllable_options = syllables
+        .iter()
+        .cloned()
         .map(|syllable| vec![syllable])
         .collect();
     let mut keys = mixed_pinyin_keys_from_options(syllable_options);
     if (2..=MAX_MIXED_KEY_PHRASE_CHARS).contains(&syllables.len()) {
         // Keep spelled-out retroflex initials distinct from z/c/s. Do not
         // infer a new pronunciation for a polyphonic character.
-        let initials: Vec<_> = syllables.iter().map(|s| {
-            if s.starts_with("zh") || s.starts_with("ch") || s.starts_with("sh") { &s[..2] } else { &s[..1] }
-        }).collect();
+        let initials: Vec<_> = syllables
+            .iter()
+            .map(|s| {
+                if s.starts_with("zh") || s.starts_with("ch") || s.starts_with("sh") {
+                    &s[..2]
+                } else {
+                    &s[..1]
+                }
+            })
+            .collect();
         // Long words can exhaust the per-word mask budget before the
         // final syllables. Reserve coverage for both ends.
         if syllables.len() >= 7 {
             keys.truncate(MAX_MIXED_KEYS_PER_PHRASE - 2 * syllables.len() - 3);
             for i in 0..syllables.len() {
-                let key: String = syllables.iter().enumerate()
-                    .map(|(j, s)| if i == j { s.as_str() } else { &s[..1] }).collect();
-                if !keys.contains(&key) { keys.push(key); }
+                let key: String = syllables
+                    .iter()
+                    .enumerate()
+                    .map(|(j, s)| if i == j { s.as_str() } else { &s[..1] })
+                    .collect();
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
             }
         }
         if initials.iter().any(|initial| initial.len() == 2) {
             for i in 0..=syllables.len() {
-                let key: String = initials.iter().enumerate().map(|(j, &s)| {
-                    if i == syllables.len() || i == j { s } else { &s[..1] }
-                }).collect();
-                if key.len() > syllables.len() && keys.len() < MAX_MIXED_KEYS_PER_PHRASE && !keys.contains(&key) { keys.push(key); }
+                let key: String = initials
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &s)| {
+                        if i == syllables.len() || i == j {
+                            s
+                        } else {
+                            &s[..1]
+                        }
+                    })
+                    .collect();
+                if key.len() > syllables.len()
+                    && keys.len() < MAX_MIXED_KEYS_PER_PHRASE
+                    && !keys.contains(&key)
+                {
+                    keys.push(key);
+                }
             }
         }
     }

@@ -199,6 +199,10 @@ def update_category_catalog() -> None:
             f"{low}-{high}": sum(low <= score <= high for score in scores)
             for low, high in ((7500, 10000), (5000, 7499), (2500, 4999), (100, 2499), (1, 99))
         }
+    categories = manifest["categories"]
+    manifest["category_count"] = len(categories)
+    manifest["category_rows"] = sum(c["rows"] for c in categories)
+    manifest["default_enabled_count"] = sum(c["default_enabled"] for c in categories)
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -490,6 +494,9 @@ def apply_quality() -> dict:
     report["removed_by_length"] = removed_by_length
     # The upstream import report stays frozen. This manifest describes the
     # maintained output, whose hash may now differ from the archived source.
+    from import_life_lexicon import rebuild
+
+    report["life"] = rebuild()
     update_category_catalog()
     return report
 

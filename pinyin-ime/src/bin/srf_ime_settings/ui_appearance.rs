@@ -384,6 +384,20 @@ fn candidate_preview_metrics(
 }
 
 fn candidate_live_preview(ui: &mut egui::Ui, model: &SettingsModel, skins: &[SkinPreview]) {
+    let skin_name = selected_skin(model, skins)
+        .map(|skin| localized_skin_name(&skin.key, &skin.display_name))
+        .unwrap_or(if model.candidate_skin_file.trim().is_empty() {
+            "跟随主题"
+        } else {
+            "未找到所选皮肤，预览使用主题颜色"
+        });
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(skin_name);
+        ui.weak(format!(
+            "{} · {} 磅 · {}%",
+            model.candidate_font_file, model.candidate_font_size, model.candidate_opacity
+        ));
+    });
     let scale_id = ui.make_persistent_id("candidate_preview_display_scale");
     let mut display_scale = ui
         .data_mut(|data| data.get_temp::<u32>(scale_id))
@@ -403,9 +417,9 @@ fn candidate_live_preview(ui: &mut egui::Ui, model: &SettingsModel, skins: &[Ski
         .inner_margin(egui::Margin::same(8.0))
         .show(ui, |ui| {
             ui.set_width((ui.available_width()).max(1.0));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("输入示例：nihao")
+                    RichText::new("输入示例：ni hao")
                         .small()
                         .color(palette.muted),
                 );
@@ -434,7 +448,11 @@ fn candidate_live_preview(ui: &mut egui::Ui, model: &SettingsModel, skins: &[Ski
             });
             ui.add_space(6.0);
             egui::ScrollArea::both()
-                .id_salt("candidate_preview_canvas")
+                .id_salt((
+                    "candidate_preview_canvas",
+                    model.candidate_horizontal,
+                    display_scale,
+                ))
                 .max_height(if model.candidate_horizontal {
                     160.0
                 } else {
@@ -468,8 +486,15 @@ fn candidate_live_preview_contents(
     let mut metrics = candidate_preview_metrics(model, skins);
     let mut spec = candidate_preview_layout_spec(model, skins);
     let body_size = model.candidate_font_size as f32;
-    let extra_text_height = body_size * display_scale / 3.0 * 1.25;
-    metrics.height = metrics.height * display_scale + extra_text_height * metrics.count as f32;
+    // egui uses logical pixels. Scale the label AND the detail line once per visible row.
+    let visible_rows = if horizontal { 1 } else { metrics.count };
+    let detail_size = if metrics.has_comment {
+        (body_size - 3.).max(9.)
+    } else {
+        0.
+    };
+    let extra_text_height = (body_size + detail_size) * display_scale * 1.25 / 3.;
+    metrics.height = metrics.height * display_scale + extra_text_height * visible_rows as f32;
     metrics.item_height = metrics.item_height * display_scale + extra_text_height;
     metrics.outer_pad_y *= display_scale;
     metrics.header_height *= display_scale;
@@ -493,17 +518,28 @@ fn candidate_live_preview_contents(
     ] {
         *value *= display_scale;
     }
+    let mut details = Vec::new();
+    if model.show_candidate_reading {
+        details.push("ni hao");
+    }
+    if model.show_candidate_source {
+        details.push("系统词");
+    }
+    if model.show_candidate_score {
+        details.push("0.982");
+    }
+    let comment = details.join(" · ");
     let candidates = [
-        ("你好", "常用"),
-        ("拟好", "候选词"),
-        ("你号", "候选词"),
-        ("霓皓", "姓名"),
-        ("尼浩", "姓名"),
-        ("你豪", "候选词"),
-        ("逆号", "候选词"),
-        ("泥淖", "候选词"),
-        ("倪浩", "姓名"),
-        ("妮好", "候选词"),
+        ("你好", comment.as_str()),
+        ("拟好", ""),
+        ("你号", ""),
+        ("霓皓", ""),
+        ("尼浩", ""),
+        ("你豪", ""),
+        ("逆号", ""),
+        ("泥淖", ""),
+        ("倪浩", ""),
+        ("妮好", ""),
     ];
     let font_size = (body_size * 4.0 / 3.0 * display_scale).clamp(12.0, 76.0);
     let meta_font_size = ((body_size - 3.0).max(9.0) * 4.0 / 3.0 * display_scale).clamp(9.0, 72.0);
@@ -620,20 +656,11 @@ fn candidate_live_preview_contents(
     // The live preview used to fill a 720-point rectangle and divide it evenly
     // between candidates. Real horizontal windows size cards from their text,
     // so the preview appeared stretched and unlike the C++ candidate window.
-    let width = if horizontal {
-        // Preserve text-sized cards. The surrounding canvas scrolls instead of
-        // squeezing all candidates into the narrow preview dock.
-        natural_width.max(spec.min_width)
-    } else {
-        natural_width
-            .max(spec.min_width)
-            .min(spec.max_width.min(720.0))
-            .min(ui.available_width().max(40.0))
-    };
+    let width = natural_width.max(spec.min_width);
     let height = metrics.height;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let apply_opacity = |color| with_preview_opacity(color, model.candidate_opacity);
-    let painter = ui.painter().with_clip_rect(rect);
+    let painter = ui.painter_at(rect);
     let window = apply_opacity(colors.window);
     painter.rect(
         rect,
@@ -662,9 +689,9 @@ fn candidate_live_preview_contents(
         painter.text(
             egui::pos2(header.left() + 4.0, header.center().y),
             egui::Align2::LEFT_CENTER,
-            "nihao",
-            FontId::proportional(SETTINGS_FONT_SMALL.max(SETTINGS_MIN_HINT_FONT)),
-            apply_opacity(colors.muted),
+            "ni hao",
+            preview_font(SETTINGS_FONT_SMALL * display_scale),
+            apply_opacity(readable_candidate_text(colors.muted, colors.header)),
         );
         if model.show_mode_in_candidate_header {
             let chip = egui::Rect::from_min_size(
@@ -730,7 +757,7 @@ fn candidate_live_preview_contents(
                 row.center().y,
             ),
             egui::Align2::LEFT_CENTER,
-            format!("{}", idx + 1),
+            format!("{}", (idx + 1) % 10),
             preview_font(meta_font_size),
             apply_opacity(if selected {
                 colors.selected_muted
@@ -742,13 +769,13 @@ fn candidate_live_preview_contents(
         painter.text(
             egui::pos2(
                 text_left,
-                if metrics.has_comment {
+                if metrics.has_comment && selected {
                     row.top() + 3.0
                 } else {
                     row.center().y
                 },
             ),
-            if metrics.has_comment {
+            if metrics.has_comment && selected {
                 egui::Align2::LEFT_TOP
             } else {
                 egui::Align2::LEFT_CENTER
@@ -761,7 +788,7 @@ fn candidate_live_preview_contents(
                 apply_opacity(colors.text)
             },
         );
-        if metrics.has_comment && (!horizontal || selected) {
+        if metrics.has_comment && selected {
             painter.text(
                 egui::pos2(row.left() + label_leading, row.bottom() - 6.0),
                 egui::Align2::LEFT_BOTTOM,
@@ -922,7 +949,7 @@ fn skin_preview_card(
             title,
         )
     });
-    ui.painter().text(
+    ui.painter_at(rect.shrink(3.0)).text(
         egui::pos2(rect.left() + 9.0, rect.bottom() - 17.0),
         egui::Align2::LEFT_CENTER,
         title,
@@ -993,7 +1020,11 @@ fn skin_card_grid_rows(
         .ctx()
         .system_theme()
         .map_or(palette.dark_mode, |theme| theme == egui::Theme::Dark);
-    let default_colors = default_candidate_colors(dark);
+    let default_colors = default_candidate_colors(match model.theme.as_str() {
+        "light" => false,
+        "dark" => true,
+        _ => dark,
+    });
     egui::Grid::new(grid_id)
         .num_columns(columns)
         .spacing([8.0, 8.0])
@@ -1214,14 +1245,11 @@ pub(super) fn candidate_appearance_ui(
     request_real_preview: &mut bool,
     page: AppearanceSettingsPage,
 ) -> Option<pinyin_ime::ui_theme::UiDesignStyle> {
-    if page == AppearanceSettingsPage::Theme {
-        section_panel(ui, "候选窗皮肤", |ui| skin_card_grid(ui, model, skins));
-    }
     section_panel(ui, "候选栏实时预览", |ui| {
         candidate_live_preview(ui, model, skins);
         ui.horizontal_wrapped(|ui| {
-            if outline_button(ui, "保存并用真实候选窗试用")
-                .on_hover_text("页内预览即时更新；真实候选窗试用会先保存设置。")
+            if outline_button(ui, "试用真实候选窗（10 秒）")
+                .on_hover_text("使用当前外观临时预览，不会保存设置。")
                 .clicked()
             {
                 *request_real_preview = true;
@@ -1233,6 +1261,16 @@ pub(super) fn candidate_appearance_ui(
     match page {
         AppearanceSettingsPage::Layout => candidate_layout_controls(ui, model),
         AppearanceSettingsPage::Theme => {
+            section_panel(ui, "候选窗皮肤", |ui| {
+                if skins.is_empty() {
+                    ui.weak("未找到皮肤文件，预览将使用主题配色。");
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt("skin_selection")
+                    .max_height(284.)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| skin_card_grid(ui, model, skins));
+            });
             let active_style = pinyin_ime::ui_theme::active_design_style();
             let effective_dark = ui.visuals().dark_mode;
             let matched_skin = active_style.matched_candidate_skin(effective_dark);
@@ -1307,37 +1345,13 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
         model,
         |ui, model| {
             section_panel(ui, "布局与显示", |ui| {
-                setting_slider_usize(
-                    ui,
-                    "每页候选数",
-                    "候选窗口单页显示的候选数量。",
-                    &mut model.candidate_page_size,
-                    3..=9,
-                );
-                setting_toggle(
-                    ui,
-                    "横向候选栏",
-                    "开启后以横排卡片显示候选。",
-                    &mut model.candidate_horizontal,
-                );
-                ui.add_enabled_ui(model.candidate_horizontal, |ui| {
-                    setting_slider_usize(
-                        ui,
-                        "横向候选数",
-                        "横排模式下每页显示的候选数量。",
-                        &mut model.candidate_horizontal_count,
-                        3..=9,
-                    );
-                });
+                catalog::CANDIDATE_PAGE_SIZE.draw(ui, model);
+                catalog::CANDIDATE_HORIZONTAL.draw(ui, model);
 
-                ui.add_enabled_ui(model.candidate_horizontal, |ui| {
-                    setting_toggle(
-                        ui,
-                        "横排紧凑",
-                        "减少横排候选卡片间距。",
-                        &mut model.candidate_horizontal_compact,
-                    );
-                });
+                catalog::CANDIDATE_HORIZONTAL_COUNT.draw(ui, model);
+
+                catalog::CANDIDATE_HORIZONTAL_COMPACT.draw(ui, model);
+
                 setting_combo_row(
                     ui,
                     "候选栏密度",
@@ -1426,48 +1440,13 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
         },
         |ui, model| {
             section_panel(ui, "显示与交互", |ui| {
-                setting_toggle(
-                    ui,
-                    "候选窗置顶",
-                    "候选窗口浮在宿主应用上方。",
-                    &mut model.candidate_topmost,
-                );
-                setting_toggle(
-                    ui,
-                    "候选左键提交",
-                    "允许在候选栏用鼠标左键提交候选。",
-                    &mut model.candidate_left_click,
-                );
-                setting_toggle(
-                    ui,
-                    "候选右键菜单",
-                    "允许在候选栏用鼠标右键打开固定菜单。",
-                    &mut model.candidate_right_click,
-                );
-                setting_toggle(
-                    ui,
-                    "滚轮翻页",
-                    "鼠标滚轮在候选窗口上切换页。",
-                    &mut model.paging_on_scroll,
-                );
-                setting_toggle(
-                    ui,
-                    "输入框内显示预编辑",
-                    "拼音串显示在宿主输入框内部。",
-                    &mut model.inline_preedit,
-                );
-                setting_toggle(
-                    ui,
-                    "增强候选窗定位",
-                    "优先跟随光标和编辑区域定位候选窗。",
-                    &mut model.enhanced_position,
-                );
-                setting_toggle(
-                ui,
-                "减少动态效果",
-                "关闭候选窗出现、切换、悬停和翻页动画；系统关闭动画或启用高对比度时也会自动生效。",
-                &mut model.candidate_reduce_motion,
-            );
+                catalog::CANDIDATE_TOPMOST.draw(ui, model);
+                catalog::CANDIDATE_LEFT_CLICK.draw(ui, model);
+                catalog::CANDIDATE_RIGHT_CLICK.draw(ui, model);
+                catalog::PAGING_ON_SCROLL.draw(ui, model);
+                catalog::INLINE_PREEDIT.draw(ui, model);
+                catalog::ENHANCED_POSITION.draw(ui, model);
+                catalog::CANDIDATE_REDUCE_MOTION.draw(ui, model);
             });
         },
     );
@@ -1484,21 +1463,9 @@ fn candidate_theme_controls(
         model,
         |ui, model| {
             section_panel(ui, "字体", |ui| {
-                setting_slider_usize(
-                    ui,
-                    "候选字号",
-                    "候选正文的显示字号。",
-                    &mut model.candidate_font_size,
-                    14..=28,
-                );
+                catalog::CANDIDATE_FONT_SIZE.draw(ui, model);
                 ui.scope(|ui| {
-                    setting_slider_usize(
-                        ui,
-                        "透明度",
-                        "候选窗整体透明度。",
-                        &mut model.candidate_opacity,
-                        90..=100,
-                    );
+                    catalog::CANDIDATE_OPACITY.draw(ui, model);
                     let current_font = model.candidate_font_file.trim().to_owned();
                     let default_font_label = "默认（Microsoft YaHei）";
                     let uses_default_font =
@@ -1565,7 +1532,7 @@ fn candidate_theme_controls(
                             model.candidate_font_file = DEFAULT_CANDIDATE_FONT_FAMILY.to_owned();
                         }
                     });
-                    ui.label(RichText::new("支持 TTF、OTF、TTC。请保留字体文件；切换皮肤不会覆盖字体选择。点击“保存并用真实候选窗试用”查看字体效果。")
+                    ui.label(RichText::new("支持 TTF、OTF、TTC。请保留字体文件；切换皮肤不会覆盖字体选择。点击“试用真实候选窗（10 秒）”查看字体效果。")
                         .small().color(fluent_palette(ui).muted));
                 });
             });
@@ -1641,34 +1608,10 @@ fn candidate_theme_controls(
                             );
                         },
                     );
-                    setting_slider_usize(
-                        ui,
-                        "普通",
-                        "未选中候选的字重。",
-                        &mut model.candidate_font_weight,
-                        300..=700,
-                    );
-                    setting_slider_usize(
-                        ui,
-                        "当前",
-                        "选中候选的字重。",
-                        &mut model.candidate_selected_font_weight,
-                        400..=800,
-                    );
-                    setting_slider_usize(
-                        ui,
-                        "标签",
-                        "序号标签的字重。",
-                        &mut model.candidate_label_font_weight,
-                        400..=800,
-                    );
-                    setting_slider_usize(
-                        ui,
-                        "胶囊",
-                        "模式标签的字重。",
-                        &mut model.candidate_chip_font_weight,
-                        350..=700,
-                    );
+                    catalog::CANDIDATE_FONT_WEIGHT.draw(ui, model);
+                    catalog::CANDIDATE_SELECTED_FONT_WEIGHT.draw(ui, model);
+                    catalog::CANDIDATE_LABEL_FONT_WEIGHT.draw(ui, model);
+                    catalog::CANDIDATE_CHIP_FONT_WEIGHT.draw(ui, model);
                 });
             });
         },
@@ -1677,48 +1620,27 @@ fn candidate_theme_controls(
 
 fn candidate_information_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
     section_panel(ui, "候选信息与调试标记", |ui| {
-        setting_toggle(
-            ui,
-            "显示读音 / 拼音",
-            "仅在当前候选下显示读音信息。",
-            &mut model.show_candidate_reading,
-        );
-        setting_toggle(
-            ui,
-            "显示候选分数",
-            "调试排序时仅在当前候选显示分值。",
-            &mut model.show_candidate_score,
-        );
-        setting_toggle(
-            ui,
-            "高亮显示纠错候选",
-            "纠错或音近候选会在候选文本前显示 ~ 标记。",
-            &mut model.highlight_typo_candidates,
-        );
-        setting_toggle(
-            ui,
-            "显示候选来源",
-            "仅在当前候选显示用户、专业词库、纠错等来源。",
-            &mut model.show_candidate_source,
-        );
-        setting_toggle(
-            ui,
-            "在候选栏显示模式",
-            "在候选窗口顶部显示中英、标点、双拼等状态。",
-            &mut model.show_mode_in_candidate_header,
-        );
-        setting_slider_usize(
-            ui,
-            "候选缩略长度",
-            "过长候选在窗口中的截断长度。",
-            &mut model.candidate_abbreviate_length,
-            16..=256,
-        );
+        catalog::SHOW_CANDIDATE_READING.draw(ui, model);
+        catalog::SHOW_CANDIDATE_SCORE.draw(ui, model);
+        catalog::HIGHLIGHT_TYPO_CANDIDATES.draw(ui, model);
+        catalog::SHOW_CANDIDATE_SOURCE.draw(ui, model);
+        catalog::SHOW_MODE_IN_CANDIDATE_HEADER.draw(ui, model);
+        catalog::CANDIDATE_ABBREVIATE_LENGTH.draw(ui, model);
     });
 }
 
 pub(super) fn apply_candidate_recommended_defaults(model: &mut SettingsModel) {
     let default = SettingsModel::default();
+    model
+        .candidate_font_file
+        .clone_from(&default.candidate_font_file);
+    model
+        .candidate_skin_file
+        .clone_from(&default.candidate_skin_file);
+    model.theme.clone_from(&default.theme);
+    model
+        .candidate_layout_variant
+        .clone_from(&default.candidate_layout_variant);
     model.candidate_page_size = default.candidate_page_size;
     model.candidate_horizontal = default.candidate_horizontal;
     model.candidate_horizontal_count = default.candidate_horizontal_count;
@@ -1803,6 +1725,28 @@ mod preview_layout_tests {
             assert_eq!(saved.candidate_font_file, font);
             assert_eq!(saved.candidate_skin_file, "midnight-tide");
         }
+    }
+
+    #[test]
+    fn horizontal_preview_does_not_add_a_line_per_candidate() {
+        super::super::layout_tests::with_layout(650., 4., 1.5, |ui| {
+            let mut model = SettingsModel::default();
+            model.candidate_horizontal = true;
+            model.show_candidate_reading = true;
+            model.show_candidate_score = true;
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let mut measure = |count| {
+                    model.candidate_horizontal_count = count;
+                    ui.scope(|ui| candidate_live_preview_contents(ui, &model, &[], scale))
+                        .response
+                        .rect
+                };
+                let small = measure(3);
+                let large = measure(9);
+                assert!((small.height() - large.height()).abs() < 1.);
+                assert!(large.width() > small.width());
+            }
+        });
     }
 
     #[test]

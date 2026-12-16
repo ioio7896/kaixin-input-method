@@ -179,6 +179,18 @@ fn invalid_lexicon_line(path: &Path, line: usize, reason: &str) -> io::Error {
     )
 }
 
+pub(crate) fn contains_lowercase(key: &str) -> bool {
+    DEFAULT_LEXICON
+        .get_or_init(load_default_lexicon)
+        .as_ref()
+        .is_some_and(|lexicon| {
+            lexicon
+                .entries
+                .binary_search_by(|entry| entry.lower.as_ref().cmp(key))
+                .is_ok()
+        })
+}
+
 pub fn lookup_prefix(prefix: &str, limit: usize) -> Vec<String> {
     let Some(lexicon) = DEFAULT_LEXICON.get_or_init(load_default_lexicon).as_ref() else {
         return Vec::new();

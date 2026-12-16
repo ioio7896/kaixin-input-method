@@ -138,7 +138,12 @@ impl PinyinEngine {
             let sp = &cfg.double_pinyin;
             if sp.preview {
                 if let Some((parts, Some(tail))) = sp.layout.split(pinyin_buffer) {
-                    return self.rank_syllable_completions(&parts, &tail, self.user_lexicon.current_clock(), 40);
+                    return self.rank_syllable_completions(
+                        &parts,
+                        &tail,
+                        self.user_lexicon.current_clock(),
+                        40,
+                    );
                 }
             }
             return Vec::new();
@@ -160,7 +165,8 @@ impl PinyinEngine {
 
     pub fn input_intent(&self, pinyin_buffer: &str) -> InputIntent {
         let normalized = normalize_pinyin_line(pinyin_buffer);
-        let raw = normalized.trim();
+        let folded = self.fold_pinyin_case(normalized.trim());
+        let raw = folded.as_deref().unwrap_or_else(|| normalized.trim());
         if raw.is_empty() {
             return InputIntent::Unknown;
         }
@@ -289,7 +295,8 @@ impl PinyinEngine {
             } else {
                 crate::fuzzy_prefs::FuzzyPairs::default()
             },
-            correction_enabled: self.mode_flags & double_pinyin::DECODED == 0 && crate::correction_prefs::get_correction_prefs().enabled,
+            correction_enabled: self.mode_flags & double_pinyin::DECODED == 0
+                && self.correction_settings().enabled,
         }
     }
 }

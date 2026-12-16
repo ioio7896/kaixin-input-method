@@ -38,7 +38,9 @@ pub(super) fn lexicon_sort_key(tag: &str) -> (&str, &str) {
 }
 
 pub(super) fn lexicon_coverage(tag: &str) -> &'static str {
-    if tag.starts_with("professional_") {
+    if tag == "category_life_expansion" {
+        "补充二至四字口语、出行和购物用词。默认关闭，常用精选词始终可用。"
+    } else if tag.starts_with("professional_") {
         "精选学科基础术语，与同领域分类补充词库独立开关，可能有重合；默认按需启用。"
     } else if tag.starts_with("category_") {
         "按具体场景或领域整理的补充词库；可能与同领域专业基础术语重合，可独立启用。"

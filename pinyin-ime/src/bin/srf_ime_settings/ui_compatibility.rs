@@ -866,24 +866,9 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
             );
         },
     );
-    setting_toggle(
-        ui,
-        "自动识别游戏进程",
-        "使用内置游戏列表。手动添加的游戏规则始终有效。",
-        &mut model.builtin_game_list,
-    );
-    setting_toggle(
-        ui,
-        "停用游戏中的输入法快捷键",
-        "聊天时也放行 Ctrl、Alt 组合键、Tab 和功能键。聊天开关和左右 Shift 按下方设置处理。",
-        &mut model.game_block_ime_hotkeys,
-    );
-    setting_toggle(
-        ui,
-        "停用游戏中的工具快捷键",
-        "进入游戏时释放截图、剪贴板、设置、手写、OCR 和翻译快捷键，切回桌面后恢复。",
-        &mut model.game_block_tool_hotkeys,
-    );
+    catalog::BUILTIN_GAME_LIST.draw(ui, model);
+    catalog::GAME_BLOCK_IME_HOTKEYS.draw(ui, model);
+    catalog::GAME_BLOCK_TOOL_HOTKEYS.draw(ui, model);
     ui.weak("游戏操作期间按键直通，双击 Shift 无提示。打开聊天框时，已按住的移动键继续交给游戏，直到松开。");
     setting_row(
         ui,
@@ -900,12 +885,7 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
         },
     );
     game_chat_options_ui(ui, &mut model.game_chat, false, "global_game_chat");
-    setting_toggle(
-        ui,
-        "检测全屏",
-        "在游戏或全屏应用中自动应用兼容策略。",
-        &mut model.fullscreen_detection,
-    );
+    catalog::FULLSCREEN_DETECTION.draw(ui, model);
     setting_combo_row(
         ui,
         "全屏策略",
@@ -972,12 +952,7 @@ pub(super) fn compatibility_game_controls_ui(ui: &mut egui::Ui, model: &mut Sett
             );
         },
     );
-    setting_toggle(
-        ui,
-        "自动建议应用规则",
-        "根据运行中的应用建议兼容性配置。",
-        &mut model.auto_suggest_app_options,
-    );
+    catalog::AUTO_SUGGEST_APP_OPTIONS.draw(ui, model);
 }
 
 pub(super) fn compatibility_match_status_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {

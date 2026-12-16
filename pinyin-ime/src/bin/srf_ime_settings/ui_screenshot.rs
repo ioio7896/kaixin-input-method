@@ -4,10 +4,10 @@ use super::*;
 fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
     use egui::{pos2, vec2, Align2, Rect, Sense, Shape};
     let width = ui.available_width();
-    if width < 285.0 {
+    if width < 152.0 {
         return;
     }
-    let h = (width * 0.21).clamp(112.0, 174.0);
+    let h = (width * 0.23).clamp(138.0, 184.0);
     let (area, response) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     if !ui.is_rect_visible(area) {
         return;
@@ -47,7 +47,7 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
         },
         Color32::from_rgb(32, 57, 104),
     );
-    let manual = model.screenshot_mode == "manual_region";
+    let manual = model.screenshot_mode != "current_window";
     let selection = if manual {
         Rect::from_min_max(pos(0.16, 0.11), pos(0.82, 0.70))
     } else {
@@ -85,22 +85,55 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
     let hint = if !manual {
         "当前窗口"
     } else if model.screenshot_confirm_on_release {
-        "松手完成 · 按住空格松手标注"
+        "松开鼠标立即完成"
     } else {
         "960 × 540"
     };
+    let chip = Rect::from_min_size(
+        selection.left_top() + vec2(5., 4.),
+        vec2(
+            (hint.chars().count() as f32 * 12.0 + 12.).min(selection.width() - 10.),
+            21.,
+        ),
+    );
+    painter.rect_filled(chip, 4., Color32::from_black_alpha(165));
     painter.text(
-        selection.left_top() + vec2(9.0, 6.0),
+        chip.min + vec2(5., 3.),
         Align2::LEFT_TOP,
         hint,
         FontId::proportional(12.0),
         Color32::WHITE,
     );
+    if manual && model.screenshot_show_instructions && width >= 360.0 {
+        let guide = if model.screenshot_confirm_on_release {
+            "空格 + 松手标注"
+        } else {
+            "拖动调整 · Enter 完成"
+        };
+        painter.text(
+            selection.right_bottom() - vec2(8., 7.),
+            Align2::RIGHT_BOTTOM,
+            guide,
+            FontId::proportional(12.),
+            Color32::WHITE,
+        );
+    }
     if manual && !model.screenshot_confirm_on_release {
         let quick = model.screenshot_show_quick_actions;
+        let actions = match (quick, width) {
+            (false, _) => "",
+            (_, w) if w >= 305. => "复制   另存   OCR   标注   固定",
+            (_, w) if w >= 215. => "复制   另存   …",
+            _ => "…",
+        };
+        let action_width = painter
+            .layout_no_wrap(actions.into(), FontId::proportional(12.), palette.text)
+            .size()
+            .x;
+        let bar_width = (110.0 + action_width).min(width - 12.);
         let bar = Rect::from_min_size(
-            area.right_bottom() - vec2(if quick { 268.0 } else { 102.0 }, 32.0),
-            vec2(if quick { 260.0 } else { 94.0 }, 26.0),
+            area.right_bottom() - vec2(bar_width + 6., 34.),
+            vec2(bar_width, 28.),
         );
         painter.rect(
             bar,
@@ -112,7 +145,7 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
             painter.text(
                 bar.left_center() + vec2(8.0, 0.0),
                 Align2::LEFT_CENTER,
-                "复制   另存   OCR   标注   固定",
+                actions,
                 FontId::proportional(12.0),
                 palette.text,
             );
@@ -139,9 +172,34 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
 
 pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
     let palette = fluent_palette(ui);
-    if palette.style == UiDesignStyle::LinearDark {
-        capture_preview(ui, &app.model);
-    }
+    capture_preview(ui, &app.model);
+    ui.horizontal_wrapped(|ui| {
+        ui.weak("模拟截图完成后");
+        let mut any = false;
+        for (enabled, label) in [
+            (app.model.screenshot_copy_after_capture, "复制"),
+            (app.model.screenshot_auto_save, "保存图片"),
+            (
+                app.model.screenshot_auto_save && app.model.screenshot_silent_copy_enabled,
+                "保存副本",
+            ),
+            (
+                app.model.screenshot_ocr_after_capture
+                    || app.model.screenshot_translate_after_capture,
+                "识别文字",
+            ),
+            (app.model.screenshot_translate_after_capture, "翻译"),
+            (app.model.screenshot_show_result_window, "显示结果窗口"),
+        ] {
+            if enabled {
+                status_badge(ui, StatusTone::Info, label);
+                any = true;
+            }
+        }
+        if !any {
+            ui.weak("未选择操作");
+        }
+    });
     section_panel(ui, "截图方式", |ui| {
         setting_row(
             ui,
@@ -189,58 +247,23 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 }
             },
         );
-        if app.model.screenshot_mode == "manual_region" {
-            setting_toggle(
-                ui,
-                "松开鼠标立即完成",
-                "开启后松手即完成。按住空格再松开鼠标可临时进入标注。关闭后可调整选区，双击或按 Enter 完成。",
-                &mut app.model.screenshot_confirm_on_release,
-            );
-            setting_toggle(
-                ui,
-                "显示框选操作提示",
-                "在框选界面顶部显示吸附、快捷键和确认方式；选区旁的“完成/取消”按钮始终显示。",
-                &mut app.model.screenshot_show_instructions,
-            );
-            setting_toggle(
-                ui,
-                "显示选区快捷操作",
-                "在选区旁显示复制、另存、OCR、标注和固定。Ctrl+A 进入标注，Ctrl+Z / Y 撤销或重做，Tab 移动工具栏。固定后用滚轮缩放，Ctrl+滚轮调透明度，Ctrl+T 开启穿透。",
-                &mut app.model.screenshot_show_quick_actions,
-            );
+        if app.model.screenshot_mode == "current_window" {
+            ui.weak("切换到智能框选后，可修改下方选区操作。");
         }
+        catalog::SCREENSHOT_CONFIRM_ON_RELEASE.draw(ui, &mut app.model);
+        catalog::SCREENSHOT_SHOW_INSTRUCTIONS.draw(ui, &mut app.model);
+        catalog::SCREENSHOT_SHOW_QUICK_ACTIONS.draw(ui, &mut app.model);
     });
     section_panel(ui, "截图完成后", |ui| {
-        setting_toggle(
-            ui, "显示截图结果窗口",
-            "保留截图预览并支持连续复制、另存、OCR、标注和固定。关闭后，取消另存或处理失败时仍会显示结果窗口，避免丢失截图。",
-            &mut app.model.screenshot_show_result_window,
-        );
-        setting_toggle(
-            ui,
-            "保存图片",
-            "把最终截图写入本地截图库；OCR 和翻译仍会接收明确的图片路径。",
-            &mut app.model.screenshot_auto_save,
-        );
-        setting_toggle(
-            ui,
-            "复制图片",
-            "把最终截图复制到系统剪贴板，方便直接粘贴到聊天或文档。",
-            &mut app.model.screenshot_copy_after_capture,
-        );
-        setting_toggle(
-            ui,
-            "自动 OCR",
-            "截图完成后把实际图片文件直接交给 OCR，并立即显示预览和识别进度；不依赖剪贴板。",
-            &mut app.model.screenshot_ocr_after_capture,
-        );
-        setting_toggle(
-            ui,
-            "OCR 后翻译",
-            "识别完成后自动打开本地中英翻译；开启时会同时启用自动 OCR。",
-            &mut app.model.screenshot_translate_after_capture,
-        );
-        if app.model.screenshot_translate_after_capture {
+        catalog::SCREENSHOT_SHOW_RESULT_WINDOW.draw(ui, &mut app.model);
+        catalog::SCREENSHOT_AUTO_SAVE.draw(ui, &mut app.model);
+        catalog::SCREENSHOT_COPY_AFTER_CAPTURE.draw(ui, &mut app.model);
+
+        catalog::SCREENSHOT_OCR_AFTER_CAPTURE.draw(ui, &mut app.model);
+
+        let was_translate = app.model.screenshot_translate_after_capture;
+        catalog::SCREENSHOT_TRANSLATE_AFTER_CAPTURE.draw(ui, &mut app.model);
+        if !was_translate && app.model.screenshot_translate_after_capture {
             app.model.screenshot_ocr_after_capture = true;
         }
         if app.model.screenshot_ocr_after_capture && resolve_desktop_tool("ocr").is_none() {
@@ -274,12 +297,7 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             &mut app.model.screenshot_save_dir,
             DEFAULT_SCREENSHOT_DIR_HINT,
         );
-        setting_toggle(
-            ui,
-            "静默保存截图副本",
-            "开启后，截图自动保存成功时会额外复制一份到副本目录；复制失败只写日志。",
-            &mut app.model.screenshot_silent_copy_enabled,
-        );
+        catalog::SCREENSHOT_SILENT_COPY_ENABLED.draw(ui, &mut app.model);
         if app.model.screenshot_silent_copy_enabled && !app.model.screenshot_auto_save {
             ui.label(
                 RichText::new("副本仅在自动保存原图成功后创建；请同时开启“保存图片”。")
@@ -311,12 +329,7 @@ pub(super) fn screenshot_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
             &mut app.model.screenshot_name_pattern,
             "{timestamp}",
         );
-        setting_toggle(
-            ui,
-            "按日期自动分目录",
-            "在保存目录下按 YYYY/MM/DD 建立子目录，便于长期整理截图。",
-            &mut app.model.screenshot_date_subdirs,
-        );
+        catalog::SCREENSHOT_DATE_SUBDIRS.draw(ui, &mut app.model);
         setting_combo_row(
             ui,
             "文件冲突策略",

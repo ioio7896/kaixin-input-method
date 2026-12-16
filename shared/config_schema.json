@@ -1015,6 +1015,41 @@
     },
     {
       "section": "correction",
+      "key": "level",
+      "default": "strong",
+      "type": "string",
+      "aliases": []
+    },
+    {
+      "section": "correction",
+      "key": "remember",
+      "default": "1",
+      "type": "bool",
+      "aliases": []
+    },
+    {
+      "section": "correction",
+      "key": "allow_first",
+      "default": "1",
+      "type": "bool",
+      "aliases": []
+    },
+    {
+      "section": "correction",
+      "key": "protect_english",
+      "default": "1",
+      "type": "bool",
+      "aliases": []
+    },
+    {
+      "section": "style",
+      "key": "show_corrected_reading",
+      "default": "0",
+      "type": "bool",
+      "aliases": []
+    },
+    {
+      "section": "correction",
       "key": "enabled",
       "default": "1",
       "type": "bool",

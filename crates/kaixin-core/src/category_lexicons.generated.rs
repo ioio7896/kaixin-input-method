@@ -27,6 +27,7 @@ pub fn category_lexicon_info(tag: &str) -> Option<(&'static str, &'static str)> 
         "category_proper_organizations" => Some(("机构与组织名称", "名称与实体")),
         "category_common_three" => Some(("三字精选补充", "通用补充")),
         "category_common_four" => Some(("四字及以上精选补充", "通用补充")),
+        "category_life_expansion" => Some(("生活词汇扩展", "日常表达")),
         _ => None,
     }
 }
@@ -59,6 +60,7 @@ pub fn category_lexicon_default_enabled(tag: &str) -> Option<bool> {
         "category_proper_organizations" => Some(false),
         "category_common_three" => Some(false),
         "category_common_four" => Some(false),
+        "category_life_expansion" => Some(false),
         _ => None,
     }
 }
@@ -90,6 +92,7 @@ const CATEGORY_LEXICON_TAGS: &[&str] = &[
     "category_proper_organizations",
     "category_common_three",
     "category_common_four",
+    "category_life_expansion",
 ];
 
 fn merged_category_defaults(tag: &str) -> &'static [(&'static str, bool)] {

@@ -1,5 +1,6 @@
-use crate::lm::Lm;
+use crate::lm::{Lm, SEARCH_CHAR_LIMIT};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// 自适应 beam_size 配置参数
 /// 根据输入音节长度动态调整 beam_size，在延迟和准确率之间取得平衡
@@ -40,36 +41,23 @@ impl AdaptiveBeamConfig {
     }
 }
 
-#[derive(Clone)]
 struct BeamItem {
-    node: usize,
+    // Index in the preceding, already pruned layer.
+    parent: usize,
     last: char,
     score: f64,
 }
 
-struct DecodeNode {
-    parent: Option<usize>,
-    ch: char,
-}
-
-#[derive(Clone)]
-struct CachedBeamItem {
-    node: usize,
-    last: char,
-    score: f64,
-}
+type Layer = Arc<[BeamItem]>;
 
 struct CachedDecodeState {
     syllables: Vec<String>,
     beam_size: usize,
-    nodes: Vec<DecodeNode>,
-    beam: Vec<CachedBeamItem>,
+    layers: Vec<Layer>,
 }
 
-/// Small composition-local cache that can extend the beam produced by an
-/// earlier syllable prefix. It deliberately stores only final beams, not every
-/// expanded edge, keeping memory bounded while still making `nihao` ->
-/// `nihaoshijie` incremental at syllable boundaries.
+/// Composition-local snapshots for one immutable dictionary and LM. Clear the
+/// cache when changing models. Branches share their retained prefix layers.
 pub struct IncrementalDecodeCache {
     states: VecDeque<CachedDecodeState>,
     capacity: usize,
@@ -168,229 +156,54 @@ impl IncrementalDecodeCache {
         syllables: &[String],
         beam_size: usize,
         max_candidates: usize,
-        mut should_stop: impl FnMut() -> bool,
+        should_stop: impl FnMut() -> bool,
     ) -> (Vec<(String, f64)>, bool) {
-        if syllables.is_empty() || beam_size == 0 || max_candidates == 0 {
-            return (Vec::new(), true);
-        }
-        if should_stop() {
-            return (Vec::new(), false);
-        }
-
-        if syllables.len() == 1 {
-            let Some(raw) = dict.get(&syllables[0]) else {
-                return (Vec::new(), true);
-            };
-            let ranked = lm.rank_chars_by_unigram_with_limit(raw, max_candidates.max(beam_size));
-            if should_stop() {
-                return (Vec::new(), false);
-            }
-            let mut nodes = Vec::with_capacity(beam_size);
-            let mut beam = Vec::with_capacity(beam_size);
-            for &ch in ranked.iter().take(beam_size) {
-                let node = nodes.len();
-                nodes.push(DecodeNode { parent: None, ch });
-                beam.push(CachedBeamItem {
-                    node,
-                    last: ch,
-                    score: lm.log_unigram(ch),
-                });
-            }
-            truncate_cached_beam(&mut beam, beam_size, &nodes);
-            self.remember(CachedDecodeState {
-                syllables: syllables.to_vec(),
-                beam_size,
-                nodes,
-                beam,
-            });
-            return (
-                ranked
-                    .into_iter()
-                    .take(max_candidates)
-                    .map(|ch| (ch.to_string(), lm.log_unigram(ch)))
-                    .collect(),
-                true,
-            );
-        }
-
-        let reusable = self
-            .states
-            .iter()
-            .enumerate()
-            .filter(|(_, state)| {
-                state.beam_size == beam_size
-                    && state.syllables.len() <= syllables.len()
-                    && syllables.starts_with(&state.syllables)
-            })
-            .max_by_key(|(_, state)| state.syllables.len())
-            .map(|(index, _)| index);
-        let (prefix_len, mut nodes, mut beam) = if let Some(index) = reusable {
-            let state = self
-                .states
-                .remove(index)
-                .expect("cached decoder state exists");
-            (state.syllables.len(), state.nodes, state.beam)
-        } else {
-            let (cold, complete) = decode_until_with_status(
-                dict,
-                lm,
-                syllables,
-                beam_size,
-                max_candidates.max(beam_size),
-                &mut should_stop,
-            );
-            if !complete {
-                return (Vec::new(), false);
-            }
-            let mut nodes = Vec::new();
-            let beam = cold
-                .iter()
-                .take(beam_size)
-                .filter_map(|(text, score)| {
-                    let mut parent = None;
-                    let mut last = None;
-                    for ch in text.chars() {
-                        let node = nodes.len();
-                        nodes.push(DecodeNode { parent, ch });
-                        parent = Some(node);
-                        last = Some(ch);
-                    }
-                    last.map(|last| CachedBeamItem {
-                        node: parent.expect("cached decode node exists"),
-                        last,
-                        score: *score,
-                    })
-                })
-                .collect::<Vec<_>>();
-            let result = cold.into_iter().take(max_candidates).collect();
-            self.remember(CachedDecodeState {
-                syllables: syllables.to_vec(),
-                beam_size,
-                nodes,
-                beam,
-            });
-            return (result, true);
-        };
-
-        if prefix_len == syllables.len() {
-            let result = beam_results(&nodes, &beam, max_candidates);
-            self.remember(CachedDecodeState {
-                syllables: syllables.to_vec(),
-                beam_size,
-                nodes,
-                beam,
-            });
-            return (result, true);
-        }
-
-        for syllable in syllables.iter().skip(prefix_len) {
-            if should_stop() {
-                return (Vec::new(), false);
-            }
-            let Some(raw) = dict.get(syllable) else {
-                return (Vec::new(), true);
-            };
-            let choices = lm.rank_chars_by_unigram(raw);
-            if choices.is_empty() {
-                return (Vec::new(), true);
-            }
-            let mut next = Vec::with_capacity(beam.len().saturating_mul(choices.len()));
-            for (item_index, item) in beam.iter().enumerate() {
-                // 每处理4个beam item检查一次取消状态，提升响应性
-                if item_index % 4 == 0 && should_stop() {
-                    return (Vec::new(), false);
-                }
-                for &ch in &choices {
-                    let node = nodes.len();
-                    nodes.push(DecodeNode {
-                        parent: Some(item.node),
-                        ch,
-                    });
-                    next.push(CachedBeamItem {
-                        node,
-                        last: ch,
-                        score: item.score + lm.log_bigram(item.last, ch),
-                    });
-                }
-            }
-            // 在截断前检查取消状态，避免不必要的排序计算
-            if should_stop() {
-                return (Vec::new(), false);
-            }
-            truncate_cached_beam(&mut next, beam_size, &nodes);
-            beam = next;
-        }
-
-        let result = beam_results(&nodes, &beam, max_candidates);
-        self.remember(CachedDecodeState {
-            syllables: syllables.to_vec(),
+        decode_impl(
+            dict,
+            lm,
+            syllables,
             beam_size,
-            nodes,
-            beam,
-        });
-        (result, true)
+            max_candidates,
+            Some(self),
+            should_stop,
+        )
+    }
+
+    fn prefix(&self, syllables: &[String], beam_size: usize) -> &[Layer] {
+        let mut best: &[Layer] = &[];
+        for state in &self.states {
+            if state.beam_size != beam_size || state.layers.len() <= best.len() {
+                continue;
+            }
+            let common = state
+                .syllables
+                .iter()
+                .zip(syllables)
+                .take_while(|(a, b)| a == b)
+                .count();
+            if common > best.len() {
+                best = &state.layers[..common];
+                if common == syllables.len() {
+                    break;
+                }
+            }
+        }
+        best
     }
 
     fn remember(&mut self, state: CachedDecodeState) {
+        if let Some(index) = self
+            .states
+            .iter()
+            .position(|old| old.beam_size == state.beam_size && old.syllables == state.syllables)
+        {
+            self.states.remove(index);
+        }
         self.states.push_front(state);
-        while self.states.len() > self.capacity {
+        if self.states.len() > self.capacity {
             self.states.pop_back();
         }
     }
-}
-
-fn truncate_cached_beam(items: &mut Vec<CachedBeamItem>, k: usize, nodes: &[DecodeNode]) {
-    // 原比较器每次比较都回溯节点链物化两个 String（O(depth) 分配）。
-    // 先为每个候选一次性物化，比较只引用预计算字符串，排序语义不变。
-    let mut keyed: Vec<(f64, String, CachedBeamItem)> = items
-        .drain(..)
-        .map(|item| {
-            let text = materialize_cached_node(nodes, item.node);
-            (item.score, text, item)
-        })
-        .collect();
-    if keyed.len() > k {
-        let nth = k - 1;
-        keyed.select_nth_unstable_by(nth, |left, right| {
-            right
-                .0
-                .total_cmp(&left.0)
-                .then_with(|| left.1.cmp(&right.1))
-        });
-        keyed.truncate(k);
-    }
-    keyed.sort_by(|left, right| {
-        right
-            .0
-            .total_cmp(&left.0)
-            .then_with(|| left.1.cmp(&right.1))
-    });
-    *items = keyed.into_iter().map(|(_, _, item)| item).collect();
-}
-
-fn beam_results(
-    nodes: &[DecodeNode],
-    beam: &[CachedBeamItem],
-    max_candidates: usize,
-) -> Vec<(String, f64)> {
-    let mut seen = std::collections::HashSet::new();
-    beam.iter()
-        .map(|item| (materialize_cached_node(nodes, item.node), item.score))
-        .filter(|(text, _)| seen.insert(text.clone()))
-        .take(max_candidates)
-        .collect()
-}
-
-fn materialize_cached_node(nodes: &[DecodeNode], node: usize) -> String {
-    let mut chars = Vec::new();
-    let mut current = Some(node);
-    while let Some(index) = current {
-        let entry = &nodes[index];
-        chars.push(entry.ch);
-        current = entry.parent;
-    }
-    chars.reverse();
-    chars.into_iter().collect()
 }
 
 fn truncate_top_k_by_score(items: &mut Vec<BeamItem>, k: usize) {
@@ -461,136 +274,261 @@ pub fn decode_until(
     syllables: &[String],
     beam_size: usize,
     max_candidates: usize,
-    mut should_stop: impl FnMut() -> bool,
+    should_stop: impl FnMut() -> bool,
 ) -> Vec<(String, f64)> {
-    decode_until_with_status(
+    decode_impl(
         dict,
         lm,
         syllables,
         beam_size,
         max_candidates,
-        &mut should_stop,
+        None,
+        should_stop,
     )
     .0
 }
 
-fn decode_until_with_status(
+fn decode_impl(
     dict: &HashMap<String, Vec<char>>,
     lm: &Lm,
     syllables: &[String],
     beam_size: usize,
     max_candidates: usize,
-    should_stop: &mut impl FnMut() -> bool,
+    cache: Option<&mut IncrementalDecodeCache>,
+    mut should_stop: impl FnMut() -> bool,
 ) -> (Vec<(String, f64)>, bool) {
-    if syllables.is_empty() {
+    if syllables.is_empty() || beam_size == 0 || max_candidates == 0 {
         return (Vec::new(), true);
     }
     if should_stop() {
         return (Vec::new(), false);
     }
 
-    if syllables.len() == 1 {
-        let raw = dict.get(&syllables[0]).cloned().unwrap_or_default();
-        if raw.is_empty() {
+    // Snapshot only the common prefix. Never consume it on cancellation,
+    // failed completion, Backspace or a change of syllable boundaries.
+    let mut layers = Vec::with_capacity(syllables.len());
+    if let Some(cache) = cache.as_ref() {
+        layers.extend_from_slice(cache.prefix(syllables, beam_size));
+    }
+    // Single-character paging and the first layer share one ranking. The
+    // search pool must not depend on the number of results requested by UI.
+    let mut single = None;
+    if layers.is_empty() || syllables.len() == 1 {
+        let Some(raw) = dict.get(&syllables[0]).filter(|raw| !raw.is_empty()) else {
             return (Vec::new(), true);
-        }
-        let out = lm
-            .rank_chars_by_unigram_with_limit(&raw, max_candidates)
-            .into_iter()
-            .map(|c| (c.to_string(), lm.log_unigram(c)))
-            .collect();
-        return if should_stop() {
-            (Vec::new(), false)
-        } else {
-            (out, true)
         };
+        let page = if syllables.len() == 1 {
+            max_candidates
+        } else {
+            0
+        };
+        let choices = lm.rank_chars_by_unigram_with_limit(raw, page.max(SEARCH_CHAR_LIMIT));
+        if layers.is_empty() && (cache.is_some() || page == 0) {
+            let mut first = choices
+                .iter()
+                .take(SEARCH_CHAR_LIMIT)
+                .map(|&last| BeamItem {
+                    parent: 0,
+                    last,
+                    score: lm.log_unigram(last),
+                })
+                .collect::<Vec<_>>();
+            truncate_top_k_by_score(&mut first, beam_size);
+            layers.push(first.into());
+        }
+        if page > 0 {
+            single = Some(choices);
+        }
     }
 
-    let mut ranked: Vec<Vec<char>> = Vec::with_capacity(syllables.len());
-    for s in syllables {
+    let mut edges = Vec::new();
+    for syllable in syllables.iter().skip(layers.len().max(1)) {
         if should_stop() {
             return (Vec::new(), false);
         }
-        let raw = dict.get(s).cloned().unwrap_or_default();
-        if raw.is_empty() {
+        let Some(raw) = dict.get(syllable).filter(|raw| !raw.is_empty()) else {
             return (Vec::new(), true);
-        }
-        ranked.push(lm.rank_chars_by_unigram(&raw));
-    }
-
-    // Keep paths in an arena.  Cloning a full `Vec<char>` for every beam edge is
-    // quadratic in sentence length and dominates long mixed-pinyin lookups.
-    let mut nodes: Vec<DecodeNode> = Vec::with_capacity(beam_size.saturating_mul(syllables.len()));
-    let mut beam: Vec<BeamItem> = Vec::new();
-    for &c in &ranked[0] {
-        let node = nodes.len();
-        nodes.push(DecodeNode {
-            parent: None,
-            ch: c,
-        });
-        beam.push(BeamItem {
-            node,
-            last: c,
-            score: lm.log_unigram(c),
-        });
-    }
-    truncate_top_k_by_score(&mut beam, beam_size);
-
-    for choices in ranked.iter().skip(1) {
-        if should_stop() {
-            return (Vec::new(), false);
-        }
-        let mut next: Vec<BeamItem> = Vec::with_capacity(beam.len() * choices.len());
-        for (item_index, item) in beam.iter().enumerate() {
-            // 每处理4个beam item检查一次取消状态，提升响应性
-            if item_index % 4 == 0 && should_stop() {
+        };
+        let choices = lm.rank_chars_by_unigram(raw);
+        let previous = &layers[layers.len() - 1];
+        edges.clear();
+        edges.reserve(previous.len() * choices.len());
+        // Many retained paths end in the same character. The LM depends
+        // only on that character, so reuse its entire transition row.
+        let mut rows: HashMap<char, Vec<f64>> = HashMap::new();
+        for (parent, item) in previous.iter().enumerate() {
+            if parent % 4 == 0 && should_stop() {
                 return (Vec::new(), false);
             }
-            for &c in choices {
-                let sc = item.score + lm.log_bigram(item.last, c);
-                let node = nodes.len();
-                nodes.push(DecodeNode {
-                    parent: Some(item.node),
-                    ch: c,
-                });
-                next.push(BeamItem {
-                    node,
-                    last: c,
-                    score: sc,
-                });
-            }
+            let row = rows.entry(item.last).or_insert_with(|| {
+                choices
+                    .iter()
+                    .map(|&ch| lm.log_bigram(item.last, ch))
+                    .collect()
+            });
+            edges.extend(
+                choices
+                    .iter()
+                    .zip(row.iter())
+                    .map(|(&last, &delta)| BeamItem {
+                        parent,
+                        last,
+                        score: item.score + delta,
+                    }),
+            );
         }
-        // 在截断前检查取消状态，避免不必要的排序计算
         if should_stop() {
             return (Vec::new(), false);
         }
-        truncate_top_k_by_score(&mut next, beam_size);
-        beam = next;
+        truncate_top_k_by_score(&mut edges, beam_size);
+        // Discard all losing edges before pinning a layer in the cache.
+        layers.push(Arc::from_iter(edges.drain(..)));
     }
 
-    let mut results: Vec<(String, f64)> = beam
-        .into_iter()
-        .map(|b| {
-            let mut chars = Vec::with_capacity(syllables.len());
-            let mut node = Some(b.node);
-            while let Some(index) = node {
-                let entry = &nodes[index];
-                chars.push(entry.ch);
-                node = entry.parent;
-            }
-            chars.reverse();
-            (chars.into_iter().collect::<String>(), b.score)
-        })
-        .collect();
-    results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-    results.dedup_by(|a, b| a.0 == b.0);
-    results.truncate(max_candidates);
-    if should_stop() {
-        (Vec::new(), false)
+    let results = if let Some(chars) = single {
+        chars
+            .into_iter()
+            .take(max_candidates)
+            .map(|c| (c.to_string(), lm.log_unigram(c)))
+            .collect()
     } else {
-        (results, true)
+        beam_results(&layers, max_candidates)
+    };
+    if should_stop() {
+        return (Vec::new(), false);
     }
+    if let Some(cache) = cache {
+        cache.remember(CachedDecodeState {
+            syllables: syllables.to_vec(),
+            beam_size,
+            layers,
+        });
+    }
+    (results, true)
+}
+
+fn beam_results(layers: &[Layer], limit: usize) -> Vec<(String, f64)> {
+    let Some(last) = layers.last() else {
+        return Vec::new();
+    };
+    let mut chars = vec![' '; layers.len()];
+    let mut out = Vec::with_capacity(limit.min(last.len()));
+    for (mut index, item) in last.iter().enumerate() {
+        for (layer, ch) in layers.iter().zip(&mut chars).rev() {
+            let edge = &layer[index];
+            *ch = edge.last;
+            index = edge.parent;
+        }
+        let text: String = chars.iter().collect();
+        if out.last().is_none_or(|(previous, _)| previous != &text) {
+            out.push((text, item.score));
+            if out.len() == limit {
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// 与 UI 分页一致：最多保留若干整句候选。
 pub const DEFAULT_MAX_CANDIDATES: usize = 256;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> (HashMap<String, Vec<char>>, Lm) {
+        let dict: HashMap<_, Vec<char>> = [
+            ("ni", "你泥拟逆"),
+            ("hao", "好号豪耗"),
+            ("ma", "吗妈马码"),
+            ("ya", "呀压牙"),
+        ]
+        .into_iter()
+        .map(|(s, chars)| (s.to_owned(), chars.chars().collect()))
+        .collect();
+        let vocab = dict.values().flatten().copied().collect();
+        (
+            dict,
+            Lm::from_corpus("你好吗\n你好吗\n你好呀\n号码", &vocab),
+        )
+    }
+
+    fn parts(input: &str) -> Vec<String> {
+        input.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn editing_reuses_only_shared_layers_even_after_eviction() {
+        let (dict, lm) = fixture();
+        let mut cache = IncrementalDecodeCache::new(1);
+        let original = parts("ni hao ma");
+        let out = cache.decode(&dict, &lm, &original, 4, 1);
+        let score = lm.log_unigram('你') + lm.log_bigram('你', '好') + lm.log_bigram('好', '吗');
+        assert_eq!(out, [("你好吗".into(), score)]);
+        let first = cache.states[0].layers.clone();
+        for input in ["ni hao ya", "ni hao", "ni hao ma", "ni hao ma"] {
+            let s = parts(input);
+            assert_eq!(
+                cache.decode(&dict, &lm, &s, 4, 9),
+                decode(&dict, &lm, &s, 4, 9)
+            );
+            assert_eq!(cache.len(), 1);
+            let retained = &cache.states[0].layers;
+            assert!(retained.iter().all(|layer| layer.len() <= 4));
+            for i in 0..2 {
+                assert!(Arc::ptr_eq(&first[i], &retained[i]));
+            }
+        }
+        assert!(!Arc::ptr_eq(&first[2], &cache.states[0].layers[2]));
+        assert!(cache.prefix(&original, 3).is_empty());
+        cache.clear();
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn cancelled_and_invalid_suffixes_preserve_previous_snapshot() {
+        let (dict, lm) = fixture();
+        let mut cache = IncrementalDecodeCache::default();
+        let prefix = parts("ni hao");
+        cache.decode(&dict, &lm, &prefix, 4, 2);
+        let saved = cache.states[0].layers[1].clone();
+        let mut ticks = 0;
+        let cancelled = cache.decode_until(&dict, &lm, &parts("ni hao ma ya"), 4, 2, || {
+            ticks += 1;
+            ticks == 5
+        });
+        assert_eq!(cancelled, (vec![], false));
+        assert!(cache
+            .decode(&dict, &lm, &parts("ni hao unknown"), 4, 2)
+            .is_empty());
+        assert_eq!(cache.len(), 1);
+        assert!(Arc::ptr_eq(&saved, &cache.states[0].layers[1]));
+        assert_eq!(
+            cache.decode(&dict, &lm, &prefix, 4, 4),
+            decode(&dict, &lm, &prefix, 4, 4)
+        );
+    }
+
+    #[test]
+    fn ties_paging_and_width_changes_match_fresh_search() {
+        let (dict, _) = fixture();
+        let lm = Lm::from_corpus("", &dict.values().flatten().copied().collect());
+        let mut cache = IncrementalDecodeCache::new(3);
+        for width in [2, 4, 1, 2] {
+            for input in ["ni", "ni hao", "ni hao ma", "ni ma", "ni", "ni hao ya"] {
+                let s = parts(input);
+                for limit in [1, 8, 0] {
+                    let out = cache.decode(&dict, &lm, &s, width, limit);
+                    assert_eq!(out, decode(&dict, &lm, &s, width, limit));
+                    if s.len() == 1 && limit == 8 {
+                        assert_eq!(out.len(), 4);
+                    }
+                }
+                assert!(cache.len() <= 3);
+            }
+        }
+        cache.set_capacity(1);
+        assert_eq!(cache.len(), 1);
+    }
+}

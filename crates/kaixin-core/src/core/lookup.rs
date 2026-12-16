@@ -177,6 +177,7 @@ impl PinyinEngine {
         let shared_data_generation = next_shared_data_generation();
         let runtime_config_generation = crate::runtime_config::snapshot().generation;
         Self {
+            trial_correction: None,
             dict: Arc::clone(&model.dict),
             syllables: Arc::clone(&model.syllables),
             lm: Arc::clone(&model.lm),
@@ -258,11 +259,11 @@ impl PinyinEngine {
         }
         self.shared_data_generation = snapshot.generation;
         let same_words = match (&self.phrase_lexicon, &snapshot.phrase_lexicon) {
-            (Some(old),Some(new)) => Arc::ptr_eq(old,new),
-            (None,None) => true,
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
             _ => false,
         };
-        if same_words && Arc::ptr_eq(&self.single_char_common,&snapshot.single_char_common) {
+        if same_words && Arc::ptr_eq(&self.single_char_common, &snapshot.single_char_common) {
             self.clear_user_sensitive_lookup_caches();
         } else {
             self.clear_lookup_caches();
@@ -662,7 +663,7 @@ impl PinyinEngine {
             && self.syllables.contains(compact_key);
         if exact_single_syllable || single_letter_syllable {
             let canonical_key = crate::text_norm::canonical_pinyin_syllable(compact_key);
-            let common = self.single_char_common.pinyin_order(canonical_key);
+            let common = self.contextual_char_order(canonical_key);
             let common = &common[..common.len().min(page_size)];
             if self.has_selection_feedback_for_reading(compact_key) {
                 append_missing_single_chars(&mut ranked, common);
@@ -806,7 +807,9 @@ impl PinyinEngine {
         &self,
         raw: &str,
     ) -> (bool, Option<Vec<ParseVariant>>) {
-        if self.mode_flags & double_pinyin::DECODED != 0 { return (false, None); }
+        if self.mode_flags & double_pinyin::DECODED != 0 {
+            return (false, None);
+        }
         if crate::v_mode::is_function_key_shortcut(raw) {
             return (true, None);
         }
@@ -934,7 +937,10 @@ impl PinyinEngine {
                 return Self::finish_lookup_pipeline(profiler, candidates, None);
             }
         }
-        if let Some(custom) = (self.mode_flags & double_pinyin::DECODED == 0).then(||crate::custom_shortcuts::lookup_detailed(raw)).flatten() {
+        if let Some(custom) = (self.mode_flags & double_pinyin::DECODED == 0)
+            .then(|| crate::custom_shortcuts::lookup_detailed(raw))
+            .flatten()
+        {
             let detailed = custom
                 .into_iter()
                 .enumerate()
@@ -947,6 +953,8 @@ impl PinyinEngine {
             return Self::finish_lookup_pipeline(profiler, detailed, None);
         }
 
+        let folded = self.fold_pinyin_case(raw);
+        let raw = folded.as_deref().unwrap_or(raw);
         let (direct_input_shortcut, preparsed_variants) =
             self.effective_direct_input_shortcut_with_preparse(raw);
 
@@ -1025,30 +1033,49 @@ impl PinyinEngine {
         } else {
             None
         };
-        let short_hit = short_cache_key.as_ref().and_then(|key| self.short_lookup_cache.get(key));
-        let final_cache_key = if short_hit.is_none() && is_final_lookup_cacheable(raw, direct_input_shortcut) {
-            Some(final_lookup_cache_key(
-                raw,
-                self.mode_flags,
-                self.cache_epoch,
-            ))
-        } else {
-            None
-        };
+        let short_hit = short_cache_key
+            .as_ref()
+            .and_then(|key| self.short_lookup_cache.get(key));
+        let final_cache_key =
+            if short_hit.is_none() && is_final_lookup_cacheable(raw, direct_input_shortcut) {
+                Some(final_lookup_cache_key(
+                    raw,
+                    self.mode_flags,
+                    self.cache_epoch,
+                ))
+            } else {
+                None
+            };
         let hit = short_hit.map(|hit| ("short_cache_hit", hit)).or_else(|| {
             let key = final_cache_key.as_ref()?;
-            self.final_lookup_cache.get(key).map(|hit| ("final_cache_hit", hit))
+            self.final_lookup_cache
+                .get(key)
+                .map(|hit| ("final_cache_hit", hit))
         });
-        if let Some((stage, (mut cached, visible_short_intent, two_char_density_replay, presentation))) = hit {
+        if let Some((
+            stage,
+            (mut cached, visible_short_intent, two_char_density_replay, presentation),
+        )) = hit
+        {
             if lookup_request_superseded(request_id) {
                 return Self::finish_lookup_pipeline(
-                    profiler, Vec::new(), Some("lookup superseded".to_string()),
+                    profiler,
+                    Vec::new(),
+                    Some("lookup superseded".to_string()),
                 );
             }
             // Density and page layout are not idempotent. Reuse the completed
             // view only for an unchanged, context-neutral refresh.
-            let reuse_page = raw == compact_key && self.last_lookup.as_ref().is_some_and(|last| last.key == raw)
-                && presentation == Some((user_clock, candidate_prefs::get_effective_candidate_page_size()));
+            let reuse_page = raw == compact_key
+                && self
+                    .last_lookup
+                    .as_ref()
+                    .is_some_and(|last| last.key == raw)
+                && presentation
+                    == Some((
+                        user_clock,
+                        candidate_prefs::get_effective_candidate_page_size(),
+                    ));
             if !reuse_page {
                 self.apply_cached_context_rerank(&compact_key, &mut cached);
                 drop_disabled_english_word_candidates(
@@ -1088,10 +1115,16 @@ impl PinyinEngine {
                 self.finalize_candidate_presentation(raw, &compact_key, &mut cached);
             }
             if lookup_request_superseded(request_id) {
-                return Self::finish_lookup_pipeline(profiler, Vec::new(), Some("lookup superseded".to_string()));
+                return Self::finish_lookup_pipeline(
+                    profiler,
+                    Vec::new(),
+                    Some("lookup superseded".to_string()),
+                );
             }
             self.last_lookup = lookup_stability_state_from_candidates(&compact_key, &cached);
-            if let Some(profiler) = profiler.as_mut() { profiler.mark(stage); }
+            if let Some(profiler) = profiler.as_mut() {
+                profiler.mark(stage);
+            }
             return Self::finish_lookup_pipeline(profiler, cached, None);
         }
 
@@ -1135,7 +1168,9 @@ impl PinyinEngine {
         };
         let raw = raw.as_str();
         if lookup_request_superseded(request_id) {
-            if let Some(profiler) = profiler.take() { profiler.finish(0); }
+            if let Some(profiler) = profiler.take() {
+                profiler.finish(0);
+            }
             return (Vec::new(), Some("lookup superseded".into()));
         }
         // Parse once before abbreviation work. A complete full-pinyin path is
@@ -1377,8 +1412,7 @@ impl PinyinEngine {
                             self.jianpin_enabled()
                         } else {
                             self.mixed_pinyin_enabled()
-                        })
-                            && !self.user_lexicon.phrase_is_blocked(&entry.phrase)
+                        }) && !self.user_lexicon.phrase_is_blocked(&entry.phrase)
                         {
                             // Generated aliases provide recall. Repeatedly
                             // selected pure abbreviations also receive a
@@ -1437,7 +1471,9 @@ impl PinyinEngine {
                 if let Some(entries) = self.user_lexicon.lookup_observed_input(&compact_key) {
                     merge_user_entries(
                         &mut merged,
-                        entries.iter().filter(|entry| phrase_char_count(&entry.phrase) > 4),
+                        entries
+                            .iter()
+                            .filter(|entry| phrase_char_count(&entry.phrase) > 4),
                         USER_OBSERVED_INPUT_BONUS,
                         4,
                         now,
@@ -1484,18 +1520,29 @@ impl PinyinEngine {
                 }
                 // A full page of exact words is ready. Use the normal partial
                 // presenter so the next request can still fetch every page.
-                if soft_budget.interactive_first_pass && (2..=4).contains(&syllables.len())
-                    && !direct_input_shortcut && raw.bytes().all(|b| b.is_ascii_alphabetic())
+                if soft_budget.interactive_first_pass
+                    && (2..=4).contains(&syllables.len())
+                    && !direct_input_shortcut
+                    && raw.bytes().all(|b| b.is_ascii_alphabetic())
                 {
                     let page = candidate_prefs::get_effective_candidate_page_size()
                         .clamp(3, TSF_PAGE_SIZE);
                     if merged.len().saturating_sub(before_exact) >= page
-                        && merged.phrases().filter(|word| phrase_char_count(word) == syllables.len())
-                            .take(page).count() == page
+                        && merged
+                            .phrases()
+                            .filter(|word| phrase_char_count(word) == syllables.len())
+                            .take(page)
+                            .count()
+                            == page
                     {
                         return self.finish_partial_first_batch(
-                            &mut merged, &compact_key, raw, now, request_id,
-                            profiler.take(), "short_exact_page",
+                            &mut merged,
+                            &compact_key,
+                            raw,
+                            now,
+                            request_id,
+                            profiler.take(),
+                            "short_exact_page",
                         );
                     }
                 }
@@ -2155,13 +2202,17 @@ impl PinyinEngine {
                                 break;
                             }
                             let partition = prioritize_known_mixed_compositions
-                                .then(|| self.mixed_expansion_known_word_partition_score(&expansion))
+                                .then(|| {
+                                    self.mixed_expansion_known_word_partition_score(&expansion)
+                                })
                                 .flatten();
                             graph_mixed_keys.push((index, partition, expansion));
                         }
                         let best_known_partition_score = graph_mixed_keys
                             .iter()
-                            .filter_map(|(_, partition, _)| partition.as_ref().map(|item| item.score))
+                            .filter_map(|(_, partition, _)| {
+                                partition.as_ref().map(|item| item.score)
+                            })
                             .max_by(f64::total_cmp);
                         strong_long_mixed_composition = prioritize_known_mixed_compositions
                             && best_known_partition_score.is_some();
@@ -2495,8 +2546,9 @@ impl PinyinEngine {
             self.parse_variants_cached(raw)
         };
         let parse_failed = parse_result.is_err();
-        let correction_prefs = crate::correction_prefs::get_correction_prefs();
-        let correction_enabled = self.mode_flags & double_pinyin::DECODED == 0 && correction_prefs.enabled;
+        let correction_prefs = self.correction_settings();
+        let correction_enabled =
+            self.mode_flags & double_pinyin::DECODED == 0 && correction_prefs.enabled;
         let has_exact_parse = parse_result
             .as_ref()
             .is_ok_and(|variants| confident_exact_parse(variants));
@@ -2875,7 +2927,8 @@ impl PinyinEngine {
         // 如果无法解析为精确音节，或常规候选不足，仍尽量给出候选：
         // 将 compact_key 按 7 字母分组，从左到右连续拆分做简拼前缀候选合并。
 
-        if jianpin_enabled && !compact_is_exact_single_syllable
+        if jianpin_enabled
+            && !compact_is_exact_single_syllable
             && (merged.len() < TSF_PAGE_SIZE || parse_failed || !has_exact_parse)
             && !compact_key.is_empty()
             && compact_key.len() >= ABBREV_FALLBACK_CHUNK * 2
@@ -3315,7 +3368,7 @@ impl PinyinEngine {
             || (compact_key.chars().count() == 1 && self.syllables.contains(&compact_key));
         let common_order = if common_full_pinyin_single {
             let canonical_key = crate::text_norm::canonical_pinyin_syllable(&compact_key);
-            self.single_char_common.pinyin_order(canonical_key).to_vec()
+            self.contextual_char_order(canonical_key).into_owned()
         } else if self.jianpin_enabled()
             && raw.chars().count() == 1
             && compact_key.chars().count() == 1
@@ -3487,9 +3540,17 @@ impl PinyinEngine {
                 && (short_cache_key.is_some() || final_cache_key.is_some())
             {
                 let mut cached_base = out.clone();
-                let contextual = self.remove_context_rerank_before_cache(&compact_key, &mut cached_base);
-                let presentation = (!contextual && raw == compact_key && !datetime_collision_shortcut)
-                    .then(|| (user_clock, candidate_prefs::get_effective_candidate_page_size()));
+                let contextual =
+                    self.remove_context_rerank_before_cache(&compact_key, &mut cached_base);
+                let presentation = (!contextual
+                    && raw == compact_key
+                    && !datetime_collision_shortcut)
+                    .then(|| {
+                        (
+                            user_clock,
+                            candidate_prefs::get_effective_candidate_page_size(),
+                        )
+                    });
                 base_out = Some(LookupPayload::with_presentation(cached_base, presentation));
             }
             // 记录冷路径是否对二字意图应用了完整分页编排，缓存命中路径据此

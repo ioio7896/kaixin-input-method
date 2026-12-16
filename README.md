@@ -14,7 +14,7 @@ TSF（Text Services Framework）接入系统输入法，Rust 进程负责拼音�
 - **行为可控**：学习、剪贴板采集、功能热键、应用排除和诊断级别均可配置。
 - **可验证**：词库来源、构建流程、候选质量、IPC 和候选窗均有检查。
 
-当前版本为 **2026.1214.1310**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
+当前版本为 **2026.1216.2138**，目标平台为 64 位 Windows；安装包同时包含 64 位和 32 位
 TSF/辅助组件，以适配不同位数的宿主程序。
 
 当前支持 Windows 10 和 Windows 11。Windows Server、Windows on ARM、Wine
@@ -28,6 +28,8 @@ TSF/辅助组件，以适配不同位数的宿主程序。
 ## 功能概览
 
 ### 拼音输入
+
+在设置的「输入 → 拼写与纠错」中可选择关闭、轻度、标准或强力纠错。输入拼音或点选示例即可比较各档候选，试输入不会写入个人学习记录。设置搜索支持中文、拼音和首字母。可在「皮肤」中试用真实候选窗 10 秒，试用不会保存其他修改。
 
 - 2026-10-07：同步安卓扩充的 78 个分类词库，为 Windows 新增 38,491 个词语/读音。覆盖购物物流、办公政务、社保法律、医疗育儿、教育出行、数码软件、制造能源、成语和长短语等。新增分类默认开启，可在词库设置中按中文名称独立开关；低频语料保留低权重。来源及各分类数量见 [分类扩充说明](lexicon/windows-category-import-notice.md)。
 
@@ -107,8 +109,8 @@ SHA-256 清单选择并只读映射数据。二元语言模型直接在映射上
 从 [GitHub Releases](https://github.com/ioio7896/kaixin-input-method/releases/latest) 下载一个安装包即可。需要本地截图识字时选 `kaixin-setup-ocr`，仅需输入法时选 `kaixin-setup-ime`。
 
 ```text
-kaixin-setup-ocr-<version>-<timestamp>.exe
 kaixin-setup-ime-<version>-<timestamp>.exe
+kaixin-setup-ocr-<version>-<timestamp>.exe
 ```
 
 运行安装包并允许管理员权限请求。安装成功后按 `Win + 空格` 选择“开心输入法”。
@@ -324,7 +326,11 @@ log_level=error
 
 ## 从源码构建
 
-基础词库合并使用 `python scripts/optimize_lexicons.py` 更新。`lexicon/zh-ext` 的 99 个独立扩展词表来自维护的分类清单；
+电脑版已加入 172 个生活精选词和 35 对上下文搭配。在词库设置的“日常生活”分组中，
+可开启“生活词汇扩展”以使用更多二至四字表达。该项默认关闭，不影响精选词。
+详见[生活词库来源与维护](data_sources/life/README.md)。
+
+基础词库合并使用 `python scripts/optimize_lexicons.py` 更新。`lexicon/zh-ext` 的 27 个独立扩展词表来自维护的分类清单；
 分类名称、默认开关、条数和哈希见 `shared/category_lexicons.json`。跨分类重合词保留，以维持各分类的独立开关。
 两份三字基础来源合并为 `lexicon/zh/life_common_3char.txt`，来源保存在
 `data_sources/lexicon_fragments/zh/`，重合项沿用完整来源权重，多音读法保留。药物名称统一为
@@ -356,11 +362,11 @@ log_level=error
 按项目约定跳过代码测试并生成正式发布包，运行以下命令。
 
 ```powershell
-cargo xtask release --skip-tests
+cargo xtask release --package-variants all --skip-tests
 ```
 
-也可运行 `build_latest_installers.cmd --skip-tests`。发布入口使用上海时间生成版本号，
-在 `dist/` 输出含 OCR 的管理员安装器和记录文件大小、SHA-256 的 `release-<版本>.json`，
+也可运行 `build_latest_installers.cmd --package-variants all --skip-tests`。发布入口使用上海时间生成版本号，
+在 `dist/` 输出带 OCR 和不带 OCR 的管理员安装器和记录文件大小、SHA-256 的 `release-<版本>.json`，
 并将 `kaixin-source-<版本>.zip` 源码备份写入项目根目录。
 自动化调用前设置 `KX_BUILD_NO_PAUSE=1` 可关闭结束暂停。
 
@@ -405,6 +411,7 @@ cargo xtask release --skip-tests --sign-required
 主要产物：
 
 ```text
+dist/kaixin-setup-ime-<version>-<timestamp>.exe
 dist/kaixin-setup-ocr-<version>-<timestamp>.exe
 dist/release-<version>.json
 kaixin-source-<version>.zip

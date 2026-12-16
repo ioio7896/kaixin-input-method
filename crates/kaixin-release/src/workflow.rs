@@ -93,7 +93,7 @@ fn describe(options: &Options) -> String {
         steps.push_str("; enforce both input P99 limits");
     }
     if options.release {
-        steps.push_str("; publish a Shanghai-timestamped administrator installer and a source ZIP");
+        steps.push_str("; publish timestamped installers and a source ZIP");
     }
     steps
 }
@@ -271,7 +271,15 @@ impl Build<'_> {
             } else {
                 "skipped_by_request"
             };
-            publish::publish_release(&self.repo, work, release_ver, stamp, verification, signing)?;
+            publish::publish_release(
+                &self.repo,
+                work,
+                release_ver,
+                stamp,
+                verification,
+                signing,
+                &self.options.variants,
+            )?;
         }
         Ok(())
     }

@@ -133,13 +133,48 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             "default_double_pinyin",
             defaults.default_double_pinyin,
         ),
-        double_pinyin_mode: read_string(config, "input", "double_pinyin_mode", &defaults.double_pinyin_mode),
-        double_pinyin_display: read_string(config, "input", "double_pinyin_display", &defaults.double_pinyin_display),
-        double_pinyin_custom: read_string(config, "input", "double_pinyin_custom", &defaults.double_pinyin_custom),
-        double_pinyin_full: read_bool(config, "input", "double_pinyin_full", defaults.double_pinyin_full),
-        double_pinyin_abbrev: read_bool(config, "input", "double_pinyin_abbrev", defaults.double_pinyin_abbrev),
-        double_pinyin_correction: read_bool(config, "input", "double_pinyin_correction", defaults.double_pinyin_correction),
-        double_pinyin_preview: read_bool(config, "input", "double_pinyin_preview", defaults.double_pinyin_preview),
+        double_pinyin_mode: read_string(
+            config,
+            "input",
+            "double_pinyin_mode",
+            &defaults.double_pinyin_mode,
+        ),
+        double_pinyin_display: read_string(
+            config,
+            "input",
+            "double_pinyin_display",
+            &defaults.double_pinyin_display,
+        ),
+        double_pinyin_custom: read_string(
+            config,
+            "input",
+            "double_pinyin_custom",
+            &defaults.double_pinyin_custom,
+        ),
+        double_pinyin_full: read_bool(
+            config,
+            "input",
+            "double_pinyin_full",
+            defaults.double_pinyin_full,
+        ),
+        double_pinyin_abbrev: read_bool(
+            config,
+            "input",
+            "double_pinyin_abbrev",
+            defaults.double_pinyin_abbrev,
+        ),
+        double_pinyin_correction: read_bool(
+            config,
+            "input",
+            "double_pinyin_correction",
+            defaults.double_pinyin_correction,
+        ),
+        double_pinyin_preview: read_bool(
+            config,
+            "input",
+            "double_pinyin_preview",
+            defaults.double_pinyin_preview,
+        ),
         double_pinyin_schema: read_string(
             config,
             "input",
@@ -183,7 +218,39 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             "retry_on_failure",
             defaults.retry_on_failure,
         ),
-        correction_enabled: read_bool(config, "correction", "enabled", defaults.correction_enabled),
+        correction: CorrectionPrefs {
+            remember: read_bool(
+                config,
+                "correction",
+                "remember",
+                defaults.correction.remember,
+            ),
+            allow_first: read_bool(
+                config,
+                "correction",
+                "allow_first",
+                defaults.correction.allow_first,
+            ),
+            protect_english: read_bool(
+                config,
+                "correction",
+                "protect_english",
+                defaults.correction.protect_english,
+            ),
+            ..CorrectionPrefs::from_values(
+                read_bool(config, "correction", "enabled", defaults.correction.enabled),
+                ["level", "mode", "strategy"]
+                    .iter()
+                    .find_map(|k| config.get("correction", k))
+                    .unwrap_or("strong"),
+            )
+        },
+        show_corrected_reading: read_bool(
+            config,
+            "style",
+            "show_corrected_reading",
+            defaults.show_corrected_reading,
+        ),
         inline_preedit: read_bool(config, "style", "inline_preedit", defaults.inline_preedit),
         enhanced_position: read_bool(
             config,
@@ -665,10 +732,16 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             &defaults.commit_transport,
         ),
         game_block_ime_hotkeys: read_bool(
-            config, "compatibility", "game_block_ime_hotkeys", defaults.game_block_ime_hotkeys,
+            config,
+            "compatibility",
+            "game_block_ime_hotkeys",
+            defaults.game_block_ime_hotkeys,
         ),
         game_block_tool_hotkeys: read_bool(
-            config, "compatibility", "game_block_tool_hotkeys", defaults.game_block_tool_hotkeys,
+            config,
+            "compatibility",
+            "game_block_tool_hotkeys",
+            defaults.game_block_tool_hotkeys,
         ),
         builtin_game_list: read_bool(
             config,
@@ -886,13 +959,41 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "default_double_pinyin",
         bool_text(model.default_double_pinyin),
     );
-    config.set("input", "double_pinyin_mode", model.double_pinyin_mode.trim());
-    config.set("input", "double_pinyin_display", model.double_pinyin_display.trim());
-    config.set("input", "double_pinyin_custom", model.double_pinyin_custom.trim());
-    config.set("input", "double_pinyin_full", bool_text(model.double_pinyin_full));
-    config.set("input", "double_pinyin_abbrev", bool_text(model.double_pinyin_abbrev));
-    config.set("input", "double_pinyin_correction", bool_text(model.double_pinyin_correction));
-    config.set("input", "double_pinyin_preview", bool_text(model.double_pinyin_preview));
+    config.set(
+        "input",
+        "double_pinyin_mode",
+        model.double_pinyin_mode.trim(),
+    );
+    config.set(
+        "input",
+        "double_pinyin_display",
+        model.double_pinyin_display.trim(),
+    );
+    config.set(
+        "input",
+        "double_pinyin_custom",
+        model.double_pinyin_custom.trim(),
+    );
+    config.set(
+        "input",
+        "double_pinyin_full",
+        bool_text(model.double_pinyin_full),
+    );
+    config.set(
+        "input",
+        "double_pinyin_abbrev",
+        bool_text(model.double_pinyin_abbrev),
+    );
+    config.set(
+        "input",
+        "double_pinyin_correction",
+        bool_text(model.double_pinyin_correction),
+    );
+    config.set(
+        "input",
+        "double_pinyin_preview",
+        bool_text(model.double_pinyin_preview),
+    );
     config.set(
         "input",
         "double_pinyin_schema",
@@ -990,7 +1091,31 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "retry_on_failure",
         bool_text(model.retry_on_failure),
     );
-    config.set("correction", "enabled", bool_text(model.correction_enabled));
+    config.set("correction", "enabled", bool_text(model.correction.enabled));
+    for alias in ["mode", "strategy"] {
+        config.remove_key("correction", alias);
+    }
+    config.set("correction", "level", model.correction.level.as_config());
+    config.set(
+        "correction",
+        "remember",
+        bool_text(model.correction.remember),
+    );
+    config.set(
+        "correction",
+        "allow_first",
+        bool_text(model.correction.allow_first),
+    );
+    config.set(
+        "correction",
+        "protect_english",
+        bool_text(model.correction.protect_english),
+    );
+    config.set(
+        "style",
+        "show_corrected_reading",
+        bool_text(model.show_corrected_reading),
+    );
 
     config.set("style", "inline_preedit", bool_text(model.inline_preedit));
     config.set(
@@ -1329,10 +1454,26 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "game_status_indicator",
         normalize_game_option_bool(&model.game_chat.status_indicator, false),
     );
-    config.set("compatibility", "game_left_shift", &model.game_chat.left_shift);
-    config.set("compatibility", "game_right_shift", &model.game_chat.right_shift);
-    config.set("compatibility", "game_block_ime_hotkeys", bool_text(model.game_block_ime_hotkeys));
-    config.set("compatibility", "game_block_tool_hotkeys", bool_text(model.game_block_tool_hotkeys));
+    config.set(
+        "compatibility",
+        "game_left_shift",
+        &model.game_chat.left_shift,
+    );
+    config.set(
+        "compatibility",
+        "game_right_shift",
+        &model.game_chat.right_shift,
+    );
+    config.set(
+        "compatibility",
+        "game_block_ime_hotkeys",
+        bool_text(model.game_block_ime_hotkeys),
+    );
+    config.set(
+        "compatibility",
+        "game_block_tool_hotkeys",
+        bool_text(model.game_block_tool_hotkeys),
+    );
     config.set(
         "compatibility",
         "game_status_duration_ms",
@@ -2092,7 +2233,8 @@ fn game_chat_options_from_values(
             "1" => "manual",
             "0" => "chat",
             _ => "inherit",
-        }.to_string();
+        }
+        .to_string();
     }
     for (key, side) in [
         ("game_left_shift", &mut result.left_shift),
@@ -2100,7 +2242,8 @@ fn game_chat_options_from_values(
     ] {
         if let Some(v) = values.get(key) {
             let mode = v.trim().to_ascii_lowercase();
-            if matches!(mode.as_str(), "chat" | "off" | "manual") || (per_app && mode == "inherit") {
+            if matches!(mode.as_str(), "chat" | "off" | "manual") || (per_app && mode == "inherit")
+            {
                 *side = mode;
             }
         }

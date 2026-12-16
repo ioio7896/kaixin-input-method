@@ -49,4 +49,5 @@ inherits = "release"
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
+# The TIP runs inside the host application. Its ffi_guard must catch Rust panics.
+panic = "unwind"

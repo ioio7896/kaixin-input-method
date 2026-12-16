@@ -28,18 +28,37 @@ constexpr UINT kOverlayApplySnapshotMessage = WM_APP + 0x31;
 constexpr UINT_PTR kCandidatePreviewTimerId = 0x4B585052u;  // "KXPR"
 constexpr UINT kCandidatePreviewDurationMs = 10000;
 
-bool CandidatePreviewRequested() {
+bool CandidatePreviewRequested(bool* usePipe) {
   int count = 0;
   wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &count);
   if (!args) return false;
-  const bool requested = count == 2 && wcscmp(args[1], L"--candidate-preview") == 0;
+  *usePipe = count == 2 && wcscmp(args[1], L"--candidate-preview-stdin") == 0;
+  const bool requested = *usePipe || (count == 2 && wcscmp(args[1], L"--candidate-preview") == 0);
   LocalFree(args);
   return requested;
 }
 
-int RunCandidatePreview() {
-  SrfConfig config = LoadSrfConfig();
-  SrfUIStyle style = config.style;
+int RunCandidatePreview(bool usePipe) {
+  SrfUIStyle style = {};
+  if (usePipe) {
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    if (GetFileType(input) != FILE_TYPE_PIPE) return 3;
+    std::string bytes;
+    char buf[4096];
+    for (;;) {
+      DWORD n = 0;
+      if (!ReadFile(input, buf, sizeof(buf), &n, nullptr)) {
+        if (GetLastError() == ERROR_BROKEN_PIPE) break;
+        return 3;
+      }
+      if (!n) break;
+      if (bytes.size() + n > 65536) return 3;
+      bytes.append(buf, n);
+    }
+    if (!LoadCandidatePreviewStyle(bytes, &style)) return 3;
+  } else {
+    style = LoadSrfConfig().style;
+  }
   style.candidateTopmost = true;
   style.candidateLeftClick = false;
   style.candidateRightClick = false;
@@ -47,7 +66,10 @@ int RunCandidatePreview() {
   POINT cursor = {};
   GetCursorPos(&cursor);
   RECT anchor = {cursor.x, cursor.y, cursor.x + 1, cursor.y + 24};
-  const std::vector<std::wstring> items = {L"你好", L"拟好", L"你号", L"霓虹", L"你好呀"};
+  std::vector<std::wstring> items = {L"你好", L"拟好", L"你号", L"霓皓", L"尼浩",
+                                     L"你豪", L"逆号", L"泥淖", L"倪浩", L"妮好"};
+  items.resize(std::clamp(style.candidateHorizontal ? style.candidateHorizontalCount
+                                                   : style.candidatePageSize, 3u, 10u));
   std::wstring selectedComment;
   auto appendSelectedDetail = [&](const wchar_t* detail) {
     if (!detail || !*detail) return;
@@ -57,8 +79,10 @@ int RunCandidatePreview() {
   if (style.showCandidateReading) appendSelectedDetail(L"ni hao");
   if (style.showCandidateSource) appendSelectedDetail(L"系统词");
   if (style.showCandidateScore) appendSelectedDetail(L"0.982");
-  const std::vector<std::wstring> comments = {selectedComment, L"", L"", L"", L""};
-  const std::vector<std::wstring> labels = {L"1", L"2", L"3", L"4", L"5"};
+  std::vector<std::wstring> comments(items.size());
+  comments.front() = selectedComment;
+  std::vector<std::wstring> labels;
+  for (size_t i = 0; i < items.size(); ++i) labels.push_back(std::to_wstring((i + 1) % 10));
   const std::vector<std::wstring> modeTags = style.showModeInCandidateHeader
                                                  ? std::vector<std::wstring>{L"中", L"中标"}
                                                  : std::vector<std::wstring>{};
@@ -717,10 +741,11 @@ extern "C" void SrfTip_BackgroundWorkerRelease() {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-  if (CandidatePreviewRequested()) {
+  bool previewPipe = false;
+  if (CandidatePreviewRequested(&previewPipe)) {
     (void)SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const HRESULT previewCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const int previewResult = RunCandidatePreview();
+    const int previewResult = RunCandidatePreview(previewPipe);
     ShutdownCandidateWindowRendering();
     if (SUCCEEDED(previewCom)) CoUninitialize();
     return previewResult;

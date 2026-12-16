@@ -290,14 +290,11 @@ fn create_engine(lexicon_dir: &Path) -> PinyinEngine {
     engine
 }
 
-fn benchmark_single_char_latency(
-    engine: &mut PinyinEngine,
-    iterations: usize,
-) -> LatencyStats {
+fn benchmark_single_char_latency(engine: &mut PinyinEngine, iterations: usize) -> LatencyStats {
     let test_inputs = vec![
-        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
-        "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
-        "zh", "ch", "sh", "ai", "ei", "ui", "ao", "ou", "ie", "ue",
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+        "s", "t", "u", "v", "w", "x", "y", "z", "zh", "ch", "sh", "ai", "ei", "ui", "ao", "ou",
+        "ie", "ue",
     ];
 
     println!("\n[1/5] Running single character lookup benchmark...");
@@ -324,15 +321,11 @@ fn benchmark_single_char_latency(
     calculate_latency_stats("Single Character Lookup", &samples)
 }
 
-fn benchmark_short_phrase_latency(
-    engine: &mut PinyinEngine,
-    iterations: usize,
-) -> LatencyStats {
+fn benchmark_short_phrase_latency(engine: &mut PinyinEngine, iterations: usize) -> LatencyStats {
     let test_inputs = vec![
-        "nihao", "xihuan", "pengyou", "gongzuo", "xuexiao",
-        "dianhua", "diannao", "shoujji", "shijian", "kongji",
-        "tianqi", "yundong", "yinyue", "dianying", "lvyou",
-        "canting", "shangdi", "jianshe", "fazhan", "guanli",
+        "nihao", "xihuan", "pengyou", "gongzuo", "xuexiao", "dianhua", "diannao", "shoujji",
+        "shijian", "kongji", "tianqi", "yundong", "yinyue", "dianying", "lvyou", "canting",
+        "shangdi", "jianshe", "fazhan", "guanli",
     ];
 
     println!("\n[2/5] Running short phrase (2-4 chars) lookup benchmark...");
@@ -359,10 +352,7 @@ fn benchmark_short_phrase_latency(
     calculate_latency_stats("Short Phrase Lookup (2-4 chars)", &samples)
 }
 
-fn benchmark_long_sentence_latency(
-    engine: &mut PinyinEngine,
-    iterations: usize,
-) -> LatencyStats {
+fn benchmark_long_sentence_latency(engine: &mut PinyinEngine, iterations: usize) -> LatencyStats {
     let test_inputs = vec![
         "wojitianzaijialichifan",
         "mingtianwomenyiquchifan",
@@ -404,8 +394,8 @@ fn benchmark_cache_hit_rate(engine: &mut PinyinEngine, workload_size: usize) -> 
     println!("\n[4/5] Running cache hit rate analysis...");
 
     let test_inputs = vec![
-        "nihao", "xihuan", "pengyou", "gongzuo", "shijian",
-        "dianhua", "yinyue", "tianqi", "canting", "shangdi",
+        "nihao", "xihuan", "pengyou", "gongzuo", "shijian", "dianhua", "yinyue", "tianqi",
+        "canting", "shangdi",
     ];
 
     // First pass: cold cache
@@ -437,9 +427,15 @@ fn benchmark_cache_hit_rate(engine: &mut PinyinEngine, workload_size: usize) -> 
     }
     println!(" Done!");
 
-    let avg_cold_us: f64 = cold_samples.iter().map(|d| d.as_micros() as f64).sum::<f64>()
+    let avg_cold_us: f64 = cold_samples
+        .iter()
+        .map(|d| d.as_micros() as f64)
+        .sum::<f64>()
         / cold_samples.len() as f64;
-    let avg_warm_us: f64 = warm_samples.iter().map(|d| d.as_micros() as f64).sum::<f64>()
+    let avg_warm_us: f64 = warm_samples
+        .iter()
+        .map(|d| d.as_micros() as f64)
+        .sum::<f64>()
         / warm_samples.len() as f64;
 
     // Estimate cache hits: significantly faster queries are likely cache hits
@@ -472,8 +468,8 @@ fn benchmark_concurrent_stress(
     );
 
     let test_inputs = vec![
-        "nihao", "xihuan", "pengyou", "gongzuo", "xuexiao",
-        "dianhua", "diannao", "tianqi", "yinyue", "canting",
+        "nihao", "xihuan", "pengyou", "gongzuo", "xuexiao", "dianhua", "diannao", "tianqi",
+        "yinyue", "canting",
     ];
 
     let start_time = Instant::now();
@@ -533,7 +529,10 @@ fn benchmark_concurrent_stress(
 
     println!(" Done!");
     println!("  Total queries: {}", total);
-    println!("  Queries/sec:   {:.2}", total as f64 / elapsed.as_secs_f64());
+    println!(
+        "  Queries/sec:   {:.2}",
+        total as f64 / elapsed.as_secs_f64()
+    );
     println!("  Errors:        {}", err_count);
 
     let latency_stats = calculate_latency_stats("Concurrent Stress Test", &samples);
@@ -576,11 +575,19 @@ fn benchmark_memory_leak(
     engine: &mut PinyinEngine,
     duration_secs: u64,
 ) -> (Vec<MemoryStats>, bool) {
-    println!("\n[Memory Leak Detection] Running for {} seconds...", duration_secs);
+    println!(
+        "\n[Memory Leak Detection] Running for {} seconds...",
+        duration_secs
+    );
 
     let test_inputs = vec![
-        "nihao", "xihuan", "pengyou", "gongzuo", "xuexiao",
-        "wojitianzaijialichifan", "mingtianwomenyiquchifan",
+        "nihao",
+        "xihuan",
+        "pengyou",
+        "gongzuo",
+        "xuexiao",
+        "wojitianzaijialichifan",
+        "mingtianwomenyiquchifan",
     ];
 
     let start_time = Instant::now();
@@ -646,16 +653,22 @@ fn write_html_report(report: &BenchmarkReport, path: &Path) -> std::io::Result<(
     let mut html = String::new();
     html.push_str("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n");
     html.push_str("    <meta charset=\"UTF-8\">\n");
-    html.push_str("    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
+    html.push_str(
+        "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n",
+    );
     html.push_str("    <title>Kaixin Input Method - Performance Benchmark Report</title>\n");
     html.push_str("    <style>\n");
     html.push_str("        body { font-family: -apple-system, system-ui, sans-serif; margin: 40px; background: #f5f5f5; }\n");
     html.push_str("        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }\n");
-    html.push_str("        h1 { color: #333; border-bottom: 3px solid #4CAF50; padding-bottom: 10px; }\n");
+    html.push_str(
+        "        h1 { color: #333; border-bottom: 3px solid #4CAF50; padding-bottom: 10px; }\n",
+    );
     html.push_str("        h2 { color: #555; margin-top: 30px; border-bottom: 1px solid #ddd; padding-bottom: 8px; }\n");
     html.push_str("        .metric { display: grid; grid-template-columns: 200px 1fr; gap: 10px; margin: 10px 0; padding: 8px; background: #f9f9f9; border-radius: 4px; }\n");
     html.push_str("        .metric-label { font-weight: 600; color: #666; }\n");
-    html.push_str("        .metric-value { color: #333; font-family: 'Courier New', monospace; }\n");
+    html.push_str(
+        "        .metric-value { color: #333; font-family: 'Courier New', monospace; }\n",
+    );
     html.push_str("        .success { color: #4CAF50; font-weight: bold; }\n");
     html.push_str("        .warning { color: #FF9800; font-weight: bold; }\n");
     html.push_str("        .error { color: #F44336; font-weight: bold; }\n");
@@ -664,7 +677,10 @@ fn write_html_report(report: &BenchmarkReport, path: &Path) -> std::io::Result<(
     html.push_str("</head>\n<body>\n");
     html.push_str("<div class=\"container\">\n");
     html.push_str("    <h1>🚀 Kaixin Input Method - Performance Benchmark Report</h1>\n");
-    html.push_str(&format!("    <p class=\"timestamp\">Generated: {}</p>\n", report.timestamp));
+    html.push_str(&format!(
+        "    <p class=\"timestamp\">Generated: {}</p>\n",
+        report.timestamp
+    ));
 
     // System Info
     html.push_str("    <h2>📊 System Information</h2>\n");
@@ -740,7 +756,8 @@ fn write_html_report(report: &BenchmarkReport, path: &Path) -> std::io::Result<(
                 html.push_str(&format!("    <div class=\"metric\"><div class=\"metric-label\">Initial Memory:</div><div class=\"metric-value\">{:.2} MB</div></div>\n", first.working_set_mb));
                 html.push_str(&format!("    <div class=\"metric\"><div class=\"metric-label\">Final Memory:</div><div class=\"metric-value\">{:.2} MB</div></div>\n", last.working_set_mb));
                 html.push_str(&format!("    <div class=\"metric\"><div class=\"metric-label\">Peak Memory:</div><div class=\"metric-value\">{:.2} MB</div></div>\n", last.peak_working_set_mb));
-                let growth = ((last.working_set_mb - first.working_set_mb) / first.working_set_mb) * 100.0;
+                let growth =
+                    ((last.working_set_mb - first.working_set_mb) / first.working_set_mb) * 100.0;
                 html.push_str(&format!("    <div class=\"metric\"><div class=\"metric-label\">Memory Growth:</div><div class=\"metric-value{}\">{:.2}%</div></div>\n",
                     if growth > 20.0 { " warning" } else { "" }, growth));
             }
@@ -768,7 +785,10 @@ fn main() {
         .unwrap_or_else(|| repo.join("lexicon"));
 
     if !lexicon_dir.exists() {
-        eprintln!("Error: Lexicon directory not found: {}", lexicon_dir.display());
+        eprintln!(
+            "Error: Lexicon directory not found: {}",
+            lexicon_dir.display()
+        );
         std::process::exit(1);
     }
 
@@ -820,21 +840,29 @@ fn main() {
         println!("  Cache Hits:       {}", cache_stats.cache_hits);
         println!("  Cache Misses:     {}", cache_stats.cache_misses);
         println!("  Hit Rate:         {:.2}%", cache_stats.hit_rate_percent);
-        println!("  Avg Hit Latency:  {:.2} μs", cache_stats.avg_hit_latency_us);
-        println!("  Avg Miss Latency: {:.2} μs", cache_stats.avg_miss_latency_us);
+        println!(
+            "  Avg Hit Latency:  {:.2} μs",
+            cache_stats.avg_hit_latency_us
+        );
+        println!(
+            "  Avg Miss Latency: {:.2} μs",
+            cache_stats.avg_miss_latency_us
+        );
 
         report.cache_stats = Some(cache_stats);
     }
 
     if run_stress {
-        let stress_stats = benchmark_concurrent_stress(&lexicon_dir, args.threads, args.duration_secs);
+        let stress_stats =
+            benchmark_concurrent_stress(&lexicon_dir, args.threads, args.duration_secs);
         print_latency_stats(&stress_stats.latency_stats);
         report.stress_test = Some(stress_stats);
     }
 
     if run_memory {
         let mut engine = create_engine(&lexicon_dir);
-        let (memory_samples, leak_detected) = benchmark_memory_leak(&mut engine, args.duration_secs);
+        let (memory_samples, leak_detected) =
+            benchmark_memory_leak(&mut engine, args.duration_secs);
 
         if leak_detected {
             println!("\n⚠️  WARNING: Potential memory leak detected!");

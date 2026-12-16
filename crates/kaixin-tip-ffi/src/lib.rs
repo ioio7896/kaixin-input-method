@@ -3,6 +3,9 @@
 //! Every exported `extern "C"` symbol matches `tsf-tip/include/kaixin_tip_ffi.h`
 //! and is wrapped in `ffi_guard` so panics never unwind across the FFI boundary.
 
+#[cfg(panic = "abort")]
+compile_error!("kaixin-tip-ffi requires panic=unwind to protect the TSF host");
+
 pub mod capability;
 pub mod ini;
 pub mod ipc_wire;
@@ -132,6 +135,18 @@ pub unsafe extern "C" fn srf_candidate_horizontal(data: *const u8, len: usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panic_returns_fallback_and_next_ffi_call_succeeds() {
+        extern "C" fn probe(fail: bool) -> i32 {
+            ffi_guard(-1, || {
+                assert!(!fail, "simulated decoder failure");
+                42
+            })
+        }
+        assert_eq!(probe(true), -1);
+        assert_eq!(probe(false), 42);
+    }
 
     #[test]
     fn candidate_style_ffi_handles_null_empty_and_values() {

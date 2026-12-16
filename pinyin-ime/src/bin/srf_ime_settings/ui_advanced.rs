@@ -25,27 +25,9 @@ pub(super) fn advanced_rank_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 },
             );
         });
-        setting_slider_f64(
-            ui,
-            "单字权重",
-            "单字语言模型对排序的影响。",
-            &mut app.model.w_single_lm,
-            0.0..=1.0,
-        );
-        setting_slider_f64(
-            ui,
-            "词组权重",
-            "词组路径得分对排序的影响。",
-            &mut app.model.w_phrase_path,
-            0.0..=1.0,
-        );
-        setting_slider_f64(
-            ui,
-            "单字缩放",
-            "放大或压低单字语言模型分值。",
-            &mut app.model.lm_single_scale,
-            0.1..=30.0,
-        );
+        catalog::W_SINGLE_LM.draw(ui, &mut app.model);
+        catalog::W_PHRASE_PATH.draw(ui, &mut app.model);
+        catalog::LM_SINGLE_SCALE.draw(ui, &mut app.model);
     });
 }
 
@@ -83,40 +65,10 @@ pub(super) fn advanced_engine_tuning_ui(ui: &mut egui::Ui, app: &mut SettingsApp
             .small()
             .color(fluent_palette(ui).muted),
         );
-        setting_slider_usize(
-            ui,
-            "前缀缓存容量",
-            "影响连续输入时前缀词库查询的复用数量。",
-            &mut app.model.prefix_cache_capacity,
-            8..=512,
-        );
-        setting_slider_usize(
-            ui,
-            "最终查询缓存容量",
-            "缓存完整候选基础结果；选择反馈会在命中后重新轻量应用。",
-            &mut app.model.final_lookup_cache_capacity,
-            8..=512,
-        );
-        setting_slider_usize(
-            ui,
-            "短输入缓存容量",
-            "缓存短拼音/简拼输入结果。",
-            &mut app.model.short_lookup_cache_capacity,
-            8..=512,
-        );
-        setting_slider_usize(
-            ui,
-            "长输入软预算 ms",
-            "首屏候选的软时间预算；4 ms 为速度优先，调高会减少部分结果但增加首屏等待。",
-            &mut app.model.long_lookup_soft_budget_ms,
-            1..=50,
-        );
-        setting_slider_usize(
-            ui,
-            "首批候选下限",
-            "达到这个数量后才触发首屏截止；速度优先可设为 6。",
-            &mut app.model.long_lookup_min_first_batch_candidates,
-            1..=128,
-        );
+        catalog::PREFIX_CACHE_CAPACITY.draw(ui, &mut app.model);
+        catalog::FINAL_LOOKUP_CACHE_CAPACITY.draw(ui, &mut app.model);
+        catalog::SHORT_LOOKUP_CACHE_CAPACITY.draw(ui, &mut app.model);
+        catalog::LONG_LOOKUP_SOFT_BUDGET_MS.draw(ui, &mut app.model);
+        catalog::LONG_LOOKUP_MIN_FIRST_BATCH_CANDIDATES.draw(ui, &mut app.model);
     });
 }

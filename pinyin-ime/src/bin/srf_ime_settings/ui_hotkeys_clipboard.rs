@@ -33,36 +33,11 @@ pub(super) fn hotkeys_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
                     });
             },
         );
-        hotkey_setting_toggle(
-            ui,
-            "全半角切换",
-            "使用 Shift+Space 在全角和半角之间切换；默认全角开启时会自动启用。",
-            &mut model.full_shape_hotkey,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "标点切换",
-            "使用 Ctrl+. 在中文标点和英文标点之间切换。",
-            &mut model.punct_hotkey,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "模糊音切换",
-            "使用 Ctrl+Shift+F 快速开关模糊音。",
-            &mut model.fuzzy_hotkey,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "双拼切换",
-            "使用 Ctrl+Shift+D 快速开关双拼。",
-            &mut model.double_pinyin_hotkey,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "轻按 Shift 切换英文",
-            "单击 Shift 临时进入英文直输。",
-            &mut model.shift_tap_hotkey,
-        );
+        catalog::FULL_SHAPE_HOTKEY.draw(ui, model);
+        catalog::PUNCT_HOTKEY.draw(ui, model);
+        catalog::FUZZY_HOTKEY.draw(ui, model);
+        catalog::DOUBLE_PINYIN_HOTKEY.draw(ui, model);
+        catalog::SHIFT_TAP_HOTKEY.draw(ui, model);
         hotkey_setting_row(
             ui,
             "简繁切换",
@@ -99,30 +74,10 @@ pub(super) fn hotkeys_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
                 );
             },
         );
-        hotkey_setting_toggle(
-            ui,
-            "候选数字直选",
-            "按数字键直接提交对应候选。",
-            &mut model.candidate_number_select,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "翻页 - / =",
-            "使用 - 和 = 翻页。",
-            &mut model.page_minus_equal,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "翻页 , / .",
-            "使用逗号和句号翻页。",
-            &mut model.page_comma_period,
-        );
-        hotkey_setting_toggle(
-            ui,
-            "翻页 PgUp / PgDn",
-            "使用 PageUp 和 PageDown 翻页。",
-            &mut model.page_pgup_pgdn,
-        );
+        catalog::CANDIDATE_NUMBER_SELECT.draw(ui, model);
+        catalog::PAGE_MINUS_EQUAL.draw(ui, model);
+        catalog::PAGE_COMMA_PERIOD.draw(ui, model);
+        catalog::PAGE_PGUP_PGDN.draw(ui, model);
     });
     section_panel(ui, "工具快捷键", |ui| {
         hotkey_setting_row(
@@ -233,7 +188,12 @@ fn hotkey_setting_row(
     setting_spec_row(ui, spec, add_control);
 }
 
-fn hotkey_setting_toggle(ui: &mut egui::Ui, title: &str, description: &str, value: &mut bool) {
+pub(super) fn hotkey_setting_toggle(
+    ui: &mut egui::Ui,
+    title: &str,
+    description: &str,
+    value: &mut bool,
+) {
     hotkey_setting_row(ui, title, description, |ui| {
         capsule_switch(ui, value);
     });
@@ -376,64 +336,20 @@ pub(super) fn clipboard_settings_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
         return;
     }
     section_panel(ui, "历史记录", |ui| {
-        setting_toggle(
-            ui,
-            "后台保存剪贴板历史",
-            "关闭后不再记录系统剪贴板文本；已保存内容仍可在下方清空。打开剪贴板窗口或刷新仍可读取当前文本，上述容量规则同样适用。",
-            &mut app.model.clipboard_background_enabled,
-        );
+        catalog::CLIPBOARD_BACKGROUND_ENABLED.draw(ui, &mut app.model);
         ui.scope(|ui| {
-            setting_slider_usize(
-                ui,
-                "历史记录上限",
-                "最多保留的普通剪贴板条数；设为 0 表示不保留普通历史。",
-                &mut app.model.clipboard_max_history_items,
-                0..=300,
-            );
-            setting_slider_usize(
-                ui,
-                "置顶记录上限",
-                "最多保留的置顶剪贴板条数；设为 0 表示不保留置顶记录。",
-                &mut app.model.clipboard_max_pinned_items,
-                0..=100,
-            );
-            setting_slider_usize(
-                ui,
-                "单条文本上限",
-                "按 UTF-16 单元计数，最多 1,000,000。保留原始换行和缩进，超限整条跳过并提示。",
-                &mut app.model.clipboard_max_text_utf16_units,
-                20..=1_000_000,
-            );
+            catalog::CLIPBOARD_MAX_HISTORY_ITEMS.draw(ui, &mut app.model);
+            catalog::CLIPBOARD_MAX_PINNED_ITEMS.draw(ui, &mut app.model);
+            catalog::CLIPBOARD_MAX_TEXT_UTF16_UNITS.draw(ui, &mut app.model);
             if app.model.clipboard_max_text_utf16_units < 1_000_000
                 && outline_button(ui, "将单条上限提高到 1,000,000").clicked()
             {
                 app.model.clipboard_max_text_utf16_units = 1_000_000;
             }
-            setting_toggle(
-                ui,
-                "候选栏显示剪贴板片段",
-                "关闭后仍可使用剪贴板候选，但候选栏不显示复制文本预览。",
-                &mut app.model.clipboard_candidate_preview_enabled,
-            );
-            setting_toggle(
-                ui,
-                "记录来源应用",
-                "开启后会在剪贴板历史中保存复制来源进程路径。",
-                &mut app.model.clipboard_record_source_app,
-            );
-            setting_slider_usize(
-                ui,
-                "自动清理天数",
-                "用于剪贴板管理器的自动清理参考；0 表示不按天数清理。",
-                &mut app.model.clipboard_max_age_days,
-                0..=3650,
-            );
-            setting_toggle(
-                ui,
-                "置顶也按天数清理",
-                "开启后，按天数清理时也会处理置顶记录；清理天数为 0 时不按天数清理。",
-                &mut app.model.clipboard_pinned_respects_max_age,
-            );
+            catalog::CLIPBOARD_CANDIDATE_PREVIEW_ENABLED.draw(ui, &mut app.model);
+            catalog::CLIPBOARD_RECORD_SOURCE_APP.draw(ui, &mut app.model);
+            catalog::CLIPBOARD_MAX_AGE_DAYS.draw(ui, &mut app.model);
+            catalog::CLIPBOARD_PINNED_RESPECTS_MAX_AGE.draw(ui, &mut app.model);
         });
     });
 

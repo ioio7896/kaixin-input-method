@@ -986,7 +986,7 @@
 洗衣机	xi yi ji	9398
 百分百	bai fen bai	9397
 看不出	kan bu chu	9397
-睡不着	shui bu zhe	9396
+睡不着	shui bu zhao	9396
 翻译成	fan yi cheng	9395
 革命家	ge ming jia	9394
 马铃薯	ma ling shu	9394
@@ -1392,7 +1392,7 @@
 李克强	li ke qiang	9152
 海平面	hai ping mian	9151
 王八蛋	wang ba dan	9150
-用不着	yong bu zhe	9150
+用不着	yong bu zhao	9150
 男同志	nan tong zhi	9149
 第三名	di san ming	9149
 红卫兵	hong wei bing	9148
@@ -5801,7 +5801,7 @@
 热腾腾	re teng teng	6816
 特等奖	te deng jiang	6815
 独特性	du te xing	6815
-用得着	yong de zhe	6815
+用得着	yong de zhao	6815
 登陆舰	deng lu jian	6814
 知情人	zhi qing ren	6814
 第四部	di si bu	6813
@@ -9889,7 +9889,7 @@
 第三点	di san dian	5180
 第四张	di si zhang	5180
 第四批	di si pi	5180
-管不着	guan bu zhe	5180
+管不着	guan bu zhao	5180
 纪事报	ji shi bao	5179
 纪晓岚	ji xiao lan	5179
 纳美人	na mei ren	5179
@@ -22091,7 +22091,7 @@
 掠夺性	lve duo xing	2418
 搜房网	sou fang wang	2418
 摆渡人	bai du ren	2418
-摸得着	mo de zhe	2418
+摸得着	mo de zhao	2418
 操作台	cao zuo tai	2418
 政和县	zheng he xian	2417
 数万年	shu wan nian	2417
@@ -27116,7 +27116,7 @@
 截面积	jie mian ji	1744
 戴安澜	dai an lan	1744
 房屋内	fang wu nei	1744
-打不着	da bu zhe	1744
+打不着	da bu zhao	1744
 打嘴巴	da zui ba	1744
 扫帚星	sao zhou xing	1744
 抄写员	chao xie yuan	1744
@@ -31386,7 +31386,7 @@
 多万件	duo wan jian	1283
 多利德	duo li de	1283
 多角形	duo jiao xing	1283
-够不着	gou bu zhe	1283
+够不着	gou bu zhao	1283
 大箱子	da xiang zi	1283
 大藤峡	da teng xia	1283
 天守阁	tian shou ge	1283
@@ -35677,7 +35677,7 @@
 装修费	zhuang xiu fei	895
 装门面	zhuang men mian	895
 西河郡	xi he jun	895
-见不着	jian bu zhe	895
+见不着	jian bu zhao	895
 讲下去	jiang xia qu	894
 讲文明	jiang wen ming	894
 许可费	xu ke fei	894
@@ -40085,7 +40085,7 @@
 多万份	duo wan fen	557
 多人来	duo ren lai	557
 多着呢	duo zhe ne	557
-够得着	gou de zhe	557
+够得着	gou de zhao	557
 大头鱼	da tou yu	557
 大字典	da zi dian	557
 大学校	da xue xiao	557

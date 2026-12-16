@@ -1071,7 +1071,11 @@ impl PinyinEngine {
         current_key: &str,
         ranked: &mut [RankedCandidate],
     ) -> bool {
-        if self.last_lookup.as_ref().is_none_or(|last| last.key == current_key) {
+        if self
+            .last_lookup
+            .as_ref()
+            .is_none_or(|last| last.key == current_key)
+        {
             return false;
         }
         let mut changed = false;
@@ -1094,7 +1098,11 @@ impl PinyinEngine {
         current_key: &str,
         ranked: &mut [RankedCandidate],
     ) -> bool {
-        if self.last_lookup.as_ref().is_none_or(|last| last.key == current_key) {
+        if self
+            .last_lookup
+            .as_ref()
+            .is_none_or(|last| last.key == current_key)
+        {
             return false;
         }
         let mut changed = false;
@@ -1490,8 +1498,7 @@ pub(super) fn merge_user_entries<'a>(
             effective_bonus_base *= hotword_prefs.exact_bonus_scale;
             learned_bonus *= hotword_prefs.signal_scale;
         }
-        let confidence_scale = entry.suggestion_score_scale()
-            * if weak_short { 0.25 } else { 1.0 };
+        let confidence_scale = entry.suggestion_score_scale() * if weak_short { 0.25 } else { 1.0 };
         effective_bonus_base *= confidence_scale;
         learned_bonus *= confidence_scale;
         let effective_bonus = if entry.is_pinned_exact_input() {

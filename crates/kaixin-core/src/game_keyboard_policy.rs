@@ -90,9 +90,13 @@ pub fn suppress_tool_hotkeys(config: &str, process: &str, _class: &str) -> bool 
         .and_then(|s| s.get("game_input_mode"))
         .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("inherit"))
         .or(global_mode);
-    let block_tools = enabled(compatibility.and_then(|s| s.get("game_block_tool_hotkeys")), true);
-    ascii || ((builtin_game || configured_game || profile_game)
-        && (block_tools || mode.is_some_and(|m| m.eq_ignore_ascii_case("passthrough"))))
+    let block_tools = enabled(
+        compatibility.and_then(|s| s.get("game_block_tool_hotkeys")),
+        true,
+    );
+    ascii
+        || ((builtin_game || configured_game || profile_game)
+            && (block_tools || mode.is_some_and(|m| m.eq_ignore_ascii_case("passthrough"))))
 }
 
 #[cfg(test)]

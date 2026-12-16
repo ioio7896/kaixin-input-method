@@ -934,8 +934,9 @@ fn split_double_pinyin_with_tail(
     trimmed: &str,
     syllable_set: &HashSet<String>,
 ) -> Result<(Vec<String>, Option<String>), String> {
-    crate::shuangpin::builtin().split(trimmed)
-        .filter(|(parts,_)| parts.iter().all(|s| syllable_set.contains(s)))
+    crate::shuangpin::builtin()
+        .split(trimmed)
+        .filter(|(parts, _)| parts.iter().all(|s| syllable_set.contains(s)))
         .ok_or_else(|| "invalid double pinyin".to_owned())
 }
 
@@ -1206,19 +1207,13 @@ impl MixedPinyinIncrementalCache {
         if compact.is_empty() {
             return (Vec::new(), true);
         }
-        if !compact.is_ascii() {
-            let expanded = expand_mixed_pinyin_exact_key_details_by_score(
-                &compact,
-                syllable_set,
-                max_keys,
-                score_fn,
-            );
-            return (expanded, !should_stop());
+        // Each legal segment covers at most six ASCII bytes after normalization.
+        if !compact.is_ascii() || compact.len() > MIXED_PINYIN_MAX_SEGMENTS * 6 {
+            return (Vec::new(), true);
         }
 
         self.retain_common_prefix(&compact);
-        self.extend_to(&compact, syllable_set);
-        if should_stop() {
+        if !self.extend_to(&compact, syllable_set, &mut should_stop) || should_stop() {
             return (Vec::new(), false);
         }
 
@@ -1283,8 +1278,16 @@ impl MixedPinyinIncrementalCache {
         }
     }
 
-    fn extend_to(&mut self, next: &str, syllable_set: &HashSet<String>) {
+    fn extend_to(
+        &mut self,
+        next: &str,
+        syllable_set: &HashSet<String>,
+        should_stop: &mut impl FnMut() -> bool,
+    ) -> bool {
         for end in (self.compact.len() + 1)..=next.len() {
+            if should_stop() {
+                return false;
+            }
             let mut paths = Vec::new();
             let mut seen = BTreeSet::new();
 
@@ -1352,10 +1355,41 @@ impl MixedPinyinIncrementalCache {
                 }
             }
 
+            prune_mixed_paths(&mut paths);
             self.states.push(paths);
+            // Commit one complete column at a time so a cancelled edit can resume.
+            self.compact.push(next.as_bytes()[end - 1] as char);
         }
-        self.compact.clear();
-        self.compact.push_str(next);
+        true
+    }
+}
+
+// At a given byte offset two paths with the same flags accept the same
+// suffixes. A path longer than the shortest by more than the final slack
+// cannot survive. Among equal-length paths appending the same suffix preserves
+// compare_mixed_patterns order, so only the first K can reach the final K.
+fn prune_mixed_paths(paths: &mut Vec<IncrementalMixedPath>) {
+    if paths.len() <= MIXED_PINYIN_PATTERN_LIMIT {
+        return;
+    }
+    let group = |p: &IncrementalMixedPath| {
+        usize::from(p.full_count > 0) * 2 + usize::from(p.initial_count + p.prefix_count > 0)
+    };
+    let mut shortest = [MIXED_PINYIN_MAX_SEGMENTS; 4];
+    for path in paths.iter() {
+        let idx = group(path);
+        shortest[idx] = shortest[idx].min(path.segments.len());
+    }
+    paths.retain(|p| p.segments.len() <= shortest[group(p)] + MIXED_PINYIN_SEGMENT_SLACK);
+    if paths.len() > MIXED_PINYIN_PATTERN_LIMIT {
+        paths.sort_unstable_by(|a, b| compare_mixed_patterns(&a.segments, &b.segments));
+        let mut counts = [[0; MIXED_PINYIN_SEGMENT_SLACK + 1]; 4];
+        paths.retain(|path| {
+            let idx = group(path);
+            let count = &mut counts[idx][path.segments.len() - shortest[idx]];
+            *count += 1;
+            *count <= MIXED_PINYIN_PATTERN_LIMIT
+        });
     }
 }
 
@@ -1412,11 +1446,22 @@ pub fn expand_mixed_pinyin_exact_key_details_by_score<F>(
     input: &str,
     syllable_set: &HashSet<String>,
     max_keys: usize,
-    mut score_fn: F,
+    score_fn: F,
 ) -> Vec<MixedPinyinKeyExpansion>
 where
     F: FnMut(&str, &str) -> f64,
 {
+    MixedPinyinIncrementalCache::default().expand_by_score(input, syllable_set, max_keys, score_fn)
+}
+
+// Keep the exhaustive decoder as an independent reference for regression tests.
+#[cfg(test)]
+fn exhaustive_mixed_keys(
+    input: &str,
+    syllable_set: &HashSet<String>,
+    max_keys: usize,
+    mut score_fn: impl FnMut(&str, &str) -> f64,
+) -> Vec<MixedPinyinKeyExpansion> {
     if max_keys == 0 {
         return Vec::new();
     }
@@ -1508,6 +1553,7 @@ fn finalize_mixed_expansions(
     expanded
 }
 
+#[cfg(test)]
 #[allow(
     clippy::too_many_arguments,
     reason = "Keep the existing algorithm inputs explicit at this stage boundary."
@@ -1610,6 +1656,7 @@ fn is_strict_syllable_prefix(prefix: &str, syllable_set: &HashSet<String>) -> bo
             .any(|syllable| syllable.len() > prefix.len() && syllable.starts_with(prefix))
 }
 
+#[cfg(test)]
 fn expand_mixed_pattern_keys(
     pattern: &[MixedPinyinSegment],
     syllable_set: &HashSet<String>,
@@ -1799,4 +1846,74 @@ struct MixedPinyinPartial {
     key: String,
     syllables: Vec<String>,
     score: f64,
+}
+
+#[cfg(test)]
+mod mixed_pruning_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_edits_match_exhaustive_search() {
+        let set = load_syllables(include_str!("../../../pinyin-ime/data/syllables.txt"));
+        let mut cache = MixedPinyinIncrementalCache::default();
+        let score = |head: &str, tail: &str| (head.len() + tail.len()) as f64;
+        for key in [
+            "ni",
+            "nih",
+            "nihao",
+            "nihaosh",
+            "nihaos",
+            "nihaoj",
+            "jisuanjiwl",
+            "woxiangjintianwanshangq",
+            "woxiangjintianwanshangqukandiany",
+            "zhongguorenm",
+            "shanghaish",
+            "xianan",
+            "nueer",
+            "zhongh",
+            "aiaiaiaiai",
+        ] {
+            let expected = exhaustive_mixed_keys(key, &set, 8, score);
+            assert_eq!(
+                cache.expand_by_score(key, &set, 8, score),
+                expected,
+                "{key}"
+            );
+            assert_eq!(
+                expand_mixed_pinyin_exact_key_details_by_score(key, &set, 8, score),
+                expected,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn interrupted_mixed_columns_resume_and_invalid_input_is_safe() {
+        let set = load_syllables(include_str!("../../../pinyin-ime/data/syllables.txt"));
+        let mut cache = MixedPinyinIncrementalCache::default();
+        let input = "nihaosh";
+        let mut ticks = 0;
+        let (out, done) = cache.expand_by_score_until(
+            input,
+            &set,
+            8,
+            |_, _| 0.0,
+            || {
+                ticks += 1;
+                ticks == 4
+            },
+        );
+        assert!(!done && out.is_empty());
+        assert_eq!(cache.compact, "nih");
+        assert_eq!(cache.states.len(), cache.compact.len() + 1);
+        let expected = exhaustive_mixed_keys(input, &set, 8, |_, _| 0.0);
+        assert!(!expected.is_empty());
+        assert_eq!(cache.expand_by_score(input, &set, 8, |_, _| 0.0), expected);
+        for invalid in ["ni你", &"a".repeat(61)] {
+            assert!(cache
+                .expand_by_score(invalid, &set, 8, |_, _| 0.0)
+                .is_empty());
+        }
+    }
 }

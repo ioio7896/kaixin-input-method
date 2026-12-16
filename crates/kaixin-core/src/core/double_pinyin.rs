@@ -108,6 +108,26 @@ impl PinyinEngine {
         buffer: &str,
         request_id: u64,
     ) -> (Vec<RankedCandidate>, Option<String>) {
+        let (mut rows, error) = self.lookup_routed(buffer, request_id);
+        if self.mode_flags & (MODE_DOUBLE_PINYIN | double_pinyin::DECODED) == 0 {
+            self.enforce_correction_policy(buffer.trim(), &mut rows);
+        }
+        // Page layout and explicit promotions take precedence over model scores.
+        // Lift promoted rows to the score of the best row below them, only
+        // after caching and feedback so model scores remain intact internally.
+        let mut floor = f64::NEG_INFINITY;
+        for row in rows.iter_mut().rev() {
+            floor = floor.max(row.score);
+            row.score = floor;
+        }
+        (rows, error)
+    }
+
+    fn lookup_routed(
+        &mut self,
+        buffer: &str,
+        request_id: u64,
+    ) -> (Vec<RankedCandidate>, Option<String>) {
         let flags = self.mode_flags;
         let raw = buffer.trim();
         if flags & MODE_DOUBLE_PINYIN == 0

@@ -8,6 +8,7 @@ mod ui;
 
 use config::*;
 use model::*;
+use pinyin_ime::correction_prefs::{CorrectionLevel, CorrectionPrefs};
 use ui::{
     capsule_switch, compact_button, diagnostic_log_paths, enforce_settings_min_font_size,
     export_diagnostic_package_to, export_performance_log_to, fluent_palette, hotkey_modifier,
@@ -92,12 +93,14 @@ struct HyPanel {
 #[derive(Default)]
 struct ClipboardPanel {
     show_diagnostics: bool,
-    pending: Option<mpsc::Receiver<Result<pinyin_ime::clipboard_store::ClipboardDiagnostics, String>>>,
+    pending:
+        Option<mpsc::Receiver<Result<pinyin_ime::clipboard_store::ClipboardDiagnostics, String>>>,
     requested: Option<Instant>,
     result: Option<Result<pinyin_ime::clipboard_store::ClipboardDiagnostics, String>>,
 }
 
 struct SettingsApp {
+    correction_trial: ui::input::CorrectionTrial,
     clipboard_panel: ClipboardPanel,
     hy: HyPanel,
     model: SettingsModel,
@@ -275,6 +278,7 @@ impl SettingsApp {
             system_page: SystemSettingsPage::General,
             settings_search: String::new(),
             search_focus_target: None,
+            correction_trial: Default::default(),
             reset_section_scroll: false,
             vv_command_filter: String::new(),
             lexicon_filter: String::new(),
@@ -556,9 +560,15 @@ impl SettingsApp {
 
     fn save(&mut self) -> Result<(), String> {
         let mut next_model = self.model.clone();
-        next_model.double_pinyin_custom = next_model.double_pinyin_custom.split_whitespace().collect::<Vec<_>>().join(" ");
+        next_model.double_pinyin_custom = next_model
+            .double_pinyin_custom
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if next_model.double_pinyin_schema == "custom" {
-            if let Err(error) = pinyin_ime::shuangpin::Layout::new("custom", &next_model.double_pinyin_custom) {
+            if let Err(error) =
+                pinyin_ime::shuangpin::Layout::new("custom", &next_model.double_pinyin_custom)
+            {
                 self.status = format!("双拼方案未保存，{error}");
                 return Err(self.status.clone());
             }
@@ -1321,18 +1331,38 @@ fn resolve_candidate_overlay_path() -> Option<PathBuf> {
     None
 }
 
-fn launch_real_candidate_preview() -> Result<(), String> {
+fn candidate_preview_ini(model: &SettingsModel) -> String {
+    let mut snapshot = IniDoc::default();
+    apply_model_to_config(&mut snapshot, model);
+    snapshot.sections.retain(|key, _| key == "style");
+    snapshot.render()
+}
+
+fn launch_real_candidate_preview(model: &SettingsModel) -> Result<(), String> {
+    let style = candidate_preview_ini(model);
+    if style.len() > 65536 {
+        return Err("预览样式数据过长".into());
+    }
     let path = resolve_candidate_overlay_path()
         .ok_or_else(|| format!("未找到 {CANDIDATE_OVERLAY_EXE}"))?;
     let mut command = Command::new(&path);
-    command.arg("--candidate-preview");
+    command
+        .arg("--candidate-preview-stdin")
+        .stdin(std::process::Stdio::piped());
     if let Some(parent) = path.parent() {
         command.current_dir(parent);
     }
-    command
+    let mut child = command
         .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut pipe = child.stdin.take().ok_or("无法建立候选预览通道")?;
+    pipe.write_all(style.as_bytes())
+        .map_err(|e| e.to_string())?;
+    drop(pipe);
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 fn translation_available() -> bool {
@@ -2240,7 +2270,8 @@ fn input_behavior_settings_changed(before: &SettingsModel, after: &SettingsModel
         || before.custom_shortcuts != after.custom_shortcuts
         || before.show_status_notifications != after.show_status_notifications
         || before.retry_on_failure != after.retry_on_failure
-        || before.correction_enabled != after.correction_enabled
+        || before.correction != after.correction
+        || before.show_corrected_reading != after.show_corrected_reading
         || before.cn_en_hotkey != after.cn_en_hotkey
         || before.full_shape_hotkey != after.full_shape_hotkey
         || before.punct_hotkey != after.punct_hotkey

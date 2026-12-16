@@ -257,14 +257,14 @@
       "group": "名称与实体",
       "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 2549,
-      "sha256": "52680ce5bb5f62db9cadd8b512acca6876f21c6726c7114affa39666458c6972",
+      "rows": 2547,
+      "sha256": "6c38c7739133744231ae7682a37252d9a498ee8c0d45e99ca8a37518757b5385",
       "score_min": 2160,
       "score_max": 6200,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 51,
-        "2500-4999": 2497,
+        "2500-4999": 2495,
         "100-2499": 1,
         "1-99": 0
       }
@@ -279,15 +279,15 @@
       "group": "地区词库 · 全国与世界",
       "default_enabled": true,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 5666,
-      "sha256": "bddf1fb7e9658470b8b15879a4812063c1daa93efae6f28ce9f21e76611e9106",
+      "rows": 5664,
+      "sha256": "bc2f85420b230e5f74b5fdddd6832cd5228482196350dec616f3872e6e255830",
       "score_min": 1500,
       "score_max": 6000,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 106,
         "2500-4999": 2095,
-        "100-2499": 3465,
+        "100-2499": 3463,
         "1-99": 0
       }
     },
@@ -522,7 +522,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 20905,
-      "sha256": "681e485981fb29c97d08d86f280727353e3184901027f081edd94380103a3d54",
+      "sha256": "dba406ca37a2d95e135e8bc4115251c642c9e99a50d313afd710a9ca0faab851",
       "score_min": 2373,
       "score_max": 5416,
       "score_tiers": {
@@ -614,9 +614,28 @@
         "100-2499": 13,
         "1-99": 0
       }
+    },
+    {
+      "tag": "category_life_expansion",
+      "file": "category_life_expansion.txt",
+      "title": "生活词汇扩展",
+      "group": "日常表达",
+      "default_enabled": false,
+      "frequency_basis": "生活场景筛选分，按桌面同码竞争限制权重，非实测用户词频",
+      "rows": 98863,
+      "sha256": "f31855708bceec12c1104eea3df8f6eef01c993aeeef57a6514742ca58e59cf6",
+      "score_min": 3,
+      "score_max": 2400,
+      "score_tiers": {
+        "7500-10000": 0,
+        "5000-7499": 0,
+        "2500-4999": 0,
+        "100-2499": 98759,
+        "1-99": 104
+      }
     }
   ],
-  "category_count": 26,
-  "category_rows": 114504,
+  "category_count": 27,
+  "category_rows": 213336,
   "default_enabled_count": 13
 }

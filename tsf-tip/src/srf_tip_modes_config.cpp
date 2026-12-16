@@ -2415,6 +2415,9 @@ void CSrfTip::RebuildContextModel() {
           cmt.push_back(L'\t');
           cmt += meta.clipboardType;
         }
+      } else if (m_uiStyle.showCorrectedReading && meta.correctionCandidate &&
+                 !meta.correctedReading.empty()) {
+        AppendCommentPart(&cmt, meta.correctedReading);
       } else if (m_uiStyle.showCandidateReading && !m_compositionState.reading.empty()) {
         AppendCommentPart(&cmt, meta.doubleReading.empty() || m_config.input.doubleDisplay == L"raw"
                                     ? m_compositionState.reading : meta.doubleReading);

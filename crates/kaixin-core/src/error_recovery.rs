@@ -132,26 +132,26 @@ impl ErrorRecoveryManager {
     fn try_exit_degraded_mode(&self) {
         if self.degraded_mode.load(Ordering::Acquire) {
             if let Ok(mut guard) = self.degraded_since.lock() {
-            if let Some(since) = *guard {
-                if since.elapsed() >= self.config.degrade_duration {
-                    // 检查所有错误计数是否都已清零
-                    let all_clear = self
-                        .failure_counts
-                        .iter()
-                        .all(|count| count.load(Ordering::Relaxed) == 0);
+                if let Some(since) = *guard {
+                    if since.elapsed() >= self.config.degrade_duration {
+                        // 检查所有错误计数是否都已清零
+                        let all_clear = self
+                            .failure_counts
+                            .iter()
+                            .all(|count| count.load(Ordering::Relaxed) == 0);
 
-                    if all_clear {
-                        self.degraded_mode.store(false, Ordering::Release);
-                        *guard = None;
-                        // log::info!("退出降级模式：恢复完整功能");
-                        crate::runtime_log::log_engine(
-                            crate::runtime_log::RuntimeLogLevel::Basic,
-                            "degraded_mode_exit",
-                            "退出降级模式：恢复完整功能",
-                        );
+                        if all_clear {
+                            self.degraded_mode.store(false, Ordering::Release);
+                            *guard = None;
+                            // log::info!("退出降级模式：恢复完整功能");
+                            crate::runtime_log::log_engine(
+                                crate::runtime_log::RuntimeLogLevel::Basic,
+                                "degraded_mode_exit",
+                                "退出降级模式：恢复完整功能",
+                            );
+                        }
                     }
                 }
-            }
             }
         }
     }

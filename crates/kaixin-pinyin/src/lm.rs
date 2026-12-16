@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
+pub(crate) const SEARCH_CHAR_LIMIT: usize = 64;
+
 #[derive(Clone)]
 pub struct Lm {
     vocab: HashSet<char>,
@@ -184,14 +186,13 @@ impl Lm {
         if chars.is_empty() || limit == 0 {
             return Vec::new();
         }
-        let key = chars.to_vec();
         if let Ok(cache) = self.ranked_char_cache.lock() {
-            if let Some(ranked) = cache.get(&key) {
+            if let Some(ranked) = cache.get(chars) {
                 return ranked.iter().take(limit).copied().collect();
             }
         }
 
-        let mut ranked = key.clone();
+        let mut ranked = chars.to_vec();
         ranked.sort_by(|a, b| {
             self.log_unigram(*b)
                 .partial_cmp(&self.log_unigram(*a))
@@ -206,12 +207,12 @@ impl Lm {
             if cache.len() >= 512 {
                 cache.clear();
             }
-            cache.insert(key, Arc::clone(&ranked));
+            cache.insert(chars.to_vec(), Arc::clone(&ranked));
         }
         ranked.iter().take(limit).copied().collect()
     }
 
     pub fn rank_chars_by_unigram(&self, chars: &[char]) -> Vec<char> {
-        self.rank_chars_by_unigram_with_limit(chars, 64)
+        self.rank_chars_by_unigram_with_limit(chars, SEARCH_CHAR_LIMIT)
     }
 }

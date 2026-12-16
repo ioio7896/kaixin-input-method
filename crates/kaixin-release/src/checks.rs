@@ -20,6 +20,7 @@ use crate::{read_utf8, Result};
 const EXCLUDED_DIR_NAMES: &[&str] = &[
     ".cache",
     ".git",
+    ".gradle",
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
@@ -194,20 +195,18 @@ fn collect_utf8_text_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
             }
             continue;
         }
-        if !path.is_file() || is_utf8_excluded(rel) {
-            continue;
-        }
-        let lower_name = rel
-            .file_name()
-            .map(|n| n.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if EXCLUDED_FILE_NAMES.contains(&lower_name.as_str()) {
-            continue;
-        }
-        if is_text_candidate(&path) {
+        if path.is_file() && is_utf8_source(rel) {
             out.push(path);
         }
     }
+}
+
+fn is_utf8_source(rel: &Path) -> bool {
+    !is_utf8_excluded(rel)
+        && is_text_candidate(rel)
+        && !rel.file_name().is_some_and(|name| {
+            EXCLUDED_FILE_NAMES.contains(&name.to_string_lossy().to_lowercase().as_str())
+        })
 }
 
 fn check_single_utf8_file(root: &Path, path: &Path) -> Option<String> {
@@ -247,7 +246,29 @@ pub fn check_utf8_sources(repo: &Path) -> Result<()> {
         return Err(format!("root directory not found: {}", root.display()).into());
     }
     let mut files = Vec::new();
-    collect_utf8_text_files(&root, &root, &mut files);
+    if repo.join(".git").exists() {
+        // Match the release inventory, including new untracked sources. Local
+        // ignored workspaces may contain binary lock files and unrelated notes.
+        for relative in git_ls_files_z(repo)? {
+            if !is_utf8_source(Path::new(&relative)) {
+                continue;
+            }
+            let path = root.join(&relative);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() => {
+                    if !path.canonicalize()?.starts_with(&root) {
+                        return Err(format!("Source path escaped repository: {relative}").into());
+                    }
+                    files.push(path);
+                }
+                Ok(_) => {}
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+    } else {
+        collect_utf8_text_files(&root, &root, &mut files);
+    }
     if files.is_empty() {
         println!(
             "UTF-8 check passed: 0 text files scanned under {}",
@@ -2356,6 +2377,15 @@ fn path_to_posix(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf8_scan_includes_sources_and_skips_gradle_cache_locks() {
+        assert!(is_utf8_source(Path::new("Cargo.lock")));
+        assert!(is_utf8_source(Path::new("文档/输入法.md")));
+        assert!(!is_utf8_source(Path::new(
+            "android/.gradle/cache/file.lock"
+        )));
+    }
 
     #[test]
     fn privacy_detects_secrets_paths_and_private_files() {

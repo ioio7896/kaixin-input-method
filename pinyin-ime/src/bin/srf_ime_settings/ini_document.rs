@@ -351,6 +351,16 @@ pub(crate) fn parse_ini(text: &str) -> IniDoc {
         original_text.push('\n');
     }
     doc.original_text = original_text;
+    // Migrate these before the schema adds a default level that would mask them.
+    if doc.get("correction", "level").is_none() {
+        if let Some(old) = ["mode", "strategy"]
+            .iter()
+            .find_map(|key| doc.get("correction", key))
+            .map(str::to_owned)
+        {
+            doc.set("correction", "level", old);
+        }
+    }
     for e in pinyin_ime::config_schema::ENTRIES {
         if e.section == "general" && e.key == "config_version" {
             continue;

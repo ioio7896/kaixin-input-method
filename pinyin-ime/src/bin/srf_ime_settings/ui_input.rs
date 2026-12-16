@@ -1,177 +1,71 @@
 //! Settings page controls.
 use super::*;
 
-pub(super) fn input_habits_ui(ui: &mut egui::Ui, model: &mut SettingsModel) {
+pub(super) fn input_habits_ui(
+    ui: &mut egui::Ui,
+    model: &mut SettingsModel,
+    trial: &mut CorrectionTrial,
+) {
     section_panel(ui, "模式默认值", |ui| {
-        setting_toggle(
-            ui,
-            "默认英文模式",
-            "打开输入法时默认进入英文直输。",
-            &mut model.default_ascii,
-        );
-        setting_toggle(
-            ui,
-            "全局英文模式",
-            "中英状态在所有应用之间共享。",
-            &mut model.global_ascii,
-        );
-        setting_toggle(
-            ui,
-            "中文拼音模式采用半角字符",
-            "字母、数字和符号保留半角形式，如 - 而非 －；优先于全角和中文标点设置，符号补全仍可用。",
-            &mut model.chinese_halfwidth,
-        );
-        setting_toggle(
-            ui,
-            "中文模式下键入全角字符",
-            "中文模式启动后默认使用全角字母和符号；Shift+Space 可临时切换。",
-            &mut model.default_full_shape,
-        );
-        setting_toggle(
-            ui,
-            "默认中文标点",
-            "启动后默认把常用标点转换为中文标点。",
-            &mut model.default_chinese_punct,
-        );
-        setting_toggle(
-            ui,
-            "中文标点使用弯引号",
-            "中文引号优先输出成“”和‘’。",
-            &mut model.curly_punct,
-        );
-        setting_toggle(
-            ui,
-            "开启符号自动补全",
-            "输入括号或引号时自动补齐成一对，并把光标放到中间。",
-            &mut model.auto_pair_punct,
-        );
-        setting_toggle(
-            ui,
-            "数字全角",
-            "中文模式下把数字键转换为全角数字。",
-            &mut model.number_fullwidth,
-        );
-        setting_toggle(
-            ui,
-            "符号全角",
-            "拼音模式下把括号、斜杠和 ASCII 符号转换为全角符号。",
-            &mut model.symbol_fullwidth,
-        );
-        setting_toggle(
-            ui,
-            "Shift 符号临时英文直出",
-            "按住 Shift 输入数字和符号时保留键盘原始 ASCII 符号。",
-            &mut model.shift_symbol_temporary_ascii,
-        );
+        catalog::DEFAULT_ASCII.draw(ui, model);
+        catalog::GLOBAL_ASCII.draw(ui, model);
+        catalog::CHINESE_HALFWIDTH.draw(ui, model);
+        if model.chinese_halfwidth {
+            ui.weak("半角优先已开启。下方全角和中文标点选项暂不生效，关闭后恢复原来的选择。");
+        }
+
+        catalog::DEFAULT_FULL_SHAPE.draw(ui, model);
+        catalog::DEFAULT_CHINESE_PUNCT.draw(ui, model);
+        catalog::CURLY_PUNCT.draw(ui, model);
+
+        catalog::AUTO_PAIR_PUNCT.draw(ui, model);
+
+        catalog::NUMBER_FULLWIDTH.draw(ui, model);
+        catalog::SYMBOL_FULLWIDTH.draw(ui, model);
+
+        catalog::SHIFT_SYMBOL_TEMPORARY_ASCII.draw(ui, model);
     });
 
     section_panel(ui, "拼音能力", |ui| {
-        setting_toggle(
-            ui,
-            "默认模糊音",
-            "启动后默认启用 z/zh、s/sh 等模糊匹配。",
-            &mut model.default_fuzzy_pinyin,
-        );
+        catalog::DEFAULT_FUZZY_PINYIN.draw(ui, model);
         ui.add_enabled_ui(model.default_fuzzy_pinyin, |ui| {
             controls::collapsing(
                 ui,
                 "input_fuzzy_details",
                 "模糊音细项",
                 false,
-                None,
+                reveal_search_group(&[
+                    &catalog::FUZZY_ZH_Z,
+                    &catalog::FUZZY_CH_C,
+                    &catalog::FUZZY_SH_S,
+                    &catalog::FUZZY_N_L,
+                    &catalog::FUZZY_F_H,
+                    &catalog::FUZZY_AN_ANG,
+                    &catalog::FUZZY_EN_ENG,
+                    &catalog::FUZZY_IN_ING,
+                ]),
                 |ui| {
-                    setting_toggle(
-                        ui,
-                        "z / zh",
-                        "允许 z 和 zh 双向模糊匹配。",
-                        &mut model.fuzzy_zh_z,
-                    );
-                    setting_toggle(
-                        ui,
-                        "c / ch",
-                        "允许 c 和 ch 双向模糊匹配。",
-                        &mut model.fuzzy_ch_c,
-                    );
-                    setting_toggle(
-                        ui,
-                        "s / sh",
-                        "允许 s 和 sh 双向模糊匹配。",
-                        &mut model.fuzzy_sh_s,
-                    );
-                    setting_toggle(
-                        ui,
-                        "n / l",
-                        "允许 n 和 l 双向模糊匹配。",
-                        &mut model.fuzzy_n_l,
-                    );
-                    setting_toggle(
-                        ui,
-                        "f / h",
-                        "允许 f 和 h 双向模糊匹配。",
-                        &mut model.fuzzy_f_h,
-                    );
-                    setting_toggle(
-                        ui,
-                        "an / ang",
-                        "允许 an 和 ang 双向模糊匹配。",
-                        &mut model.fuzzy_an_ang,
-                    );
-                    setting_toggle(
-                        ui,
-                        "en / eng",
-                        "允许 en 和 eng 双向模糊匹配。",
-                        &mut model.fuzzy_en_eng,
-                    );
-                    setting_toggle(
-                        ui,
-                        "in / ing",
-                        "允许 in 和 ing 双向模糊匹配。",
-                        &mut model.fuzzy_in_ing,
-                    );
+                    catalog::FUZZY_ZH_Z.draw(ui, model);
+                    catalog::FUZZY_CH_C.draw(ui, model);
+                    catalog::FUZZY_SH_S.draw(ui, model);
+                    catalog::FUZZY_N_L.draw(ui, model);
+                    catalog::FUZZY_F_H.draw(ui, model);
+                    catalog::FUZZY_AN_ANG.draw(ui, model);
+                    catalog::FUZZY_EN_ENG.draw(ui, model);
+                    catalog::FUZZY_IN_ING.draw(ui, model);
                 },
             );
         });
-        setting_toggle(
-            ui,
-            "简拼",
-            "允许用声母组合快速输入长词。",
-            &mut model.jianpin,
-        );
-        setting_toggle(
-            ui,
-            "混拼",
-            "允许全拼和声母混合输入词语，默认使用保守匹配。",
-            &mut model.mixed_pinyin,
-        );
-        ui.add_enabled_ui(model.mixed_pinyin, |ui| {
-            setting_toggle(
-                ui,
-                "宽松混拼",
-                "放开低可信混拼路径和更多短输入展开，可能增加重码。",
-                &mut model.mixed_pinyin_aggressive,
-            );
-        });
-        setting_toggle(
-            ui,
-            "启用纠错",
-            "键盘邻键、漏键等常见拼写错误会参与候选排序。",
-            &mut model.correction_enabled,
-        );
+        catalog::JIANPIN.draw(ui, model);
+        catalog::MIXED_PINYIN.draw(ui, model);
+
+        catalog::MIXED_PINYIN_AGGRESSIVE.draw(ui, model);
     });
+    correction_ui(ui, model, trial);
 
     section_panel(ui, "输入辅助", |ui| {
-        setting_toggle(
-            ui,
-            "日期自动格式化",
-            "rq、sj 等快捷输入始终使用实时日期时间。",
-            &mut model.date_auto_format,
-        );
-        setting_toggle(
-            ui,
-            "失败时重试",
-            "引擎忙或宿主拒绝编辑时尝试延迟刷新。",
-            &mut model.retry_on_failure,
-        );
+        catalog::DATE_AUTO_FORMAT.draw(ui, model);
+        catalog::RETRY_ON_FAILURE.draw(ui, model);
     });
 }
 
@@ -208,5 +102,219 @@ pub(super) fn custom_shortcuts_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 .hint_text(";qq = name@example.com\n;;r = 此致，敬礼"),
         ));
         setting_row_help(response, "每行一个：快捷码 = 候选文本。多个候选用 | 分隔；换行可写成 \\n。保存后直接输入 ;qq 或 ;;r 即可出候选，也可输入 vv ;qq 调出同一组候选。");
+    });
+}
+
+type TrialQuery = (String, CorrectionPrefs);
+type TrialResult = Result<Vec<(String, bool, Option<String>)>, String>;
+struct TrialWorker {
+    tx: mpsc::Sender<TrialQuery>,
+    rx: mpsc::Receiver<(TrialQuery, TrialResult)>,
+}
+
+impl TrialWorker {
+    fn start(ctx: egui::Context) -> Self {
+        let (tx, requests) = mpsc::channel::<TrialQuery>();
+        let (results, rx) = mpsc::channel();
+        thread::spawn(move || {
+            use pinyin_ime::core::{
+                default_phrase_lexicon_dir, CandidateMatchKind, CandidateSource, PinyinEngine,
+            };
+            let mut engine = default_phrase_lexicon_dir()
+                .ok_or_else(|| "未找到拼音词库，请检查安装目录。".to_string())
+                .and_then(|dir| PinyinEngine::correction_trial(&dir));
+            while let Ok(mut query) = requests.recv() {
+                while let Ok(next) = requests.try_recv() {
+                    query = next;
+                }
+                let result = match &mut engine {
+                    Ok(engine) => engine.trial_lookup(&query.0, query.1).map(|rows| {
+                        rows.into_iter()
+                            .take(5)
+                            .map(|(text, _, meta)| {
+                                (
+                                    text,
+                                    meta.source == CandidateSource::Correction
+                                        || meta.match_kind == CandidateMatchKind::Correction,
+                                    meta.correction_target,
+                                )
+                            })
+                            .collect()
+                    }),
+                    Err(err) => Err(err.clone()),
+                };
+                if results.send((query, result)).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
+        Self { tx, rx }
+    }
+}
+
+#[derive(Default)]
+pub(in super::super) struct CorrectionTrial {
+    text: String,
+    sent: Option<TrialQuery>,
+    result: Option<TrialResult>,
+    worker: Option<TrialWorker>,
+}
+impl CorrectionTrial {
+    fn draw(&mut self, ui: &mut egui::Ui, model: &SettingsModel) {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(text_field(
+                TextEdit::singleline(&mut self.text)
+                    .char_limit(48)
+                    .desired_width(200.0)
+                    .hint_text("输入拼音试一试"),
+            ));
+            for example in ["wanshagn", "waima", "wnashagn"] {
+                if ui.small_button(example).clicked() {
+                    self.text = example.into();
+                }
+            }
+            if !self.text.is_empty() && ui.small_button("清空").clicked() {
+                *self = Self::default();
+            }
+        });
+        let raw = self.text.trim();
+        if raw.is_empty() {
+            self.sent = None;
+            self.result = None;
+            ui.weak("使用本机拼音引擎与当前纠错设置试算，不写入学习记录。");
+            return;
+        }
+        if !raw.is_ascii() || raw.chars().any(char::is_control) {
+            ui.weak("请切换到英文状态，直接键入拼音字母。");
+            return;
+        }
+        let query = (raw.to_owned(), model.correction);
+        let worker = self
+            .worker
+            .get_or_insert_with(|| TrialWorker::start(ui.ctx().clone()));
+        if self.sent.as_ref() != Some(&query) {
+            self.result = None;
+            if worker.tx.send(query.clone()).is_err() {
+                self.worker = None;
+                ui.label("试输入引擎已退出，正在重新加载。");
+                ui.ctx().request_repaint();
+                return;
+            }
+            self.sent = Some(query.clone());
+        }
+        loop {
+            match worker.rx.try_recv() {
+                Ok((q, result)) => {
+                    if q == query {
+                        self.result = Some(result);
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.result = Some(Err("试输入已结束，清空后可重试。".into()));
+                    break;
+                }
+            }
+        }
+        match &self.result {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("正在查询本地词库…");
+                });
+            }
+            Some(Err(error)) => {
+                ui.weak(error);
+            }
+            Some(Ok(rows)) if rows.is_empty() => {
+                ui.weak("暂无候选");
+            }
+            Some(Ok(rows)) => {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, (text, corrected, target)) in rows.iter().enumerate() {
+                        let mark = if *corrected && model.highlight_typo_candidates {
+                            "~"
+                        } else {
+                            ""
+                        };
+                        let detail = if *corrected && model.show_corrected_reading {
+                            target
+                                .as_ref()
+                                .map(|s| format!(" ({s})"))
+                                .unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        let label = RichText::new(format!("{}. {mark}{text}{detail}", i + 1));
+                        ui.label(if i == 0 {
+                            label.strong().color(fluent_palette(ui).accent)
+                        } else {
+                            label
+                        });
+                    }
+                });
+            }
+        }
+    }
+}
+
+fn correction_ui(ui: &mut egui::Ui, model: &mut SettingsModel, trial: &mut CorrectionTrial) {
+    section_panel(ui, "拼写与纠错", |ui| {
+        use CorrectionLevel::*;
+        let current = model.correction.enabled.then_some(model.correction.level);
+        let options = [
+            (None, "关闭", "不补充拼写纠错候选。"),
+            (Some(Light), "轻度", "保守匹配，尽量保留原拼音。"),
+            (Some(Medium), "标准", "尝试邻键、调序等常见拼写错误。"),
+            (
+                Some(Strong),
+                "强力（推荐）",
+                "额外尝试两处调序和末尾漏键，可能出现更多纠错候选。",
+            ),
+        ];
+        let (_, label, hint) = options.iter().find(|x| x.0 == current).unwrap();
+        setting_combo_row(
+            ui,
+            "智能纠错",
+            hint,
+            label.to_string(),
+            "correction_level",
+            |ui| {
+                for (level, title, desc) in options {
+                    if ui
+                        .selectable_label(current == level, title)
+                        .on_hover_text(desc)
+                        .clicked()
+                    {
+                        model.correction.enabled = level.is_some();
+                        if let Some(level) = level {
+                            model.correction.level = level;
+                        }
+                    }
+                }
+            },
+        );
+        controls::collapsing(
+            ui,
+            "correction_advanced",
+            "纠错高级选项",
+            false,
+            reveal_search_group(&[
+                &catalog::INPUT_HIGHLIGHT,
+                &catalog::SHOW_CORRECTED_READING,
+                &catalog::CORRECTION_REMEMBER,
+                &catalog::CORRECTION_ALLOW_FIRST,
+                &catalog::CORRECTION_PROTECT_ENGLISH,
+            ]),
+            |ui| {
+                catalog::INPUT_HIGHLIGHT.draw(ui, model);
+                catalog::SHOW_CORRECTED_READING.draw(ui, model);
+                catalog::CORRECTION_REMEMBER.draw(ui, model);
+                catalog::CORRECTION_ALLOW_FIRST.draw(ui, model);
+                catalog::CORRECTION_PROTECT_ENGLISH.draw(ui, model);
+            },
+        );
+        trial.draw(ui, model);
     });
 }

@@ -54,9 +54,12 @@ long_lookup_min_first_batch_candidates=6
 page_size=9
 
 [correction]
-# 拼写纠错级别
-# 0=关闭, 1=保守, 2=标准, 3=激进
-level=2
+# light 轻度 / medium 标准 / strong 强力，旧版 0 到 3 仍兼容
+enabled=1
+level=strong
+remember=1
+allow_first=1
+protect_english=1
 
 [fuzzy]
 # 模糊音配置

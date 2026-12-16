@@ -1190,15 +1190,23 @@ fn input_client_key(pid: u32) -> u64 {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     static SALT: OnceLock<RandomState> = OnceLock::new();
-    if pid == 0 { return 0; }
+    if pid == 0 {
+        return 0;
+    }
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle == 0 { return u64::from(pid); }
+    if handle == 0 {
+        return u64::from(pid);
+    }
     let mut image = [0u16; 1024];
     let mut len = image.len() as u32;
     let ok = unsafe { QueryFullProcessImageNameW(handle, 0, image.as_mut_ptr(), &mut len) };
     unsafe { CloseHandle(handle) };
-    if ok == 0 || len == 0 { return u64::from(pid); }
-    let hash = SALT.get_or_init(RandomState::new).hash_one(&image[..len as usize]);
+    if ok == 0 || len == 0 {
+        return u64::from(pid);
+    }
+    let hash = SALT
+        .get_or_init(RandomState::new)
+        .hash_one(&image[..len as usize]);
     (hash & 0xffff_ffff_0000_0000) | u64::from(pid)
 }
 
@@ -1619,16 +1627,25 @@ impl EnginePipeClient {
 
     /// An installer may find several versions or sessions in the pipe namespace.
     /// Bind the request to a process already identified by its user and executable.
-    pub fn shutdown_installed_engine(pipe_name: &str, expected_pids: &[u32]) -> Result<u32, String> {
+    pub fn shutdown_installed_engine(
+        pipe_name: &str,
+        expected_pids: &[u32],
+    ) -> Result<u32, String> {
         use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-        use windows_sys::Win32::Storage::FileSystem::{SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT};
+        use windows_sys::Win32::Storage::FileSystem::{
+            SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        };
         use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 
-        let file = std::fs::OpenOptions::new().read(true).write(true)
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
             .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
-            .open(pipe_name).map_err(|e| format!("open engine pipe: {e}"))?;
+            .open(pipe_name)
+            .map_err(|e| format!("open engine pipe: {e}"))?;
         let mut server_pid = 0;
-        if unsafe { GetNamedPipeServerProcessId(file.as_raw_handle() as isize, &mut server_pid) } == 0
+        if unsafe { GetNamedPipeServerProcessId(file.as_raw_handle() as isize, &mut server_pid) }
+            == 0
             || !expected_pids.contains(&server_pid)
         {
             return Err("engine pipe belongs to a different process".into());
@@ -2219,7 +2236,10 @@ fn read_request(pipe: &mut ServerPipe) -> Option<(EngineCommand, Vec<u8>)> {
     }
 
     let command = EngineCommand::from_u16(command_raw)?;
-    let limit = if matches!(command, EngineCommand::Storage | EngineCommand::RecordClipboard) {
+    let limit = if matches!(
+        command,
+        EngineCommand::Storage | EngineCommand::RecordClipboard
+    ) {
         MAX_STORAGE_REQUEST_BYTES
     } else {
         MAX_REQUEST_BYTES
@@ -2422,7 +2442,10 @@ fn handle_shutdown(payload: &[u8]) -> (i32, Vec<u8>) {
                 "srf_shutdown_user_dict_flush_failed",
                 error.to_string(),
             );
-            return (-3, error_payload("could not save pending dictionary changes"));
+            return (
+                -3,
+                error_payload("could not save pending dictionary changes"),
+            );
         }
     }
     drop(state);
@@ -3026,11 +3049,14 @@ fn handle_learn(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(client, AsyncLearningRequest::Commit {
-        reading,
-        committed,
-        flags,
-    }) {
+    match enqueue_async_learning(
+        client,
+        AsyncLearningRequest::Commit {
+            reading,
+            committed,
+            flags,
+        },
+    ) {
         Ok(id) => (0, id.to_le_bytes().to_vec()),
         Err("shared engine busy") => (-5, error_payload("shared engine busy")),
         Err(err) => (-3, error_payload(err)),
@@ -3070,11 +3096,14 @@ fn handle_learn_correction(payload: &[u8], client: u64) -> (i32, Vec<u8>) {
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(client, AsyncLearningRequest::Correction {
-        raw,
-        corrected,
-        committed,
-    }) {
+    match enqueue_async_learning(
+        client,
+        AsyncLearningRequest::Correction {
+            raw,
+            corrected,
+            committed,
+        },
+    ) {
         Ok(id) => (0, id.to_le_bytes().to_vec()),
         Err("shared engine busy") => (-5, error_payload("shared engine busy")),
         Err(err) => (-3, error_payload(err)),
@@ -3136,13 +3165,16 @@ fn handle_learn_selection_feedback(payload: &[u8], client: u64) -> (i32, Vec<u8>
         return (-1, Vec::new());
     }
 
-    match enqueue_async_learning(client, AsyncLearningRequest::SelectionFeedback {
-        reading,
-        committed,
-        selected_index,
-        page,
-        skipped_candidates,
-    }) {
+    match enqueue_async_learning(
+        client,
+        AsyncLearningRequest::SelectionFeedback {
+            reading,
+            committed,
+            selected_index,
+            page,
+            skipped_candidates,
+        },
+    ) {
         Ok(id) => (0, id.to_le_bytes().to_vec()),
         Err("shared engine busy") => (-5, error_payload("shared engine busy")),
         Err(err) => (-3, error_payload(err)),
@@ -3270,8 +3302,12 @@ fn handle_reset_learning_context(payload: &[u8], client: u64) -> (i32, Vec<u8>) 
     }
     // Older clients send no reason. A deletion is tentative until a
     // different candidate is explicitly selected for the same reading.
-    let undo = if cursor.is_at_end() { false } else {
-        if cursor.read_u32() != Some(1) || !cursor.is_at_end() { return (-1, Vec::new()); }
+    let undo = if cursor.is_at_end() {
+        false
+    } else {
+        if cursor.read_u32() != Some(1) || !cursor.is_at_end() {
+            return (-1, Vec::new());
+        }
         true
     };
     match run_writer_command(move |state| {
@@ -3388,7 +3424,9 @@ where
     };
     let text = clipboard_store::resolve_entry_text(&snapshot, &id);
     match text {
-        Some(text) if text.encode_utf16().count() <= MAX_CLIPBOARD_TEXT_UNITS => (0, utf16_string_payload(&text, MAX_CLIPBOARD_TEXT_UNITS)),
+        Some(text) if text.encode_utf16().count() <= MAX_CLIPBOARD_TEXT_UNITS => {
+            (0, utf16_string_payload(&text, MAX_CLIPBOARD_TEXT_UNITS))
+        }
         Some(_) => (-3, Vec::new()),
         None => (-4, Vec::new()),
     }
@@ -3682,7 +3720,7 @@ mod tests {
                 .unwrap();
         }
         let result = sender.try_send(AsyncLearningTask {
-                    client: 0,
+            client: 0,
             id: ASYNC_LEARNING_QUEUE_CAPACITY as u64 + 1,
             request: AsyncLearningRequest::Commit {
                 reading: "hao".to_string(),

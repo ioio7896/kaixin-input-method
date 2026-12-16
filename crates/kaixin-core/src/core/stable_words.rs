@@ -94,21 +94,27 @@ impl PinyinEngine {
     pub(super) fn direct_words(&self, raw: &str, key: &str) -> Arc<[DirectWord]> {
         let generation = self.shared_data_generation;
         let clock = self.user_lexicon.current_clock();
-        if let Some((_, _, _, _, pool)) = self
-            .direct_cache
-            .borrow()
-            .entries
-            .iter()
-            .find(|(input, g, tick, mode, _)| *mode == self.mode_flags && input == raw && *g == generation && *tick == clock)
+        if let Some((_, _, _, _, pool)) =
+            self.direct_cache
+                .borrow()
+                .entries
+                .iter()
+                .find(|(input, g, tick, mode, _)| {
+                    *mode == self.mode_flags && input == raw && *g == generation && *tick == clock
+                })
         {
             return pool.clone();
         }
         let pool: Arc<[DirectWord]> = self.score_direct_words(raw, key).into();
         if raw.len() <= 64 && pool.len() <= 640 {
             let mut cache = self.direct_cache.borrow_mut();
-            cache
-                .entries
-                .push_front((raw.to_owned(), generation, clock, self.mode_flags, pool.clone()));
+            cache.entries.push_front((
+                raw.to_owned(),
+                generation,
+                clock,
+                self.mode_flags,
+                pool.clone(),
+            ));
             cache.entries.truncate(12);
         }
         pool
@@ -164,7 +170,14 @@ impl PinyinEngine {
                 });
                 let preferences = route
                     .iter()
-                    .map(|entry| self.direct_word_preference(key, &entry.phrase, meta, now))
+                    .map(|entry| {
+                        let (personal, context) =
+                            self.direct_word_preference(key, &entry.phrase, meta, now);
+                        (
+                            personal,
+                            context + conversation::context_weight(&recent, &entry.phrase),
+                        )
+                    })
                     .collect::<Vec<_>>();
                 let mut signals = route
                     .iter()
@@ -219,7 +232,6 @@ impl PinyinEngine {
                                 .get(entry.phrase.as_str())
                                 .copied()
                                 .unwrap_or_default()
-                            + conversation::context_weight(&recent, &entry.phrase)
                             + if meta == ABBREV_CANDIDATE_META {
                                 conversation::everyday_prior(
                                     &entry.phrase,

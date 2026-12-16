@@ -754,14 +754,13 @@ void MaybeInsertPredictedPhraseCandidates(const std::wstring& reading,
 }
 
 std::wstring CandidateSourcePrefix(const CandidateMetaParts& meta, const SrfUIStyle& style) {
+  if (meta.correctionCandidate) return style.highlightTypoCandidates ? L"~" : L"";
   if (style.showCandidateSource) {
-    if (meta.correctionCandidate) return L"~";
     if (meta.pinnedExactInput) return L"\x2B50 ";
     if (meta.userCandidate) return L"\xD83D\xDD50 ";
     if (meta.extCandidate) return L"\xD83D\xDCD8 ";
     return std::wstring();
   }
-  if (style.highlightTypoCandidates && meta.correctionCandidate) return L"~";
   return std::wstring();
 }
 

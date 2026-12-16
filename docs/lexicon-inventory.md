@@ -2,7 +2,7 @@
 
 由 `python scripts/lexicon_quality.py --apply` 按当前运行时输出生成；冻结导入报告保留历史数据。
 
-扩展分类：26 个；默认开启 13 个。
+扩展分类：27 个；默认开启 13 个。
 
 | 文件 | 名称 | 分组 | 默认开启 | 条目数 | 分数范围 |
 |---|---|---|---|---:|---|
@@ -16,8 +16,8 @@
 | category_education.txt | 教育考试与阅读 | 日常表达 | 是 | 2271 | 1424—6200 |
 | category_games.txt | 游戏文娱与运动 | 日常表达 | 是 | 1586 | 658—6200 |
 | animals.txt | 动物与宠物 | 日常表达 | 是 | 621 | 1900—5200 |
-| category_brands.txt | 品牌与应用 | 名称与实体 | 是 | 2549 | 2160—6200 |
-| geography_admin.txt | 行政区划与地名 | 地区词库 · 全国与世界 | 是 | 5666 | 1500—6000 |
+| category_brands.txt | 品牌与应用 | 名称与实体 | 是 | 2547 | 2160—6200 |
+| geography_admin.txt | 行政区划与地名 | 地区词库 · 全国与世界 | 是 | 5664 | 1500—6000 |
 | hangzhou_local.txt | 杭州本地生活与地理 | 地区词库 · 杭州 | 否 | 1674 | 175—6200 |
 | technology.txt | 科技编程与人工智能 | 科技与开发 | 否 | 2188 | 4600—7200 |
 | category_medical.txt | 医疗健康与临床 | 专业领域 | 否 | 704 | 1654—6200 |
@@ -31,6 +31,7 @@
 | people_names.txt | 人物姓名 | 名称与实体 | 是 | 3326 | 1420—4200 |
 | category_proper_organizations.txt | 机构与组织名称 | 名称与实体 | 否 | 1114 | 2135—3850 |
 | category_common_three.txt | 三字精选补充 | 通用补充 | 否 | 25004 | 2000—5263 |
-| category_common_four.txt | 四字及以上精选补充 | 通用补充 | 否 | 25013 | 2000—6103 |
+| category_common_four.txt | 四字及以上精选补充 | 通用补充 | 否 | 24986 | 2000—6103 |
+| category_life_expansion.txt | 生活词汇扩展 | 日常表达 | 否 | 98863 | 3—2400 |
 
 分数为来源相关的候选排序优先级，不代表实测用户词频；分类开关不影响 core/zh 常开层。

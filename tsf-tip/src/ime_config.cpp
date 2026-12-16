@@ -100,6 +100,12 @@ struct ActiveIniDocumentScope {
       : owned(path), previous(g_activeIniDocument) {
     g_activeIniDocument = &owned;
   }
+  ActiveIniDocumentScope(const std::filesystem::path& path, const std::string& ini)
+      : previous(g_activeIniDocument) {
+    owned.path = path;
+    owned.doc = kx_tip_ini_parse_bytes(reinterpret_cast<const uint8_t*>(ini.data()), ini.size());
+    g_activeIniDocument = &owned;
+  }
   ~ActiveIniDocumentScope() { g_activeIniDocument = previous; }
   ActiveIniDocumentScope(const ActiveIniDocumentScope&) = delete;
   ActiveIniDocumentScope& operator=(const ActiveIniDocumentScope&) = delete;
@@ -240,9 +246,8 @@ SrfHotkeyScope ParseHotkeyScope(const std::wstring& value, SrfHotkeyScope fallba
   return fallback;
 }
 
-std::wstring ReadIniString(const std::filesystem::path& path, const wchar_t* section,
-                           const wchar_t* key, const wchar_t* fallback = L"") {
-  if (const auto* canonical = SrfConfigSchema::DefaultValue(section, key)) fallback = canonical;
+std::wstring ReadExplicitIniString(const std::filesystem::path& path, const wchar_t* section,
+                                   const wchar_t* key, const wchar_t* fallback = L"") {
   const std::wstring fallbackStr(fallback ? fallback : L"");
   if (!section || !key) return fallbackStr;
   const size_t sectionLen = wcslen(section);
@@ -265,6 +270,12 @@ std::wstring ReadIniString(const std::filesystem::path& path, const wchar_t* sec
     }
   }
   return found ? value : fallbackStr;
+}
+
+std::wstring ReadIniString(const std::filesystem::path& path, const wchar_t* section,
+                           const wchar_t* key, const wchar_t* fallback = L"") {
+  if (const auto* canonical = SrfConfigSchema::DefaultValue(section, key)) fallback = canonical;
+  return ReadExplicitIniString(path, section, key, fallback);
 }
 
 std::string ReadStyleValueUtf8(const std::filesystem::path& path, const wchar_t* key) {
@@ -676,6 +687,10 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
   config.style.showCandidateScore =
       ParseBool(ReadIniString(path, L"style", L"show_candidate_score", L"0"),
                 config.style.showCandidateScore);
+  config.style.showCorrectedReading =
+      ParseBool(ReadIniString(path, L"style", L"show_corrected_reading", L"0"), false);
+  config.style.rememberCorrection =
+      ParseBool(ReadIniString(path, L"correction", L"remember", L"1"), true);
   config.style.highlightTypoCandidates =
       ParseBool(ReadIniString(path, SrfConfigSchema::section::kStyle,
                               SrfConfigSchema::key::kHighlightTypoCandidates, L"1"),
@@ -943,8 +958,9 @@ void LoadCompatibility(const std::filesystem::path& path, SrfConfig& config) {
       ParseBool(ReadIniString(path, L"compatibility", L"game_shift_toggle", L"0"), false);
   config.compatibility.gameLeftShift = ParseGameShiftMode(
       ReadIniString(path, L"compatibility", L"game_left_shift"), SrfGameShiftMode::Chat);
+  // A schema default must not mask the legacy toggle in an older INI.
   config.compatibility.gameRightShift = ParseGameShiftMode(
-      ReadIniString(path, L"compatibility", L"game_right_shift"),
+      ReadExplicitIniString(path, L"compatibility", L"game_right_shift"),
       legacyShift ? SrfGameShiftMode::Manual : SrfGameShiftMode::Chat);
   int statusSetting = 0;
   if (TryParseInt(ReadIniString(path, L"compatibility", L"game_status_duration_ms", L"1600"),
@@ -1325,6 +1341,17 @@ void EnsureConfigWatcherStarted() {
 }
 
 }  // namespace
+
+bool LoadCandidatePreviewStyle(const std::string& ini, SrfUIStyle* style) {
+  if (!style || ini.empty() || ini.size() > 65536) return false;
+  const auto path = ResolveSrfConfigPath();
+  ActiveIniDocumentScope preview(path, ini);
+  if (!preview.owned.doc) return false;
+  SrfConfig config = {};
+  LoadStyle(path, config);
+  *style = config.style;
+  return true;
+}
 
 SrfConfig LoadSrfConfigFromPath(const std::filesystem::path& path) {
   return LoadSrfConfigFromPathInternal(path);

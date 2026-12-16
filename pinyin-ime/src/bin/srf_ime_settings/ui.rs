@@ -1,6 +1,8 @@
 use super::*;
 use pinyin_ime::ui_theme::{UiDesignStyle, UiLayoutDensity, UiZoomScale};
 
+#[path = "settings_catalog.rs"]
+mod catalog;
 #[path = "ui_controls.rs"]
 mod controls;
 pub(super) use controls::SettingsComboBoxExt;
@@ -152,8 +154,7 @@ impl eframe::App for SettingsApp {
             }
             if ctx.input_mut(|input| {
                 input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
-                    || (palette.style == UiDesignStyle::LinearDark
-                        && input.consume_key(egui::Modifiers::COMMAND, egui::Key::K))
+                    || input.consume_key(egui::Modifiers::COMMAND, egui::Key::K)
             }) {
                 self.focus_search_requested = true;
             }
@@ -382,9 +383,9 @@ impl eframe::App for SettingsApp {
             .show(ctx, |ui| {
                 settings_content_ui(ui, self, &mut request_real_candidate_preview);
             });
-        if request_real_candidate_preview && self.save().is_ok() {
-            self.status = match launch_real_candidate_preview() {
-                Ok(()) => "已保存设置并弹出真实候选窗；预览将在 10 秒后关闭。".to_string(),
+        if request_real_candidate_preview {
+            self.status = match launch_real_candidate_preview(&self.model) {
+                Ok(()) => "正在试用当前样式，10 秒后关闭。未保存设置。".to_string(),
                 Err(error) => format!("无法启动真实候选窗预览：{error}"),
             };
         }
@@ -841,6 +842,7 @@ fn section_header(ui: &mut egui::Ui, app: &mut SettingsApp) {
 
 fn reset_active_page_defaults(app: &mut SettingsApp) {
     let defaults = SettingsModel::default();
+    catalog::restore(app, &defaults);
     macro_rules! copy_fields {
         ($($field:ident),+ $(,)?) => {{
             $(app.model.$field = defaults.$field.clone();)+
@@ -849,8 +851,8 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
     match app.active_section {
         SettingsSection::DoublePinyin => copy_fields!(
             default_double_pinyin,
-            double_pinyin_schema,
             double_pinyin_hotkey,
+            double_pinyin_schema,
             double_pinyin_mode,
             double_pinyin_display,
             double_pinyin_custom,
@@ -859,55 +861,35 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
             double_pinyin_correction,
             double_pinyin_preview,
         ),
-        SettingsSection::Input => copy_fields!(
-            default_ascii,
-            global_ascii,
-            default_full_shape,
-            default_chinese_punct,
-            curly_punct,
-            auto_pair_punct,
-            number_fullwidth,
-            symbol_fullwidth,
-            chinese_halfwidth,
-            shift_symbol_temporary_ascii,
-            date_auto_format,
-            english_word_input,
-            traditional_output,
-            default_fuzzy_pinyin,
-            fuzzy_zh_z,
-            fuzzy_ch_c,
-            fuzzy_sh_s,
-            fuzzy_n_l,
-            fuzzy_f_h,
-            fuzzy_an_ang,
-            fuzzy_en_eng,
-            fuzzy_in_ing,
-            jianpin,
-            mixed_pinyin,
-            mixed_pinyin_aggressive,
-            correction_enabled,
-            retry_on_failure,
-            u_mode,
-        ),
-        SettingsSection::Appearance => apply_candidate_recommended_defaults(&mut app.model),
+        SettingsSection::Input => copy_fields!(english_word_input, correction, u_mode,),
+        SettingsSection::Appearance => match app.appearance_page {
+            AppearanceSettingsPage::Layout => copy_fields!(
+                candidate_density,
+                candidate_layout_variant,
+                candidate_vertical_layout_variant,
+                candidate_horizontal_layout_variant
+            ),
+            AppearanceSettingsPage::Theme => copy_fields!(
+                candidate_skin_file,
+                candidate_font_file,
+                candidate_material,
+                theme
+            ),
+            AppearanceSettingsPage::Advanced => {}
+        },
         SettingsSection::Lexicon => {
             for (tag, enabled) in &mut app.model.lexicon_tags {
                 *enabled = pinyin_ime::lexicon_prefs::default_optional_lexicon_tag_enabled(tag);
             }
         }
+        SettingsSection::Learning if app.lexicon_page == LexiconSettingsPage::User => {
+            app.status = "用户词条、屏蔽词与快捷短语会保留。".into();
+            return;
+        }
         SettingsSection::Learning => copy_fields!(learning_sensitivity, user_hotword_boost),
         SettingsSection::Diagnostics => copy_fields!(log_level),
         SettingsSection::Hotkeys => copy_fields!(
             cn_en_hotkey,
-            full_shape_hotkey,
-            punct_hotkey,
-            fuzzy_hotkey,
-            double_pinyin_hotkey,
-            shift_tap_hotkey,
-            candidate_number_select,
-            page_minus_equal,
-            page_comma_period,
-            page_pgup_pgdn,
             screenshot_hotkey,
             clipboard_hotkey,
             settings_hotkey,
@@ -925,44 +907,26 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
         | SettingsSection::Clipboard
         | SettingsSection::Translation
         | SettingsSection::Handwrite => match active_tool_page(app).unwrap() {
-            ToolSettingsPage::Clipboard => copy_fields!(
-                clipboard_background_enabled,
-                clipboard_max_history_items,
-                clipboard_max_pinned_items,
-                clipboard_max_text_utf16_units,
-                clipboard_max_age_days,
-                clipboard_candidate_preview_enabled,
-                clipboard_record_source_app,
-                clipboard_pinned_respects_max_age,
-            ),
+            ToolSettingsPage::Clipboard => copy_fields!(privacy_never_clipboard_processes),
             ToolSettingsPage::Screenshot => copy_fields!(
-                screenshot_auto_save,
-                screenshot_copy_after_capture,
-                screenshot_ocr_after_capture,
-                screenshot_translate_after_capture,
                 screenshot_save_dir,
-                screenshot_silent_copy_enabled,
                 screenshot_silent_copy_dir,
                 screenshot_name_pattern,
-                screenshot_date_subdirs,
                 screenshot_conflict_strategy,
                 screenshot_format,
                 screenshot_mode,
-                screenshot_confirm_on_release,
-                screenshot_show_instructions,
-                screenshot_show_quick_actions,
-                screenshot_show_result_window,
             ),
             ToolSettingsPage::Ocr => copy_fields!(
+                ocr_language,
                 ocr_result_action,
-                ocr_keep_alive,
                 ocr_profile,
-                ocr_translate_keep_window,
-                ocr_screenshot_auto_save,
                 ocr_screenshot_save_dir,
                 ocr_screenshot_name_pattern,
             ),
-            ToolSettingsPage::Handwrite => {}
+            ToolSettingsPage::Handwrite => {
+                app.status = "手写工具没有需要恢复的设置。".into();
+                return;
+            }
             ToolSettingsPage::Commands => copy_fields!(v_assist, symbol_toolbox, emoji_input),
             ToolSettingsPage::Translation => {
                 copy_fields!(
@@ -973,23 +937,20 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
             }
         },
         SettingsSection::Compatibility => copy_fields!(
-            fullscreen_detection,
+            game_input_mode,
+            game_mode_hotkey,
+            game_chat,
             fullscreen_policy,
             commit_transport,
-            builtin_game_list,
-            auto_suggest_app_options,
         ),
         SettingsSection::System => match app.system_page {
-            SystemSettingsPage::General => copy_fields!(
-                show_status_notifications,
-                show_notifications,
-                show_notifications_time
-            ),
-            SystemSettingsPage::About => {}
+            SystemSettingsPage::General => copy_fields!(show_notifications,),
+            SystemSettingsPage::About => {
+                app.status = "版本信息没有需要恢复的设置。".into();
+                return;
+            }
             SystemSettingsPage::Privacy => copy_fields!(
-                privacy_enabled,
                 privacy_never_learn_processes,
-                privacy_never_clipboard_processes,
                 privacy_never_candidate_processes,
             ),
             SystemSettingsPage::Diagnostics => {
@@ -1112,6 +1073,19 @@ struct SettingsSearchEntry {
 }
 
 const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
+    SettingsSearchEntry::new("智能纠错","纠错档位与试输入","打错字 拼写错误 纠错强度 打字错误 漏键 调序 correction.level jiucuo",SettingsSection::Input),
+    SettingsSearchEntry::new("右 Shift","游戏聊天切换","游戏右shift youshift game_right_shift",SettingsSection::Compatibility),
+    SettingsSearchEntry::new("左 Shift","游戏聊天切换","游戏左shift zuoshift game_left_shift",SettingsSection::Compatibility),
+    SettingsSearchEntry::new("游戏输入策略","全屏和聊天输入","游戏不能输入 游戏打不了字 游戏不能打字 游戏兼容",SettingsSection::Compatibility),
+    SettingsSearchEntry { tool_page:Some(ToolSettingsPage::Clipboard), ..SettingsSearchEntry::new("永不剪贴板","排除应用","不记录剪贴板",SettingsSection::Clipboard) },
+    SettingsSearchEntry { system_page:Some(SystemSettingsPage::Privacy), ..SettingsSearchEntry::new("永不候选","排除应用","不显示候选",SettingsSection::System) },
+    SettingsSearchEntry::new("默认启用双拼","双拼输入","启用双拼",SettingsSection::DoublePinyin),
+    SettingsSearchEntry::new("双拼纠错","双拼输入","双拼打错字",SettingsSection::DoublePinyin),
+    SettingsSearchEntry::new("输入模式","纯双拼、智能双拼与自由混输","双拼模式",SettingsSection::DoublePinyin),
+    SettingsSearchEntry { tool_page:Some(ToolSettingsPage::Ocr), ..SettingsSearchEntry::new("识别语言","OCR 识别","繁体识别 英文识别 ocr.language",SettingsSection::Ocr) },
+    SettingsSearchEntry { tool_page:Some(ToolSettingsPage::Screenshot), ..SettingsSearchEntry::new("截图方案","智能框选与当前窗口","截图预览 截图模式 jietu",SettingsSection::Screenshot) },
+    SettingsSearchEntry { lexicon_page:Some(LexiconSettingsPage::User), ..SettingsSearchEntry::new("自定义短语","快捷码","快捷短语 短语设置",SettingsSection::Learning) },
+    SettingsSearchEntry { system_page:Some(SystemSettingsPage::Privacy), ..SettingsSearchEntry::new("永不学习","按应用停止学习","不想记住 不记录 关闭学习",SettingsSection::System) },
     SettingsSearchEntry {
         title: "手写查字",
         hint: "独立手写工具",
@@ -1434,32 +1408,145 @@ fn settings_search_field(ui: &mut egui::Ui, app: &mut SettingsApp, compact: bool
     });
 }
 
+impl SettingsSearchEntry {
+    const fn new(
+        title: &'static str,
+        hint: &'static str,
+        keywords: &'static str,
+        section: SettingsSection,
+    ) -> Self {
+        Self {
+            title,
+            hint,
+            keywords,
+            section,
+            tool_page: None,
+            system_page: None,
+            appearance_page: None,
+            lexicon_page: None,
+        }
+    }
+}
+
+fn normalize_search(s: &str) -> String {
+    s.chars()
+        .filter(|ch| !ch.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+struct SearchDocument {
+    entry: SettingsSearchEntry,
+    title: String,
+    aliases: Vec<String>,
+    description: String,
+    effect: &'static str,
+}
+
+fn settings_matches(query: &str) -> Vec<&'static SearchDocument> {
+    use pinyin::ToPinyin;
+    static INDEX: std::sync::OnceLock<Vec<SearchDocument>> = std::sync::OnceLock::new();
+    let documents = INDEX.get_or_init(|| {
+        SETTINGS_SEARCH_ENTRIES
+            .iter()
+            .copied()
+            .map(|e| (e, "", ""))
+            .chain(
+                catalog::ITEMS
+                    .iter()
+                    .map(|item| (item.entry(), item.path(), item.effect())),
+            )
+            .map(|(entry, key, effect)| {
+                let title = normalize_search(entry.title);
+                let mut full = String::new();
+                let mut initials = String::new();
+                for c in title.chars() {
+                    if let Some(py) = c.to_pinyin() {
+                        full.push_str(py.plain());
+                        if let Some(first) = py.plain().chars().next() {
+                            initials.push(first);
+                        }
+                    } else if c.is_ascii_alphanumeric() {
+                        full.push(c);
+                        initials.push(c);
+                    }
+                }
+                let mut aliases = vec![full, initials, key.into()];
+                aliases.extend(entry.keywords.split_whitespace().map(normalize_search));
+                SearchDocument {
+                    entry,
+                    title,
+                    aliases,
+                    description: normalize_search(entry.hint),
+                    effect,
+                }
+            })
+            .collect()
+    });
+    let q = normalize_search(query);
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for doc in documents {
+        let score = if doc.title == q {
+            0
+        } else if doc.aliases.contains(&q) {
+            1
+        } else if doc.title.contains(&q) {
+            2
+        } else if doc.aliases.iter().any(|alias| alias.contains(&q)) {
+            3
+        } else if doc.description.contains(&q) {
+            4
+        } else {
+            continue;
+        };
+        found.push((score, doc));
+    }
+    found.sort_by_key(|(score, _)| *score);
+    found.into_iter().map(|(_, entry)| entry).collect()
+}
+
 fn settings_search_results(ui: &mut egui::Ui, app: &mut SettingsApp) {
-    let palette = fluent_palette(ui);
-    let query = app.settings_search.trim().to_lowercase();
-    if query.is_empty() {
+    if app.settings_search.trim().is_empty() {
         return;
     }
+    let entries = settings_matches(&app.settings_search);
     ui.add_space(4.0);
-    let mut matches = 0usize;
-    for entry in SETTINGS_SEARCH_ENTRIES {
-        let haystack = format!("{} {} {}", entry.title, entry.hint, entry.keywords).to_lowercase();
-        if !haystack.contains(&query) {
-            continue;
-        }
-        matches += 1;
-        if matches > 6 {
-            break;
-        }
-        if controls::menu_item_button(ui, &format!("{}  ·  {}", entry.title, entry.hint), false)
-            .clicked()
-        {
-            navigate_to_search_entry(app, entry);
-        }
+    if entries.is_empty() {
+        ui.weak("没有匹配的设置");
+        return;
     }
-    if matches == 0 {
-        ui.label(RichText::new("没有匹配的设置").small().color(palette.muted));
-    }
+    ui.weak(format!("找到 {} 项", entries.len()));
+    egui::ScrollArea::vertical()
+        .id_salt("settings_results")
+        .max_height(190.)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for doc in entries {
+                let entry = doc.entry;
+                let text = format!("{}  ·  {}", entry.title, entry.section.label());
+                if controls::menu_item_button(ui, &text, false)
+                    .on_hover_text(format!("{}\n{}", entry.hint, doc.effect).trim_end())
+                    .clicked()
+                {
+                    navigate_to_search_entry(app, &entry);
+                    break;
+                }
+            }
+        });
+}
+
+fn reveal_search_group(items: &[&catalog::Item]) -> Option<bool> {
+    ACTIVE_SEARCH_FOCUS.with(|s| {
+        s.borrow().as_ref().and_then(|(title, _)| {
+            items
+                .iter()
+                .any(|item| item.entry().title == title)
+                .then_some(true)
+        })
+    })
 }
 
 fn navigate_to_search_entry(app: &mut SettingsApp, entry: &SettingsSearchEntry) {
@@ -2086,8 +2173,10 @@ fn setting_spec_row_enabled(
     let search_matched = ACTIVE_SEARCH_FOCUS.with(|slot| {
         slot.borrow().as_ref().and_then(|(query, at)| {
             let elapsed = at.elapsed().as_secs_f32();
-            (elapsed <= 3.0 && (spec.title.contains(query) || query.contains(spec.title)))
-                .then_some(elapsed)
+            (elapsed <= 3.0
+                && (spec.title == query
+                    || (query.chars().count() > 1 && spec.title.contains(query))))
+            .then_some(elapsed)
         })
     });
     if let Some(elapsed) = search_matched {
@@ -2137,7 +2226,7 @@ fn setting_combo_row(
 #[path = "ui_double_pinyin.rs"]
 mod double_pinyin;
 #[path = "ui_input.rs"]
-mod input;
+pub(super) mod input;
 use input::{custom_shortcuts_ui, input_habits_ui, input_tools_ui};
 
 #[derive(Clone, Copy)]
@@ -2369,12 +2458,7 @@ fn system_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
     match app.system_page {
         SystemSettingsPage::General => {
             section_panel(ui, "状态提示", |ui| {
-                setting_toggle(
-                    ui,
-                    "输入状态提示",
-                    "显示中英、全角和标点等输入状态。",
-                    &mut app.model.show_status_notifications,
-                );
+                catalog::SHOW_STATUS_NOTIFICATIONS.draw(ui, &mut app.model);
             });
             general_notifications_ui(ui, app);
             system_keyboard_ui(ui, app);
@@ -2392,14 +2476,9 @@ fn system_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 }
 
 fn input_experience_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
-    input_habits_ui(ui, &mut app.model);
+    input_habits_ui(ui, &mut app.model, &mut app.correction_trial);
     section_panel(ui, "输出方式", |ui| {
-        setting_toggle(
-            ui,
-            "默认繁体输出",
-            "开启后候选输出为繁体；也可使用下方快捷键临时切换。",
-            &mut app.model.traditional_output,
-        );
+        catalog::TRADITIONAL_OUTPUT.draw(ui, &mut app.model);
     });
     ui.add_space(2.0);
     input_tools_ui(ui, app);

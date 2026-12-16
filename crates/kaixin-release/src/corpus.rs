@@ -48,6 +48,8 @@ fn include(path: &Path) -> bool {
         || name.starts_with("readme")
         || name.starts_with("professional_")
         || name.starts_with("hangzhou_")
+        // The large, opt-in life dictionary must not influence the default LM.
+        || name == "category_life_expansion.txt"
         || name.ends_with("_纯名单.txt"))
 }
 

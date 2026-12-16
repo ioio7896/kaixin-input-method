@@ -1954,9 +1954,7 @@ fn quick_clipboard_candidates_from_snapshot(
         .history
         .iter()
         .chain(snapshot.pinned.iter())
-        .filter(|entry| {
-            !entry.text.is_empty() && clipboard_entry_matches_filter(entry, filter)
-        })
+        .filter(|entry| !entry.text.is_empty() && clipboard_entry_matches_filter(entry, filter))
         .collect::<Vec<_>>();
     ordered.sort_by_key(|a| std::cmp::Reverse(a.captured_at));
     let mut seen = HashSet::new();

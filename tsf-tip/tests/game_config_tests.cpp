@@ -84,13 +84,25 @@ int main() {
   const char* modes[] = {"manual", "passthrough", "chinese", "auto_text"};
   const SrfGameInputMode expected[] = {SrfGameInputMode::Manual, SrfGameInputMode::Passthrough,
                                        SrfGameInputMode::Chinese, SrfGameInputMode::AutoText};
-  bool ok = true;
+  const char* rightKeys[] = {"", "game_right_shift=chat\r\n", "game_right_shift=off\r\n",
+                             "game_right_shift=manual\r\n"};
+  const SrfGameShiftMode rightModes[] = {SrfGameShiftMode::Manual, SrfGameShiftMode::Chat,
+                                         SrfGameShiftMode::Off, SrfGameShiftMode::Manual};
+  SrfUIStyle preview = {};
+  bool ok = LoadCandidatePreviewStyle(
+      "[style]\ncandidate_horizontal=1\ncandidate_horizontal_count=8\ncandidate_page_size=7\n"
+      "candidate_font_size=21\nshow_corrected_reading=1\n[correction]\nremember=0\n", &preview) &&
+      preview.candidateHorizontal && preview.candidateHorizontalCount == 8 &&
+      preview.candidatePageSize == 7 && preview.candidateFontSize == 21 &&
+      preview.showCorrectedReading && !preview.rememberCorrection &&
+      !LoadCandidatePreviewStyle("", &preview);
+
   for (int i = 0; i < 4; ++i) {
     const std::string ini =
         std::string(
             "[compatibility]\r\ngame_status_duration_ms=2400\r\ngame_status_scale_percent="
             "150\r\ngame_shift_toggle=1\r\ngame_input_mode=") +
-        modes[i] + "\r\n[input]\r\nchinese_halfwidth=" + (i % 2 ? "1" : "0") +
+        modes[i] + "\r\n" + rightKeys[i] + "[input]\r\nchinese_halfwidth=" + (i % 2 ? "1" : "0") +
         "\r\n[app:mygame.exe]\r\ngame_profile=compact\r\ngame_input_mode=" + modes[i] +
         "\r\ncommit_transport=clipboard_paste\r\noverlay_anchor=bottom_left\r\n"
         "game_enter_behavior=stay\r\ngame_auto_uia=0\r\ngame_status_indicator=0\r\n"
@@ -127,7 +139,7 @@ int main() {
          app->gameChatCloseKey.enabled && app->gameChatCloseKey.vk == VK_ESCAPE &&
          app->overlayForceUi && config.compatibility.gameAutoUia &&
          !config.compatibility.gameStatusIndicator &&
-         config.compatibility.gameRightShift == SrfGameShiftMode::Manual &&
+         config.compatibility.gameRightShift == rightModes[i] &&
          config.compatibility.gameStatusDurationMs == 2400 &&
          config.compatibility.gameStatusScalePercent == 150 &&
          config.compatibility.gameEnterBehavior == SrfGameEnterBehavior::Auto;
@@ -138,8 +150,9 @@ int main() {
     ok = false;
   else {
     CloseHandle(empty);
-    ok =
-        ok && LoadSrfConfigFromPath(file).compatibility.gameInputMode == SrfGameInputMode::AutoText;
+    const auto defaults = LoadSrfConfigFromPath(file);
+    ok = ok && defaults.compatibility.gameInputMode == SrfGameInputMode::AutoText &&
+         defaults.compatibility.gameRightShift == SrfGameShiftMode::Chat;
   }
   DeleteFileW(file);
   if (!ok) {

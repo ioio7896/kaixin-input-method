@@ -1,5 +1,5 @@
 use kaixin_pinyin::compiled_data::shared_engine_model;
-use kaixin_pinyin::engine::{IncrementalDecodeCache, AdaptiveBeamConfig, decode, decode_adaptive};
+use kaixin_pinyin::engine::{decode, decode_adaptive, AdaptiveBeamConfig, IncrementalDecodeCache};
 use std::time::Instant;
 
 fn main() {
@@ -11,14 +11,43 @@ fn main() {
         return;
     }
 
-    println!("模型加载完成：字符数 = {}, 字典条目 = {}", model.char_count, model.dict.len());
+    println!(
+        "模型加载完成：字符数 = {}, 字典条目 = {}",
+        model.char_count,
+        model.dict.len()
+    );
 
     let test_cases = vec![
         (vec!["ni".to_string()], "短输入(1字)"),
         (vec!["ni".to_string(), "hao".to_string()], "短输入(2字)"),
-        (vec!["ni".to_string(), "hao".to_string(), "ma".to_string()], "中等输入(3字)"),
-        (vec!["jin".to_string(), "tian".to_string(), "tian".to_string(), "qi".to_string(), "hen".to_string(), "hao".to_string()], "长输入(6字)"),
-        (vec!["wo".to_string(), "men".to_string(), "yi".to_string(), "qi".to_string(), "qu".to_string(), "kan".to_string(), "dian".to_string(), "ying".to_string()], "长输入(8字)"),
+        (
+            vec!["ni".to_string(), "hao".to_string(), "ma".to_string()],
+            "中等输入(3字)",
+        ),
+        (
+            vec![
+                "jin".to_string(),
+                "tian".to_string(),
+                "tian".to_string(),
+                "qi".to_string(),
+                "hen".to_string(),
+                "hao".to_string(),
+            ],
+            "长输入(6字)",
+        ),
+        (
+            vec![
+                "wo".to_string(),
+                "men".to_string(),
+                "yi".to_string(),
+                "qi".to_string(),
+                "qu".to_string(),
+                "kan".to_string(),
+                "dian".to_string(),
+                "ying".to_string(),
+            ],
+            "长输入(8字)",
+        ),
     ];
 
     let max_candidates = 20;
@@ -47,7 +76,13 @@ fn main() {
         let mut results_fixed = Vec::new();
         for _ in 0..iterations {
             let start = Instant::now();
-            results_fixed = decode(&model.dict, &model.lm, syllables, fixed_beam_size, max_candidates);
+            results_fixed = decode(
+                &model.dict,
+                &model.lm,
+                syllables,
+                fixed_beam_size,
+                max_candidates,
+            );
             total_fixed += start.elapsed();
         }
         let avg_fixed = total_fixed / iterations;
@@ -56,7 +91,13 @@ fn main() {
         let mut results_adaptive = Vec::new();
         for _ in 0..iterations {
             let start = Instant::now();
-            results_adaptive = decode_adaptive(&model.dict, &model.lm, syllables, &adaptive_config, max_candidates);
+            results_adaptive = decode_adaptive(
+                &model.dict,
+                &model.lm,
+                syllables,
+                &adaptive_config,
+                max_candidates,
+            );
             total_adaptive += start.elapsed();
         }
         let avg_adaptive = total_adaptive / iterations;
@@ -74,7 +115,14 @@ fn main() {
         let top5_fixed: Vec<_> = results_fixed.iter().take(5).map(|(s, _)| s).collect();
         let top5_adaptive: Vec<_> = results_adaptive.iter().take(5).map(|(s, _)| s).collect();
         let accuracy_match = top5_fixed == top5_adaptive;
-        println!("  Top-5候选一致性: {}", if accuracy_match { "✓ 完全一致" } else { "✗ 有差异" });
+        println!(
+            "  Top-5候选一致性: {}",
+            if accuracy_match {
+                "✓ 完全一致"
+            } else {
+                "✗ 有差异"
+            }
+        );
 
         if !accuracy_match {
             println!("    固定模式 Top-5: {:?}", top5_fixed);
@@ -95,18 +143,38 @@ fn main() {
 
         let start = Instant::now();
         for _ in 0..iterations {
-            cache_fixed.decode(&model.dict, &model.lm, syllables, fixed_beam_size, max_candidates);
+            cache_fixed.decode(
+                &model.dict,
+                &model.lm,
+                syllables,
+                fixed_beam_size,
+                max_candidates,
+            );
         }
         let time_fixed = start.elapsed();
 
         let start = Instant::now();
         for _ in 0..iterations {
-            cache_adaptive.decode_adaptive(&model.dict, &model.lm, syllables, &adaptive_config, max_candidates);
+            cache_adaptive.decode_adaptive(
+                &model.dict,
+                &model.lm,
+                syllables,
+                &adaptive_config,
+                max_candidates,
+            );
         }
         let time_adaptive = start.elapsed();
 
-        println!("  固定模式总耗时: {:?} (平均 {:?})", time_fixed, time_fixed / iterations);
-        println!("  自适应总耗时: {:?} (平均 {:?})", time_adaptive, time_adaptive / iterations);
+        println!(
+            "  固定模式总耗时: {:?} (平均 {:?})",
+            time_fixed,
+            time_fixed / iterations
+        );
+        println!(
+            "  自适应总耗时: {:?} (平均 {:?})",
+            time_adaptive,
+            time_adaptive / iterations
+        );
 
         let speedup = time_fixed.as_secs_f64() / time_adaptive.as_secs_f64();
         if speedup > 1.0 {

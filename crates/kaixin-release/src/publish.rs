@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::manifest;
+use crate::options::Variant;
 use crate::tools::{self, SigningConfig};
 use crate::validation;
 use crate::zip_util;
@@ -129,14 +130,20 @@ pub fn publish_release(
     stamp: &str,
     verification: &str,
     signing: &SigningConfig,
+    variants: &[Variant],
 ) -> Result<()> {
-    let installer = compile_administrator_installer(repo, work, version, stamp)?;
-    tools::sign_file(signing, &installer)?;
-    let record = InstallerRecord {
-        name: tools::leaf_name(&installer),
-        bytes: fs::metadata(&installer)?.len(),
-        sha256: tools::sha256_file_hex(&installer)?,
-    };
+    let mut installers = Vec::new();
+    let mut records = Vec::new();
+    for &variant in variants {
+        let installer = compile_administrator_installer(repo, work, version, stamp, variant)?;
+        tools::sign_file(signing, &installer)?;
+        records.push(InstallerRecord {
+            name: tools::leaf_name(&installer),
+            bytes: fs::metadata(&installer)?.len(),
+            sha256: tools::sha256_file_hex(&installer)?,
+        });
+        installers.push(installer);
+    }
 
     let backup_name = format!("kaixin-source-{version}.zip");
     let backup_path = work.join(&backup_name);
@@ -147,7 +154,7 @@ pub fn publish_release(
     let report = ReleaseReport {
         version,
         verification,
-        installers: vec![record],
+        installers: records,
         source_backup: backup_name,
     };
     let report_path = work.join(format!("release-{version}.json"));
@@ -155,7 +162,7 @@ pub fn publish_release(
     report_json.push('\n');
     fs::write(&report_path, report_json.as_bytes())?;
 
-    publish_release_files(repo, &installer, &backup_path, &report_path)?;
+    publish_release_files(repo, &installers, &backup_path, &report_path)?;
 
     println!(
         "Verified release: {}",
@@ -169,14 +176,20 @@ fn compile_administrator_installer(
     pending: &Path,
     version: &str,
     stamp: &str,
+    variant: Variant,
 ) -> Result<PathBuf> {
-    let stage = tools::normalize_path(&repo.join("dist/kaixin-package-ocr"))?;
+    let name = variant.name();
+    let stage = tools::normalize_path(&repo.join(format!("dist/kaixin-package-{name}")))?;
     if read_utf8(&stage.join("VERSION"))?.trim() != version {
         return Err(format!("Staged VERSION mismatch: {}", stage.display()).into());
     }
     manifest::assert_stage_manifests(&stage)?;
     let component = manifest::read_rapidocr_component_hash(&stage)?;
-    let base_name = format!("kaixin-setup-ocr-{version}-{stamp}");
+    let include_ocr = variant == Variant::Ocr;
+    if include_ocr != (component != "absent") {
+        return Err(format!("OCR component mismatch: {}", stage.display()).into());
+    }
+    let base_name = format!("kaixin-setup-{name}-{version}-{stamp}");
     let installer = pending.join(format!("{base_name}.exe"));
     let log = repo.join("dist").join(format!("inno-{base_name}.log"));
     let args = [
@@ -184,7 +197,7 @@ fn compile_administrator_installer(
         OsString::from(format!("/DKXAppVersion={version}")),
         OsString::from(format!("/DKXPackageDir={}", stage.display())),
         OsString::from(format!("/DKXOutputBaseFilename={base_name}")),
-        OsString::from("/DKXIncludeOcr=1"),
+        OsString::from(format!("/DKXIncludeOcr={}", u8::from(include_ocr))),
         OsString::from("/DKXIncludeTranslation=1"),
         OsString::from(format!("/DKXComponentRapidOcrPayload={component}")),
         repo.join("tsf-tip/installer/kaixin.iss").into_os_string(),
@@ -215,7 +228,7 @@ fn compile_administrator_installer(
 
 fn publish_release_files(
     repo: &Path,
-    installer: &Path,
+    installers: &[PathBuf],
     backup: &Path,
     report: &Path,
 ) -> Result<()> {
@@ -241,7 +254,9 @@ fn publish_release_files(
             moves.push((file, previous.join(name)));
         }
     }
-    moves.push((installer.to_owned(), dist.join(tools::leaf_name(installer))));
+    for installer in installers {
+        moves.push((installer.clone(), dist.join(tools::leaf_name(installer))));
+    }
     moves.push((backup.to_path_buf(), repo.join(tools::leaf_name(backup))));
     moves.push((report.to_path_buf(), dist.join(tools::leaf_name(report))));
 
@@ -309,7 +324,7 @@ mod tests {
         fs::write(&backup, b"zip-bytes").unwrap();
         fs::write(&report, b"{}\n").unwrap();
 
-        publish_release_files(&repo, &new_ocr, &backup, &report).unwrap();
+        publish_release_files(&repo, &[new_ocr], &backup, &report).unwrap();
 
         assert!(dist
             .join("previous-installers/kaixin-user-setup-ime-2026.1001.1000-20261001-100000.exe")
@@ -330,7 +345,7 @@ mod tests {
         fs::write(&dup_ocr, b"dup").unwrap();
         fs::write(&dup_backup, b"dup").unwrap();
         fs::write(&dup_report, b"dup").unwrap();
-        assert!(publish_release_files(&repo, &dup_ocr, &dup_backup, &dup_report).is_err());
+        assert!(publish_release_files(&repo, &[dup_ocr], &dup_backup, &dup_report).is_err());
 
         let _ = fs::remove_dir_all(&repo);
     }

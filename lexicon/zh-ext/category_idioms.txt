@@ -6794,7 +6794,7 @@
 偷营劫寨	tou ying jie zhai	2522
 偷闲躲静	tou xian duo jing	2522
 偷食禁果	tou shi jin guo	2522
-偷鸡不着	tou ji bu zhe	2522
+偷鸡不着	tou ji bu zhao	2522
 偷鸡盗狗	tou ji dao gou	2522
 傍人依户	bang ren yi hu	2522
 傍人篱壁	bang ren li bi	2522
