@@ -285,7 +285,6 @@ class CSrfTip : public ITfTextInputProcessorEx,
   bool TryApplyPrefixCandidatePlaceholder(const std::wstring& reading, SrfEngineState stateBefore,
                                           unsigned long long requestId);
   void RememberPrefixCandidateCache(const std::wstring& reading);
-  void RebuildCandidateRows();
   bool IsCandidateFullLookupPending();
   void ResetCandidateFullLookupState();
   bool CompleteCandidateFullLookupState(unsigned long long requestId);

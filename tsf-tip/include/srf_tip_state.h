@@ -1,18 +1,15 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "candidate_metadata.h"
 #include "game_focus_probe.h"
 #include <msctf.h>
-
-struct CandidateRow {
-  std::wstring text;
-  CandidateMetaParts meta;
-};
 
 struct CompositionState {
   void ClampCursor() {
@@ -49,7 +46,11 @@ struct CandidateViewController {
 
   std::vector<std::wstring> candidates;
   std::vector<CandidateMetaParts> candidateMeta;
-  std::vector<CandidateRow> candidateRows;
+  // Borrow only while the current batch is stable. Never retain across refreshes.
+  std::span<const CandidateMetaParts> VisibleMetadata() const noexcept {
+    const auto count = (std::min)(candidates.size(), candidateMeta.size());
+    return std::span<const CandidateMetaParts>(candidateMeta).first(count);
+  }
   std::wstring candidatesReading;
   bool candidateHasMore = false;
   bool candidateFullLookupPending = false;

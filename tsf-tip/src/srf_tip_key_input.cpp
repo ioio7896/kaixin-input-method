@@ -326,7 +326,7 @@ std::wstring CSrfTip::InlineCaption() {
   if (!prefs.delay || !target || !GetWindowThreadProcessId(target, &pid) ||
       pid != GetCurrentProcessId() || m_sensitiveInputActive || m_config.privacy.enabled ||
       m_gameChat.chatActive || m_compositionState.reading.empty() ||
-      m_compositionState.reading.rfind(L"vv", 0) == 0 ||
+      m_compositionState.reading.starts_with(L"vv") ||
       m_candidateView.candidatesReading != m_compositionState.reading ||
       index >= m_candidateView.candidates.size() || !CandidateViewInteractive() ||
       (index < m_candidateView.candidateMeta.size() &&
@@ -580,7 +580,7 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
   const auto inlinePrefs = CurrentInlineOptions();
   const bool inlineActive = inlinePrefs.delay && !m_compositionState.reading.empty() &&
       !m_sensitiveInputActive && !m_config.privacy.enabled && !m_gameChat.chatActive &&
-      m_compositionState.reading.rfind(L"vv", 0) != 0;
+      !m_compositionState.reading.starts_with(L"vv");
   if (inlineActive && vk >= '1' && vk <= '5' && (GetKeyState(VK_MENU) & 0x8000) &&
       !(GetKeyState(VK_CONTROL) & 0x8000)) {
     constexpr const wchar_t* langs[] = {L"en", L"zh", L"ja", L"ko", L"fr"};

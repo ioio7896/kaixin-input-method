@@ -1,0 +1,24 @@
+# 杭州市西湖区地名，按美丽西湖所列《关于婺江路等部分道路桥梁隧道命名的批复》整理
+# 道路（14 条，碧波路为延伸）
+内北塘路	nei bei tang lu	175
+碧波路	bi bo lu	175
+版画街	ban hua jie	175
+之灏街	zhi hao jie	175
+之皋路	zhi gao lu	175
+云陌路	yun mo lu	175
+江瑞路	jiang rui lu	175
+江暄弄	jiang xuan long	175
+滕村巷	teng cun xiang	175
+唐学巷	tang xue xiang	175
+唐顺巷	tang shun xiang	175
+唐波街	tang bo jie	175
+双流支路	shuang liu zhi lu	175
+耀华路	yao hua lu	175
+# 桥梁（7 座）
+慈茗桥	ci ming qiao	175
+内北塘桥	nei bei tang qiao	175
+渡霞桥	du xia qiao	175
+秋芦桥	qiu lu qiao	175
+滕村桥	teng cun qiao	175
+墩鸿桥	dun hong qiao	175
+墩吉桥	dun ji qiao	175

@@ -493,7 +493,7 @@ inline const SrfAppOptions* FindAppOptions(const SrfConfig& config, const std::w
 
   const auto normalizePath = [](std::wstring value) {
     std::replace(value.begin(), value.end(), L'/', L'\\');
-    if (value.rfind(L"\\\\?\\", 0) == 0) value.erase(0, 4);
+    if (value.starts_with(L"\\\\?\\")) value.erase(0, 4);
     std::transform(value.begin(), value.end(), value.begin(), towlower);
     return value;
   };

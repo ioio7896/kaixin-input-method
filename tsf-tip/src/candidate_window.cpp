@@ -335,7 +335,7 @@ bool IsAllowedLocalFontPath(const std::filesystem::path& path) {
   if (path.empty()) return false;
   const std::wstring raw = path.wstring();
   // 拒绝 UNC/网络路径，避免不可达共享盘阻塞输入线程。
-  if (raw.rfind(L"\\\\", 0) == 0) return false;
+  if (raw.starts_with(L"\\\\")) return false;
   if (!path.is_absolute()) return true;
   const std::wstring root = path.root_name().wstring();
   return root.size() >= 2 && root[1] == L':';
@@ -1106,26 +1106,25 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     m_pinMenuSourceRect = {};
   }
 
-  std::vector<std::wstring> nextComments(pageItems.size(), std::wstring());
-  std::vector<std::wstring> nextLabels(pageItems.size(), std::wstring());
-  std::vector<bool> nextPinned(pageItems.size(), false);
-  std::vector<bool> nextClipboard(pageItems.size(), false);
-  for (size_t i = 0; i < pageItems.size(); ++i) {
-    if (i < pageComments.size()) nextComments[i] = pageComments[i];
-    if (i < pageLabels.size()) nextLabels[i] = pageLabels[i];
-    if (nextLabels[i].empty()) nextLabels[i] = std::to_wstring(i + 1);
-    if (i < pagePinnedItems.size()) nextPinned[i] = pagePinnedItems[i];
-    if (i < pageClipboardItems.size()) nextClipboard[i] = pageClipboardItems[i];
-  }
+  const size_t count = pageItems.size();
+  const bool itemsChanged = m_items != pageItems;
+  const bool commentsChanged = !CandidateColumnMatches(m_comments, pageComments, count);
+  const bool labelsChanged = !CandidateLabelsMatch(m_labels, pageLabels, count);
+  const bool pinnedItemsChanged = !CandidateColumnMatches(m_pinnedItems, pagePinnedItems, count);
+  const bool clipboardItemsChanged =
+      !CandidateColumnMatches(m_clipboardItems, pageClipboardItems, count);
+  const bool columnsChanged = itemsChanged || commentsChanged || labelsChanged ||
+                              pinnedItemsChanged || clipboardItemsChanged;
   const bool pageChanged = m_pages.localPage != pages.localPage || m_pages.batch != pages.batch;
   const UINT nextSelectedInPage =
       pageItems.empty() ? 0 : std::min(selectedInPage, static_cast<UINT>(pageItems.size() - 1));
   const bool selectionChangesClipboardLayout =
-      nextSelectedInPage != m_selectedInPage && HasClipboardCandidateItems(nextClipboard);
+      nextSelectedInPage != m_selectedInPage && std::any_of(
+          pageClipboardItems.begin(), pageClipboardItems.begin() + (std::min)(count, pageClipboardItems.size()),
+          [](bool value) { return value; });
   const UINT nextDpi = DpiForScreenRect(&anchorRect);
   if (m_pinMenuVisible &&
-      (m_title != title || m_items != pageItems || m_comments != nextComments ||
-       m_labels != nextLabels || m_pinnedItems != nextPinned || m_clipboardItems != nextClipboard ||
+      (m_title != title || columnsChanged ||
        m_modeTags != modeTags || !(m_pages == pages) ||
        m_pinMenuIndex >= pageItems.size() || m_pinMenuIndex != nextSelectedInPage)) {
     m_pinMenuVisible = false;
@@ -1144,8 +1143,7 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
 
   // Fast path: selection-only or pure style update on an already visible identical page.
   if (wasVisible && !m_needsMeasure && !selectionChangesClipboardLayout && !m_layoutDirty &&
-      m_hasAnchorRect && m_title == title && m_items == pageItems && m_comments == nextComments &&
-      m_labels == nextLabels && m_pinnedItems == nextPinned && m_clipboardItems == nextClipboard &&
+      m_hasAnchorRect && m_title == title && !columnsChanged &&
       m_modeTags == modeTags && m_pages == pages &&
       m_interactive == interactive && m_pendingVisual == pendingVisual &&
       EqualRect(&m_anchorRect, &anchorRect) && m_dpi == nextDpi &&
@@ -1227,7 +1225,6 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
       ShouldDeferImmediatePaint(updateKind, wasVisible, m_lastShowTick, showTick);
   if (!deferImmediatePaint) m_lastShowTick = showTick;
 
-  const bool itemsChanged = m_items != pageItems;
   if ((!sameCandidatePage || itemsChanged) &&
       (m_pressedIndex >= 0 || m_rightPressedIndex >= 0 || m_pageNavPressed != 0)) {
     if (GetCapture() == m_hwnd) ReleaseCapture();
@@ -1235,21 +1232,26 @@ void CCandidateWindow::Show(const std::wstring& title, const std::vector<std::ws
     m_rightPressedIndex = -1;
     m_pageNavPressed = 0;
   }
-  const bool commentsChanged = m_comments != nextComments;
-  const bool labelsChanged = m_labels != nextLabels;
-  const bool clipboardItemsChanged = m_clipboardItems != nextClipboard;
-  const bool pinnedItemsChanged = m_pinnedItems != nextPinned;
   const bool abbreviateChanged = m_lastDisplayAbbreviateLength != m_style.candidateAbbreviateLength;
   const SIZE previousMeasuredCardSize = m_measuredCardSize;
   const std::vector<RECT> previousItemRects = m_itemRects;
   const UINT previousSelectedInPage = m_selectedInPage;
 
   m_title = title;
-  m_items = pageItems;
-  m_comments = std::move(nextComments);
-  m_labels = std::move(nextLabels);
-  m_pinnedItems = std::move(nextPinned);
-  m_clipboardItems = std::move(nextClipboard);
+  if (itemsChanged) m_items = pageItems;
+  const auto updateColumn = [count](auto& target, const auto& source) {
+    target.assign(source.begin(), source.begin() + (std::min)(count, source.size()));
+    target.resize(count);
+  };
+  if (commentsChanged) updateColumn(m_comments, pageComments);
+  if (labelsChanged) {
+    updateColumn(m_labels, pageLabels);
+    for (size_t i = 0; i < count; ++i) {
+      if (m_labels[i].empty()) m_labels[i] = std::to_wstring(i + 1);
+    }
+  }
+  if (pinnedItemsChanged) updateColumn(m_pinnedItems, pagePinnedItems);
+  if (clipboardItemsChanged) updateColumn(m_clipboardItems, pageClipboardItems);
   UpdatePendingIndicatorTimer(pendingVisual);
   m_interactive = interactive;
   m_pendingVisual = pendingVisual;

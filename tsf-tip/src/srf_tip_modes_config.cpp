@@ -999,27 +999,48 @@ void CSrfTip::ObserveGameChatOpen(UINT vk, LPARAM lParam) {
 
 bool CSrfTip::ObserveGameChatExit(UINT vk, LPARAM lParam) {
   RefreshKeyHotPathState();
-  if (EffectiveGameInputMode() == SrfGameInputMode::Chinese) return false;
-  const auto* options = FindAppOptions(m_config, CompatibilityAppName());
+  const bool repeated = (lParam & 0x40000000) != 0;
   const bool modified = HasCtrlOrAltDown() || (GetKeyState(VK_SHIFT) & 0x8000);
+  const bool hasActiveComposition =
+      !m_compositionState.reading.empty() ||
+      m_gameChat.chatPhase == SrfGameChatPhase::Committing ||
+      (m_pKeySink && m_pKeySink->m_pendingKeyEdits.Pending());
   const bool fieldHandlesEnter =
       vk == VK_RETURN && !modified && (m_gameChat.activeFieldProfile >> 4) != 0;
+  const auto enterBehavior = EffectiveGameEnterBehavior();
+  const auto resetChatToChineseOnEnter = [&]() {
+    if (IsGameHotkeyPassthroughActive() && vk == VK_RETURN && !modified && !repeated &&
+        !hasActiveComposition && !m_imeOpen && enterBehavior != SrfGameEnterBehavior::Stay) {
+      m_imeOpen = true;
+      ResetRuntimeAsciiFallbackFailures();
+      ApplyDefaultPunctuationForImeMode();
+      SyncCompartmentState();
+      SyncStatusModel();
+      RebuildContextModel();
+      RedrawCandidateUi();
+    }
+  };
+  if (EffectiveGameInputMode() == SrfGameInputMode::Chinese) {
+    resetChatToChineseOnEnter();
+    return false;
+  }
+  const auto* options = FindAppOptions(m_config, CompatibilityAppName());
   const bool configuredClose =
       options ? IsConfiguredHotkey(vk, options->gameChatCloseKey)
               : (vk == VK_ESCAPE && !HasCtrlOrAltDown() && !(GetKeyState(VK_SHIFT) & 0x8000));
   const bool close = configuredClose && !fieldHandlesEnter;
   const bool enter = vk == VK_RETURN &&
-                     SrfGameExitOnEnter(EffectiveGameEnterBehavior(), m_gameChat.editableVerified);
-  if (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting && close && !(lParam & 0x40000000)) {
+                     SrfGameExitOnEnter(enterBehavior, m_gameChat.editableVerified);
+  if (m_gameChat.chatPhase == SrfGameChatPhase::Awaiting && close && !repeated) {
     SetGameChatActive(false);
     return true;
   }
   if (!SrfGameShouldExitChat(IsGameHotkeyPassthroughActive(), m_gameChat.chatActive,
-                             !m_compositionState.reading.empty() ||
-                                 m_gameChat.chatPhase == SrfGameChatPhase::Committing ||
-                                 (m_pKeySink && m_pKeySink->m_pendingKeyEdits.Pending()),
-                             close || enter, close ? false : modified, (lParam & 0x40000000) != 0))
+                             hasActiveComposition,
+                             close || enter, close ? false : modified, repeated)) {
+    if (m_gameChat.chatActive) resetChatToChineseOnEnter();
     return false;
+  }
   SetGameChatActive(false);
   return true;
 }
@@ -1963,7 +1984,6 @@ void CSrfTip::RefreshCompatibilityState() {
   if (ShouldSuppressCandidatesForPrivacy() && !m_candidateView.candidates.empty()) {
     m_candidateView.candidates.clear();
     m_candidateView.candidateMeta.clear();
-    m_candidateView.candidateRows.clear();
     m_candidateView.candidateHasMore = false;
     ResetCandidateFullLookupState();
     m_candidateView.candidatesReading.clear();
@@ -2386,8 +2406,8 @@ void CSrfTip::RebuildContextModel() {
       const UINT indexInPage =
           static_cast<UINT>(i - static_cast<size_t>(layout.pageStarts[pageIdx]));
 
-      const CandidateMetaParts* metaPtr = i < m_candidateView.candidateRows.size()
-                                              ? &m_candidateView.candidateRows[i].meta
+      const CandidateMetaParts* metaPtr = i < m_candidateView.VisibleMetadata().size()
+                                              ? &m_candidateView.candidateMeta[i]
                                               : nullptr;
       const CandidateMetaParts emptyMeta;
       const CandidateMetaParts& meta = metaPtr ? *metaPtr : emptyMeta;

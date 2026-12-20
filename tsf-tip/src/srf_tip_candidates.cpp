@@ -62,7 +62,6 @@ void CSrfTip::RefreshCandidates() {
   if (ShouldSuppressCandidatesForPrivacy()) {
     m_candidateView.candidates.clear();
     m_candidateView.candidateMeta.clear();
-    m_candidateView.candidateRows.clear();
     m_candidateView.candidatesReading.clear();
     m_candidateView.candidateHasMore = false;
     SetCandidateViewState(SrfCandidateViewState::Empty, L"privacy");
@@ -79,7 +78,7 @@ void CSrfTip::RefreshCandidates() {
       !m_compositionState.reading.empty()
           ? m_candidateLookupSerial.fetch_add(1, std::memory_order_acq_rel) + 1
           : 0;
-  if (!m_compositionState.reading.empty()) {
+  if (!m_compositionState.reading.empty() && SrfTsfPerfLogEnabled()) {
     std::wstring beginLine = L"request_id=" + std::to_wstring(requestId);
     beginLine += L", reading=";
     beginLine += ShortenForLog(m_compositionState.reading);
@@ -255,7 +254,7 @@ void CSrfTip::CandidateLookupWorkerMain() {
       }
       if (m_candidateWorkerStop) break;
 
-      reading = m_candidateWorkerRequestReading;
+      reading = std::move(m_candidateWorkerRequestReading);
       serial = m_candidateWorkerRequestSerial;
       engineRequestId = m_candidateWorkerEngineRequestId;
       fullResult = m_candidateWorkerRequestFullResult;
@@ -275,12 +274,14 @@ void CSrfTip::CandidateLookupWorkerMain() {
     const unsigned long long currentBeforeLookup =
         m_candidateLookupSerial.load(std::memory_order_acquire);
     if (serial != currentBeforeLookup) {
-      std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
-      line += L", request_id=";
-      line += std::to_wstring(serial);
-      line += L", currentserial=";
-      line += std::to_wstring(currentBeforeLookup);
-      SrfTsfPerfLog(L"candidate-worker.drop-before", line.c_str());
+      if (SrfTsfPerfLogEnabled()) {
+        std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
+        line += L", request_id=";
+        line += std::to_wstring(serial);
+        line += L", currentserial=";
+        line += std::to_wstring(currentBeforeLookup);
+        SrfTsfPerfLog(L"candidate-worker.drop-before", line.c_str());
+      }
       continue;
     }
 
@@ -315,7 +316,7 @@ void CSrfTip::CandidateLookupWorkerMain() {
         std::lock_guard<std::mutex> guard(m_asyncCandidateMutex);
         m_asyncCandidatePending = true;
         m_asyncCandidatePendingSerial = serial;
-        m_asyncCandidatePendingReading = reading;
+        m_asyncCandidatePendingReading = std::move(reading);
         m_asyncCandidatePendingItems = std::move(candidates);
         m_asyncCandidatePendingMeta = std::move(meta);
         m_asyncCandidatePendingEngineState = stateAfterLookup;
@@ -329,12 +330,14 @@ void CSrfTip::CandidateLookupWorkerMain() {
     } else {
       m_candidateLookupBackpressureUntilTick.store(
           GetTickCount64() + kCandidateLookupBackpressureMs, std::memory_order_release);
-      std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
-      line += L", request_id=";
-      line += std::to_wstring(serial);
-      line += L", currentserial=";
-      line += std::to_wstring(m_candidateLookupSerial.load(std::memory_order_acquire));
-      SrfTsfPerfLog(L"candidate-worker.drop-after", line.c_str());
+      if (SrfTsfPerfLogEnabled()) {
+        std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
+        line += L", request_id=";
+        line += std::to_wstring(serial);
+        line += L", currentserial=";
+        line += std::to_wstring(m_candidateLookupSerial.load(std::memory_order_acquire));
+        SrfTsfPerfLog(L"candidate-worker.drop-after", line.c_str());
+      }
     }
   }
 }
@@ -351,7 +354,7 @@ bool CSrfTip::TryApplyPrefixCandidatePlaceholder(const std::wstring& reading,
     if (entry.reading.empty() || entry.candidates.empty()) continue;
     if (entry.reading.size() >= reading.size()) continue;
     if (now >= entry.tick && now - entry.tick > kPrefixCandidateCacheTtlMs) continue;
-    if (reading.rfind(entry.reading, 0) != 0) continue;
+    if (!reading.starts_with(entry.reading)) continue;
     if (entry.reading.size() > bestPrefixLen) {
       bestPrefixLen = entry.reading.size();
       bestIndex = i;
@@ -372,14 +375,16 @@ bool CSrfTip::TryApplyPrefixCandidatePlaceholder(const std::wstring& reading,
     meta.prefixPlaceholder = true;
   }
 
-  std::wstring line = L"request_id=" + std::to_wstring(requestId);
-  line += L", reading=";
-  line += ShortenForLog(reading, 24);
-  line += L", prefix=";
-  line += ShortenForLog(entry.reading, 24);
-  line += L", count=";
-  line += std::to_wstring(placeholderCandidates.size());
-  SrfTsfPerfLog(L"candidate-refresh.prefix-placeholder", line.c_str());
+  if (SrfTsfPerfLogEnabled()) {
+    std::wstring line = L"request_id=" + std::to_wstring(requestId);
+    line += L", reading=";
+    line += ShortenForLog(reading, 24);
+    line += L", prefix=";
+    line += ShortenForLog(entry.reading, 24);
+    line += L", count=";
+    line += std::to_wstring(placeholderCandidates.size());
+    SrfTsfPerfLog(L"candidate-refresh.prefix-placeholder", line.c_str());
+  }
 
   return ApplyCandidateRefreshResult(reading, std::move(placeholderCandidates),
                                      std::move(placeholderMeta), stateBefore,
@@ -415,19 +420,6 @@ void CSrfTip::RememberPrefixCandidateCache(const std::wstring& reading) {
   }
 }
 
-void CSrfTip::RebuildCandidateRows() {
-  m_candidateView.candidateRows.clear();
-  m_candidateView.candidateRows.reserve(m_candidateView.candidates.size());
-  for (size_t i = 0; i < m_candidateView.candidates.size(); ++i) {
-    CandidateRow row;
-    row.text = m_candidateView.candidates[i];
-    if (i < m_candidateView.candidateMeta.size()) {
-      row.meta = m_candidateView.candidateMeta[i];
-    }
-    m_candidateView.candidateRows.push_back(std::move(row));
-  }
-}
-
 bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
   CancelDeferredCandidateRefresh();
   const unsigned long long engineRequestId = SrfTip_NextLookupRequestId();
@@ -440,7 +432,6 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
   if (ShouldSuppressCandidatesForPrivacy()) {
     m_candidateView.candidates.clear();
     m_candidateView.candidateMeta.clear();
-    m_candidateView.candidateRows.clear();
     m_candidateView.candidatesReading.clear();
     m_candidateView.candidateHasMore = false;
     ResetCandidateFullLookupState();
@@ -470,14 +461,16 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
   const SrfFocusSnapshot focus = CaptureFocusSnapshot(context);
   InvalidateCandidatePageLayoutCache();
 
-  std::wstring beginLine = L"reading=" + ShortenForLog(reading);
-  beginLine += L", request_id=";
-  beginLine += std::to_wstring(serial);
-  beginLine += L", engine=";
-  beginLine += EngineStateName(stateBefore);
-  beginLine += L", focus=";
-  beginLine += FormatFocusSnapshotForLog(focus);
-  SrfTsfPerfLog(L"candidate-refresh.async-begin", beginLine.c_str());
+  if (SrfTsfPerfLogEnabled()) {
+    std::wstring beginLine = L"reading=" + ShortenForLog(reading);
+    beginLine += L", request_id=";
+    beginLine += std::to_wstring(serial);
+    beginLine += L", engine=";
+    beginLine += EngineStateName(stateBefore);
+    beginLine += L", focus=";
+    beginLine += FormatFocusSnapshotForLog(focus);
+    SrfTsfPerfLog(L"candidate-refresh.async-begin", beginLine.c_str());
+  }
 
   bool appliedCachedCandidates = false;
   bool skipAsyncLookupAfterCacheHit = false;
@@ -487,10 +480,12 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
     bool cachedHasMore = false;
     if (SrfTip_TryGetCachedLookupCandidates(reading, cachedCandidates, &cachedMeta,
                                             &cachedHasMore)) {
-      std::wstring cacheLine = L"request_id=" + std::to_wstring(serial);
-      cacheLine += L", count=";
-      cacheLine += std::to_wstring(cachedCandidates.size());
-      SrfTsfPerfLog(L"candidate-refresh.cache-hit", cacheLine.c_str());
+      if (SrfTsfPerfLogEnabled()) {
+        std::wstring cacheLine = L"request_id=" + std::to_wstring(serial);
+        cacheLine += L", count=";
+        cacheLine += std::to_wstring(cachedCandidates.size());
+        SrfTsfPerfLog(L"candidate-refresh.cache-hit", cacheLine.c_str());
+      }
       ApplyCandidateRefreshResult(reading, std::move(cachedCandidates), std::move(cachedMeta),
                                   stateBefore, SrfLookupCandidatesStatus::Ok, false, serial,
                                   cachedHasMore, false);
@@ -506,17 +501,19 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
     if (!canRetainExistingCandidates && stateBefore != SrfEngineState::Ready) {
       appliedCachedCandidates = TryApplyPrefixCandidatePlaceholder(reading, stateBefore, serial);
     } else {
-      std::wstring line = L"request_id=" + std::to_wstring(serial);
-      line += L", reading=";
-      line += ShortenForLog(reading, 24);
-      line += L", retained_count=";
-      line += std::to_wstring(m_candidateView.candidates.size());
-      line += L", candidatesReading=";
-      line += ShortenForLog(m_candidateView.candidatesReading, 24);
-      if (stateBefore == SrfEngineState::Ready) {
-        line += L", reason=engine_ready";
+      if (SrfTsfPerfLogEnabled()) {
+        std::wstring line = L"request_id=" + std::to_wstring(serial);
+        line += L", reading=";
+        line += ShortenForLog(reading, 24);
+        line += L", retained_count=";
+        line += std::to_wstring(m_candidateView.candidates.size());
+        line += L", candidatesReading=";
+        line += ShortenForLog(m_candidateView.candidatesReading, 24);
+        if (stateBefore == SrfEngineState::Ready) {
+          line += L", reason=engine_ready";
+        }
+        SrfTsfPerfLog(L"candidate-refresh.prefix-placeholder.skip", line.c_str());
       }
-      SrfTsfPerfLog(L"candidate-refresh.prefix-placeholder.skip", line.c_str());
     }
   }
 
@@ -541,24 +538,28 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
     }
     SyncStatusModel();
     if (deferCandidateUiUntilAsync) {
-      std::wstring line = L"request_id=" + std::to_wstring(serial);
-      line += L", reading=";
-      line += ShortenForLog(reading, 24);
-      line += L", count=";
-      line += std::to_wstring(m_candidateView.candidates.size());
-      line += L", candidatesReading=";
-      line += ShortenForLog(m_candidateView.candidatesReading, 24);
-      line += L", reason=await_async_ready";
-      SrfTsfPerfLog(L"candidate-refresh.defer-ui", line.c_str());
+      if (SrfTsfPerfLogEnabled()) {
+        std::wstring line = L"request_id=" + std::to_wstring(serial);
+        line += L", reading=";
+        line += ShortenForLog(reading, 24);
+        line += L", count=";
+        line += std::to_wstring(m_candidateView.candidates.size());
+        line += L", candidatesReading=";
+        line += ShortenForLog(m_candidateView.candidatesReading, 24);
+        line += L", reason=await_async_ready";
+        SrfTsfPerfLog(L"candidate-refresh.defer-ui", line.c_str());
+      }
     }
   }
 
   if (skipAsyncLookupAfterCacheHit) {
-    std::wstring line = L"request_id=" + std::to_wstring(serial);
-    line += L", reading_units=";
-    line += std::to_wstring(reading.size());
-    line += L", reason=cache_hit";
-    SrfTsfPerfLog(L"candidate-refresh.cache-skip-async", line.c_str());
+    if (SrfTsfPerfLogEnabled()) {
+      std::wstring line = L"request_id=" + std::to_wstring(serial);
+      line += L", reading_units=";
+      line += std::to_wstring(reading.size());
+      line += L", reason=cache_hit";
+      SrfTsfPerfLog(L"candidate-refresh.cache-skip-async", line.c_str());
+    }
     return true;
   }
 
@@ -586,8 +587,8 @@ bool CSrfTip::RefreshCandidatesAsync(bool fullResult) {
 }
 
 bool CSrfTip::CurrentCandidatesPartial() const {
-  for (const auto& row : m_candidateView.candidateRows) {
-    if (row.meta.partialResult) return true;
+  for (const auto& row : m_candidateView.VisibleMetadata()) {
+    if (row.partialResult) return true;
   }
   return false;
 }
@@ -669,7 +670,7 @@ bool CSrfTip::TryCommitPendingGameCandidate(TfEditCookie ec) {
   UINT actionKey = 0;
   if ((index < m_candidateView.candidateMeta.size() &&
        m_candidateView.candidateMeta[index].clipboardQuick) ||
-      m_candidateView.candidates[index].rfind(L"translate://", 0) == 0 ||
+      m_candidateView.candidates[index].starts_with(L"translate://") ||
       TryParseFunctionKeyToken(m_compositionState.reading, &actionKey))
     return false;
   CommitCandidate(ec, index);
@@ -709,21 +710,23 @@ void CSrfTip::SetCandidateViewState(SrfCandidateViewState state, const wchar_t* 
   m_candidateView.candidateViewState = state;
   m_candidateView.candidateViewStateSinceTick = now;
 
-  std::wstring line = L"old=";
-  line += stateName(oldState);
-  line += L", new=";
-  line += stateName(state);
-  line += L", reason=";
-  line += reason ? reason : L"(none)";
-  line += L", old_age_ms=";
-  line += std::to_wstring(ageMs);
-  line += L", count=";
-  line += std::to_wstring(m_candidateView.candidates.size());
-  line += L", reading=";
-  line += ShortenForLog(m_compositionState.reading, 24);
-  line += L", candidatesReading=";
-  line += ShortenForLog(m_candidateView.candidatesReading, 24);
-  SrfTsfPerfLog(L"candidate-view.state", line.c_str());
+  if (SrfTsfPerfLogEnabled()) {
+    std::wstring line = L"old=";
+    line += stateName(oldState);
+    line += L", new=";
+    line += stateName(state);
+    line += L", reason=";
+    line += reason ? reason : L"(none)";
+    line += L", old_age_ms=";
+    line += std::to_wstring(ageMs);
+    line += L", count=";
+    line += std::to_wstring(m_candidateView.candidates.size());
+    line += L", reading=";
+    line += ShortenForLog(m_compositionState.reading, 24);
+    line += L", candidatesReading=";
+    line += ShortenForLog(m_candidateView.candidatesReading, 24);
+    SrfTsfPerfLog(L"candidate-view.state", line.c_str());
+  }
 }
 
 bool IsRawAlphabeticReadingForCandidateFallback(const std::wstring& reading) {
@@ -881,30 +884,32 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
     MaybeNotifyEngineHealth();
     RebuildContextModel();
     SyncStatusModel();
-    std::wstring line = L"request_id=" + std::to_wstring(requestId);
-    line += L", reading=";
-    line += ShortenForLog(m_compositionState.reading);
-    line += L", count=";
-    line += std::to_wstring(m_candidateView.candidates.size());
-    line += L", next_count=";
-    line += std::to_wstring(nextCandidates.size());
-    line += L", retained_interim=1";
-    if (holdAsyncReadyPartial) {
-      line += L", reason=async_partial_ready";
+    if (SrfTsfPerfLogEnabled()) {
+      std::wstring line = L"request_id=" + std::to_wstring(requestId);
+      line += L", reading=";
+      line += ShortenForLog(m_compositionState.reading);
+      line += L", count=";
+      line += std::to_wstring(m_candidateView.candidates.size());
+      line += L", next_count=";
+      line += std::to_wstring(nextCandidates.size());
+      line += L", retained_interim=1";
+      if (holdAsyncReadyPartial) {
+        line += L", reason=async_partial_ready";
+      }
+      if (asyncResult) {
+        line += L", async=1";
+      }
+      if (m_candidateView.candidatesReading != m_compositionState.reading) {
+        line += L", retained_stale=1";
+      }
+      if (partialResult) {
+        line += L", partial=1";
+      }
+      if (prefixPlaceholder) {
+        line += L", prefix_placeholder=1";
+      }
+      SrfTsfPerfLog(L"candidate-refresh.end", line.c_str());
     }
-    if (asyncResult) {
-      line += L", async=1";
-    }
-    if (m_candidateView.candidatesReading != m_compositionState.reading) {
-      line += L", retained_stale=1";
-    }
-    if (partialResult) {
-      line += L", partial=1";
-    }
-    if (prefixPlaceholder) {
-      line += L", prefix_placeholder=1";
-    }
-    SrfTsfPerfLog(L"candidate-refresh.end", line.c_str());
 
     const bool awaitingQueuedAsyncLookup = prefixPlaceholder && !asyncResult;
     if (awaitingQueuedAsyncLookup) {
@@ -958,7 +963,6 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
     m_candidateView.candidateMeta = std::move(nextMeta);
     m_candidateView.candidatesReading =
         m_candidateView.candidates.empty() ? std::wstring() : m_compositionState.reading;
-    RebuildCandidateRows();
     InvalidateCandidatePageLayoutCache();
     // Prefetch long clipboard entries (clipboard://{id} placeholders) so the
     // commit path resolves from the local cache instead of a blocking pipe
@@ -968,8 +972,8 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
       const size_t metaCount =
           std::min(m_candidateView.candidates.size(), m_candidateView.candidateMeta.size());
       for (size_t i = 0; i < metaCount; ++i) {
-        if (m_candidateView.candidates[i].rfind(L"clipboard://", 0) != 0) continue;
-        const CandidateMetaParts& parts = m_candidateView.candidateRows[i].meta;
+        if (!m_candidateView.candidates[i].starts_with(L"clipboard://")) continue;
+        const CandidateMetaParts& parts = m_candidateView.candidateMeta[i];
         if (parts.clipboardQuick && !parts.clipboardId.empty()) {
           prefetchIds.push_back(parts.clipboardId);
         }
@@ -1037,7 +1041,7 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
     m_candidateView.partialCandidateInteractionVersion =
         m_candidateView.candidateInteractionVersion;
   }
-  if (!m_compositionState.reading.empty()) {
+  if (!m_compositionState.reading.empty() && SrfTsfPerfLogEnabled()) {
     std::wstring endLine = L"request_id=" + std::to_wstring(requestId);
     endLine += L", reading=";
     endLine += ShortenForLog(m_compositionState.reading);
@@ -1091,22 +1095,26 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
       (lookupEmptyForReading || m_candidateView.candidates.empty() || retainedPrevious ||
        usedFallbackCandidate || partialResult || transientLookup || hasMore)) {
     const SrfEngineState state = stateAfterLookup;
-    std::wstring detail = L"request_id=" + std::to_wstring(requestId);
-    detail += L", reading=";
-    detail += ShortenForLog(m_compositionState.reading);
-    detail += L", engine=";
-    detail += EngineStateName(state);
-    detail += L", lookup_status=";
-    detail += LookupCandidatesStatusName(lookupStatus);
-    if (retainedPrevious) detail += L", retained=1";
-    if (retainedStaleCandidates) detail += L", retained_stale=1";
-    if (usedFallbackCandidate) detail += L", fallback=1";
-    if (suppressedAlphabeticFallback) detail += L", raw_fallback_suppressed=1";
-    if (partialResult) detail += L", partial=1";
-    const std::wstring failure = SrfTip_GetEngineFailureDetail();
-    if (!failure.empty()) {
-      detail += L", failure=";
-      detail += ShortenForLog(failure, 96);
+    const bool logDetails = SrfTsfPerfLogEnabled();
+    std::wstring detail;
+    if (logDetails) {
+      detail = L"request_id=" + std::to_wstring(requestId);
+      detail += L", reading=";
+      detail += ShortenForLog(m_compositionState.reading);
+      detail += L", engine=";
+      detail += EngineStateName(state);
+      detail += L", lookup_status=";
+      detail += LookupCandidatesStatusName(lookupStatus);
+      if (retainedPrevious) detail += L", retained=1";
+      if (retainedStaleCandidates) detail += L", retained_stale=1";
+      if (usedFallbackCandidate) detail += L", fallback=1";
+      if (suppressedAlphabeticFallback) detail += L", raw_fallback_suppressed=1";
+      if (partialResult) detail += L", partial=1";
+      const std::wstring failure = SrfTip_GetEngineFailureDetail();
+      if (!failure.empty()) {
+        detail += L", failure=";
+        detail += ShortenForLog(failure, 96);
+      }
     }
     const size_t visibleCandidateTarget =
         m_uiStyle.candidateHorizontal
@@ -1134,20 +1142,20 @@ bool CSrfTip::ApplyCandidateRefreshResult(const std::wstring& reading,
                           (state == SrfEngineState::Failed && m_config.engine.retryOnFailure);
     const bool awaitingQueuedAsyncLookup = prefixPlaceholder && !asyncResult;
     if (awaitingQueuedAsyncLookup) {
-      detail += L", retry=await_async";
+      if (logDetails) detail += L", retry=await_async";
     } else if (incompleteFirstPage) {
-      detail += L", retry=full_result";
+      if (logDetails) detail += L", retry=full_result";
       RefreshCandidatesAsync(true);
     } else if (retryNow) {
-      detail += L", retry=scheduled";
+      if (logDetails) detail += L", retry=scheduled";
       ScheduleDeferredCandidateRefresh();
     } else if (retryIdle) {
-      detail += L", retry=idle_scheduled";
+      if (logDetails) detail += L", retry=idle_scheduled";
       ScheduleDeferredCandidateRefresh(kDeferredCandidateIdleRetryMs);
     } else {
-      detail += L", retry=skipped";
+      if (logDetails) detail += L", retry=skipped";
     }
-    SrfTsfPerfLog(L"candidate-refresh.empty", detail.c_str());
+    if (logDetails) SrfTsfPerfLog(L"candidate-refresh.empty", detail.c_str());
   }
   return !retainedPrevious &&
          (!unchangedCandidates || m_candidateView.candPage != priorCandidatePage ||
@@ -1191,7 +1199,6 @@ void CSrfTip::ApplyAsyncCandidateResult(TfEditCookie ec) {
   if (ShouldSuppressCandidatesForPrivacy()) {
     m_candidateView.candidates.clear();
     m_candidateView.candidateMeta.clear();
-    m_candidateView.candidateRows.clear();
     m_candidateView.candidatesReading.clear();
     m_candidateView.candidateHasMore = false;
     ResetCandidateFullLookupState();
@@ -1219,21 +1226,23 @@ void CSrfTip::ApplyAsyncCandidateResult(TfEditCookie ec) {
         SetCandidateViewState(SrfCandidateViewState::Pending, L"async-drop-pending");
       }
     }
-    std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
-    line += L", request_id=";
-    line += std::to_wstring(serial);
-    line += L", currentSerial=";
-    line += std::to_wstring(currentSerial);
-    line += L", current_reading_units=";
-    line += std::to_wstring(m_compositionState.reading.size());
-    if (serial != currentSerial) {
-      line += L", reason=serial";
-    } else if (reading != m_compositionState.reading) {
-      line += L", reason=reading";
-    } else {
-      line += L", reason=empty_current";
+    if (SrfTsfPerfLogEnabled()) {
+      std::wstring line = L"reading_units=" + std::to_wstring(reading.size());
+      line += L", request_id=";
+      line += std::to_wstring(serial);
+      line += L", currentSerial=";
+      line += std::to_wstring(currentSerial);
+      line += L", current_reading_units=";
+      line += std::to_wstring(m_compositionState.reading.size());
+      if (serial != currentSerial) {
+        line += L", reason=serial";
+      } else if (reading != m_compositionState.reading) {
+        line += L", reason=reading";
+      } else {
+        line += L", reason=empty_current";
+      }
+      SrfTsfPerfLog(L"candidate-refresh.async-drop", line.c_str());
     }
-    SrfTsfPerfLog(L"candidate-refresh.async-drop", line.c_str());
     return;
   }
 
@@ -1247,16 +1256,18 @@ void CSrfTip::ApplyAsyncCandidateResult(TfEditCookie ec) {
     } else if (m_candidateView.candidates.empty() && !m_compositionState.reading.empty()) {
       SetCandidateViewState(SrfCandidateViewState::Pending, L"async-drop-focus");
     }
-    std::wstring line = L"request_id=" + std::to_wstring(serial);
-    line += L", reading_units=";
-    line += std::to_wstring(reading.size());
-    line += L", requested=";
-    line += FormatFocusSnapshotForLog(focus);
-    line += L", current=";
-    line += FormatFocusSnapshotForLog(CaptureFocusSnapshot(
-        m_compositionState.pCompositionContext ? m_compositionState.pCompositionContext
-                                               : m_pFocusContext));
-    SrfTsfPerfLog(L"candidate-refresh.async-drop-focus", line.c_str());
+    if (SrfTsfPerfLogEnabled()) {
+      std::wstring line = L"request_id=" + std::to_wstring(serial);
+      line += L", reading_units=";
+      line += std::to_wstring(reading.size());
+      line += L", requested=";
+      line += FormatFocusSnapshotForLog(focus);
+      line += L", current=";
+      line += FormatFocusSnapshotForLog(CaptureFocusSnapshot(
+          m_compositionState.pCompositionContext ? m_compositionState.pCompositionContext
+                                                 : m_pFocusContext));
+      SrfTsfPerfLog(L"candidate-refresh.async-drop-focus", line.c_str());
+    }
     return;
   }
 
@@ -1308,8 +1319,8 @@ std::vector<std::wstring> CSrfTip::CandidateBarModeTags() const {
   if (m_gameChat.chatActive && EffectiveGameStatusIndicator())
     return {SrfGameFieldModeLabel(m_gameChat.activeFieldProfile)};
   if (CurrentCandidatesClipboardQuickMode()) {
-    for (const auto& row : m_candidateView.candidateRows) {
-      if (!row.meta.clipboardFilter.empty()) return {row.meta.clipboardFilter};
+    for (const auto& row : m_candidateView.VisibleMetadata()) {
+      if (!row.clipboardFilter.empty()) return {row.clipboardFilter};
     }
     return {};
   }
@@ -1342,8 +1353,8 @@ std::vector<std::wstring> CSrfTip::CandidateBarModeTags() const {
 std::wstring CSrfTip::FormatCandidateDisplayText(size_t index) const {
   if (index >= m_candidateView.candidates.size()) return {};
 
-  const CandidateMetaParts* meta = index < m_candidateView.candidateRows.size()
-                                       ? &m_candidateView.candidateRows[index].meta
+  const CandidateMetaParts* meta = index < m_candidateView.VisibleMetadata().size()
+                                       ? &m_candidateView.candidateMeta[index]
                                        : nullptr;
   std::wstring text =
       !meta || meta->display.empty() ? m_candidateView.candidates[index] : meta->display;
@@ -1357,15 +1368,14 @@ const std::vector<std::wstring>& CSrfTip::BuildCandidateDisplayItems() const {
   if (m_candidateDisplayItemsCacheValid) return m_candidateDisplayItemsCache;
   m_candidateDisplayItemsCache.clear();
   m_candidateDisplayItemsCache.reserve(m_candidateView.candidates.size());
-  const SrfUIStyle style = EffectiveCandidateUiStyle();
+  SrfUIStyle quietStyle = EffectiveCandidateUiStyle();
+  quietStyle.showCandidateSource = false;
   for (size_t i = 0; i < m_candidateView.candidates.size(); ++i) {
     const CandidateMetaParts* meta =
-        i < m_candidateView.candidateRows.size() ? &m_candidateView.candidateRows[i].meta : nullptr;
+        i < m_candidateView.VisibleMetadata().size() ? &m_candidateView.candidateMeta[i] : nullptr;
     std::wstring text =
         !meta || meta->display.empty() ? m_candidateView.candidates[i] : meta->display;
     // 来源图标仅跟随当前候选显示；纠错提示仍需覆盖全部候选，避免失去语义。
-    SrfUIStyle quietStyle = style;
-    quietStyle.showCandidateSource = false;
     if (meta) PrefixCandidateDisplayText(&text, *meta, quietStyle);
     m_candidateDisplayItemsCache.push_back(std::move(text));
   }
@@ -1374,8 +1384,8 @@ const std::vector<std::wstring>& CSrfTip::BuildCandidateDisplayItems() const {
 }
 
 bool CSrfTip::CurrentCandidatesForceVerticalLayout() const {
-  for (const auto& row : m_candidateView.candidateRows) {
-    if (row.meta.forceVerticalLayout) return true;
+  for (const auto& row : m_candidateView.VisibleMetadata()) {
+    if (row.forceVerticalLayout) return true;
   }
   return false;
 }
@@ -1384,27 +1394,27 @@ bool CSrfTip::CurrentCandidatesClipboardQuickMode() const {
   UINT page = 0;
   std::wstring filter;
   if (ParseClipboardQuickReading(m_compositionState.reading, &page, &filter)) return true;
-  for (const auto& row : m_candidateView.candidateRows) {
-    if (row.meta.clipboardQuick) return true;
+  for (const auto& row : m_candidateView.VisibleMetadata()) {
+    if (row.clipboardQuick) return true;
   }
   return false;
 }
 
 bool CSrfTip::IsClipboardQuickCandidate(size_t idx) const {
-  return idx < m_candidateView.candidateRows.size() &&
-         m_candidateView.candidateRows[idx].meta.clipboardQuick;
+  return idx < m_candidateView.VisibleMetadata().size() &&
+         m_candidateView.candidateMeta[idx].clipboardQuick;
 }
 
 bool CSrfTip::IsClipboardCandidatePinned(size_t idx) const {
-  return idx < m_candidateView.candidateRows.size() &&
-         m_candidateView.candidateRows[idx].meta.clipboardPinned;
+  return idx < m_candidateView.VisibleMetadata().size() &&
+         m_candidateView.candidateMeta[idx].clipboardPinned;
 }
 
 bool CSrfTip::ClipboardCandidatePageInfo(size_t idx, UINT* page, UINT* pages) const {
-  if (!page || !pages || idx >= m_candidateView.candidateRows.size()) {
+  if (!page || !pages || idx >= m_candidateView.VisibleMetadata().size()) {
     return false;
   }
-  const CandidateMetaParts& meta = m_candidateView.candidateRows[idx].meta;
+  const CandidateMetaParts& meta = m_candidateView.candidateMeta[idx];
   if (!meta.clipboardQuick) return false;
   *page = meta.clipboardPage;
   *pages = std::max(1u, meta.clipboardPages);

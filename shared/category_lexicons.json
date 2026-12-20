@@ -298,15 +298,15 @@
       "group": "地区词库 · 杭州",
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
-      "rows": 1674,
-      "sha256": "d25dff05184d6e13de4add09ac66a66a34f59dcc068404eacb85278e518c5f5b",
+      "rows": 1695,
+      "sha256": "ad94ad2515566f9615377fdd0a6a6f6212c0e7effb1182d3987c2e3273ce67f7",
       "score_min": 175,
       "score_max": 6200,
       "score_tiers": {
         "7500-10000": 0,
         "5000-7499": 96,
         "2500-4999": 1089,
-        "100-2499": 489,
+        "100-2499": 510,
         "1-99": 0
       }
     },
@@ -636,6 +636,6 @@
     }
   ],
   "category_count": 27,
-  "category_rows": 213336,
+  "category_rows": 213357,
   "default_enabled_count": 13
 }

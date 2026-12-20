@@ -25,7 +25,7 @@ bool IsUnicodeFallbackApp(const std::wstring& appName) {
   if (appName.empty()) return false;
   const std::wstring key = UnicodeFallbackAppKey(appName);
   std::lock_guard<std::mutex> lock(g_unicodeFallbackAppsMutex);
-  return g_unicodeFallbackApps.find(key) != g_unicodeFallbackApps.end();
+  return g_unicodeFallbackApps.contains(key);
 }
 
 void MarkUnicodeFallbackApp(const std::wstring& appName) {
@@ -733,7 +733,7 @@ void MaybeInsertPredictedPhraseCandidates(const std::wstring& reading,
     for (const auto& rest : restCandidates) {
       if (rest.empty()) continue;
       const std::wstring combined = first + rest;
-      if (existing.find(combined) != existing.end()) continue;
+      if (existing.contains(combined)) continue;
       if (!predictedSet.insert(combined).second) continue;
       predictedTexts.push_back(combined);
       predictedMeta.emplace_back();

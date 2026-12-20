@@ -333,6 +333,25 @@ impl OcrTextFormat {
         Self::Table,
     ];
 
+    fn from_config(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "original" => Self::Original,
+            "paragraphs" => Self::Paragraphs,
+            "table" => Self::Table,
+            _ => Self::Continuous,
+        }
+    }
+
+    fn as_config(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Continuous => "continuous",
+            Self::Paragraphs => "paragraphs",
+            Self::Table => "table",
+            Self::Custom => "continuous",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Original => "原始文本",
@@ -340,6 +359,39 @@ impl OcrTextFormat {
             Self::Paragraphs => "保留段落",
             Self::Table => "表格",
             Self::Custom => "手动编辑",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OcrSpaceMode {
+    None,
+    Normalize,
+    Remove,
+}
+
+impl OcrSpaceMode {
+    fn from_config(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "normalize" => Self::Normalize,
+            "remove" => Self::Remove,
+            _ => Self::None,
+        }
+    }
+
+    fn as_config(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Normalize => "normalize",
+            Self::Remove => "remove",
+        }
+    }
+
+    fn apply(self, text: &str) -> String {
+        match self {
+            Self::None => text.to_string(),
+            Self::Normalize => normalize_spaces(text),
+            Self::Remove => remove_spaces(text),
         }
     }
 }
@@ -418,7 +470,8 @@ struct OcrApp {
     original_text: String,
     ocr_lines: Vec<OcrReviewLine>,
     text_format: OcrTextFormat,
-    undo_state: Option<(String, OcrTextFormat)>,
+    space_mode: OcrSpaceMode,
+    undo_state: Option<(String, OcrTextFormat, OcrSpaceMode)>,
     last_saved_text: String,
     review_lines: Vec<OcrReviewLine>,
     review_preview: Option<TextureHandle>,
@@ -498,7 +551,8 @@ impl OcrApp {
             text: String::new(),
             original_text: String::new(),
             ocr_lines: Vec::new(),
-            text_format: OcrTextFormat::Continuous,
+            text_format: OcrTextFormat::from_config(&tool_prefs::ocr_text_format()),
+            space_mode: OcrSpaceMode::from_config(&tool_prefs::ocr_space_mode()),
             undo_state: None,
             last_saved_text: String::new(),
             status: "正在截取目标窗口...".to_string(),
@@ -636,6 +690,8 @@ impl OcrApp {
         if self.hidden_since.take().is_some() {
             self.language = OcrLanguageMode::from_config(&tool_prefs::ocr_language());
             self.profile = ocr_speed_profile();
+            self.text_format = OcrTextFormat::from_config(&tool_prefs::ocr_text_format());
+            self.space_mode = OcrSpaceMode::from_config(&tool_prefs::ocr_space_mode());
         }
         if let Some(image) = request.image {
             // A screenshot handoff does not go through `start_capture`, so an
@@ -1009,7 +1065,7 @@ impl OcrApp {
         self.ocr_lines = result.lines;
         self.undo_state = None;
         if self.text_format == OcrTextFormat::Custom {
-            self.text_format = OcrTextFormat::Continuous;
+            self.text_format = OcrTextFormat::from_config(&tool_prefs::ocr_text_format());
         }
         self.text = self.formatted_original(self.text_format);
         self.last_saved_text.clear();
@@ -1067,21 +1123,23 @@ impl OcrApp {
     }
 
     fn formatted_original(&self, format: OcrTextFormat) -> String {
-        match format {
+        let base = match format {
             OcrTextFormat::Original => self.original_text.clone(),
             OcrTextFormat::Continuous => remove_line_breaks_smart(&self.original_text),
             OcrTextFormat::Paragraphs => keep_paragraphs_smart(&self.original_text),
             OcrTextFormat::Table => table_mode_with_positions(&self.original_text, &self.ocr_lines),
-            OcrTextFormat::Custom => self.text.clone(),
-        }
+            OcrTextFormat::Custom => return self.text.clone(),
+        };
+        self.space_mode.apply(&base)
     }
 
     fn apply_text_format(&mut self, format: OcrTextFormat) {
         if self.text_format == format || self.original_text.is_empty() {
             return;
         }
-        self.undo_state = Some((self.text.clone(), self.text_format));
+        self.undo_state = Some((self.text.clone(), self.text_format, self.space_mode));
         self.text_format = format;
+        let _ = tool_prefs::set_ocr_preference("text_format", format.as_config());
         self.text = self.formatted_original(format);
         self.focus_result_once = true;
         self.status = if format == OcrTextFormat::Table && !self.text.contains('\t') {
@@ -1089,6 +1147,28 @@ impl OcrApp {
         } else {
             format!("已按“{}”整理，可撤销或恢复原文。", format.label())
         };
+    }
+
+    fn apply_space_mode(&mut self, mode: OcrSpaceMode, status: &str) {
+        let previous_space_mode = self.space_mode;
+        self.space_mode = mode;
+        let _ = tool_prefs::set_ocr_preference("space_mode", mode.as_config());
+        let transformed = if self.text_format != OcrTextFormat::Custom {
+            self.formatted_original(self.text_format)
+        } else {
+            mode.apply(&self.text)
+        };
+        if transformed == self.text {
+            self.status = format!("{status}（已记忆）");
+            return;
+        }
+        self.undo_state = Some((
+            std::mem::replace(&mut self.text, transformed),
+            self.text_format,
+            previous_space_mode,
+        ));
+        self.focus_result_once = true;
+        self.status = format!("{status}（已记忆）");
     }
 
     fn apply_text_transform(&mut self, transformed: String, status: &str) {
@@ -1099,6 +1179,7 @@ impl OcrApp {
         self.undo_state = Some((
             std::mem::replace(&mut self.text, transformed),
             self.text_format,
+            self.space_mode,
         ));
         self.text_format = OcrTextFormat::Custom;
         self.focus_result_once = true;
@@ -1704,7 +1785,8 @@ impl OcrApp {
                     {
                         let accepted = line.clone();
                         let accepted_text = accepted.text.trim().to_string();
-                        self.undo_state = Some((self.text.clone(), self.text_format));
+                        self.undo_state =
+                            Some((self.text.clone(), self.text_format, self.space_mode));
                         if !self.text.is_empty() && self.text_format != OcrTextFormat::Continuous {
                             self.text.push('\n');
                         }
@@ -1790,9 +1872,10 @@ impl OcrApp {
                     )
                     .clicked()
                 {
-                    if let Some((previous, format)) = self.undo_state.take() {
+                    if let Some((previous, format, space_mode)) = self.undo_state.take() {
                         self.text = previous;
                         self.text_format = format;
+                        self.space_mode = space_mode;
                         self.focus_result_once = true;
                         self.status = "已撤销上一次整理。".to_string();
                     }
@@ -1806,24 +1889,54 @@ impl OcrApp {
                     )
                     .clicked()
                 {
-                    self.undo_state = Some((self.text.clone(), self.text_format));
+                    self.undo_state = Some((self.text.clone(), self.text_format, self.space_mode));
                     self.text = self.original_text.clone();
                     self.text_format = OcrTextFormat::Original;
+                    self.space_mode = OcrSpaceMode::None;
+                    let _ = tool_prefs::set_ocr_preference(
+                        "text_format",
+                        OcrTextFormat::Original.as_config(),
+                    );
+                    let _ = tool_prefs::set_ocr_preference(
+                        "space_mode",
+                        OcrSpaceMode::None.as_config(),
+                    );
                     self.focus_result_once = true;
                     self.status = "已恢复未经整理的 OCR 原文。".to_string();
                 }
                 ui.add_enabled_ui(can_edit_text, |ui| {
                     ui.menu_button("更多", |ui| {
-                        if ui.button("清理多余空格").clicked() {
-                            let transformed = normalize_spaces(&self.text);
-                            self.apply_text_transform(transformed, "已清理多余空格。");
+                        if ui
+                            .selectable_label(self.space_mode == OcrSpaceMode::None, "保留原始空格")
+                            .clicked()
+                        {
+                            self.apply_space_mode(OcrSpaceMode::None, "已恢复保留原始空格。");
                             ui.close_menu();
                         }
-                        if ui.button("删除所有横向空格").clicked() {
-                            let transformed = remove_spaces(&self.text);
-                            self.apply_text_transform(transformed, "已删除所有横向空格，可撤销。");
+                        if ui
+                            .selectable_label(
+                                self.space_mode == OcrSpaceMode::Normalize,
+                                "清理多余空格",
+                            )
+                            .clicked()
+                        {
+                            self.apply_space_mode(OcrSpaceMode::Normalize, "已清理多余空格。");
                             ui.close_menu();
                         }
+                        if ui
+                            .selectable_label(
+                                self.space_mode == OcrSpaceMode::Remove,
+                                "删除所有横向空格",
+                            )
+                            .clicked()
+                        {
+                            self.apply_space_mode(
+                                OcrSpaceMode::Remove,
+                                "已删除所有横向空格，可撤销。",
+                            );
+                            ui.close_menu();
+                        }
+                        ui.separator();
                         if ui.button("转换为 Markdown 表格").clicked() {
                             let table = table_mode_with_positions(&self.text, &self.ocr_lines);
                             let transformed = table_to_markdown(&table);

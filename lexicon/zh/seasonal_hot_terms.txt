@@ -1,4 +1,4 @@
-# 阶段性网络热词 319 条（温和权重，按季度复审归档）
+# 阶段性网络热词 519 条（温和权重，按季度复审归档）
 # Source: data_sources/kaixin/seasonal_hot_terms.tsv; scripts/lexicon_quality.py --apply
 # 词语<TAB>全拼<TAB>人工排序分数（1—10000）；不代表实测用户词频。
 不烧心	bu shao xin	4800
@@ -51,16 +51,29 @@
 闪身步	shan shen bu	4800
 预制人生	yu zhi ren sheng	4800
 一切都在变好	yi qie dou zai bian hao	4600
+一微一抖一红果	yi wei yi dou yi hong guo	4600
+一穿四	yi chuan si	4600
+万物皆可厉娜	wan wu jie ke li na	4600
 万物皆可搭子	wan wu jie ke da zi	4600
 万物皆可盘	wan wu jie ke pan	4600
 三伏天晒背	san fu tian shai bei	4600
 上班穿搭	shang ban chuan da	4600
 下班变身	xia ban bian shen	4600
+下班大赦	xia ban da she	4600
 下班搭子	xia ban da zi	4600
+不吃压力	bu chi ya li	4600
+不小心惹了上帝	bu xiao xin re le shang di	4600
+不舒服文学	bu shu fu wen xue	4600
 不被定义	bu bei ding yi	4600
 与自己和解	yu zi ji he jie	4600
+世一上	shi yi shang	4600
 世界是个草台班子	shi jie shi ge cao tai ban zi	4600
+丝瓜汤文学	si gua tang wen xue	4600
+严肃品鉴	yan su pin jian	4600
+中国人会飞	zhong guo ren hui fei	4600
+中国购物开箱	zhong guo gou wu kai xiang	4600
 中式养生水	zhong shi yang sheng shui	4600
+中式板前	zhong shi ban qian	4600
 中式血脉觉醒	zhong shi xue mai jue xing	4600
 主打听劝	zhu da ting quan	4600
 主打陪伴	zhu da pei ban	4600
@@ -74,6 +87,7 @@
 互联网嘴替	hu lian wang zui ti	4600
 人夫感	ren fu gan	4600
 人机感	ren ji gan	4600
+人生奥尔良时期	ren sheng ao er liang shi qi	4600
 人生旷野	ren sheng kuang ye	4600
 人生照片	ren sheng zhao pian	4600
 人间清醒语录	ren jian qing xing yu lu	4600
@@ -86,67 +100,125 @@
 今日份穿搭	jin ri fen chuan da	4600
 今日份美食	jin ri fen mei shi	4600
 今日份运动	jin ri fen yun dong	4600
+从夯到拉	cong hang dao la	4600
+付费上班	fu fei shang ban	4600
 仪式感拉满	yi shi gan la man	4600
+休息羞耻症	xiu xi xiu chi zheng	4600
+会议超度	hui yi chao du	4600
+低山臭水遇知音	di shan chou shui yu zhi yin	4600
+低模人生	di mo ren sheng	4600
 低欲望生活	di yu wang sheng huo	4600
+低电量人生	di dian liang ren sheng	4600
 低能量人群	di neng liang ren qun	4600
+你已急哭	ni yi ji ku	4600
 保温杯泡枸杞	bao wen bei pao gou qi	4600
 偷偷努力	tou tou nu li	4600
 偷感	tou gan	4600
 偷感很重	tou gan hen zhong	4600
 允许一切发生	yun xu yi qie fa sheng	4600
 先爱自己	xian ai zi ji	4600
+入冬九件套	ru dong jiu jian tao	4600
 八段锦打卡	ba duan jin da ka	4600
+公厕文学	gong ce wen xue	4600
 关机模式	guan ji mo shi	4600
 养生血脉觉醒	yang sheng xue mai jue xing	4600
 内心丰盈	nei xin feng ying	4600
 内耗体质	nei hao ti zhi	4600
+冻门	dong men	4600
+减肥避谶	jian fei bi chen	4600
+凑企鹅	cou qi e	4600
 凑单攻略	cou dan gong lve	4600
 出片率	chu pian lv	4600
+分币不掏	fen bi bu tao	4600
+刚刚已定	gang gang yi ding	4600
+初雪苹果糖	chu xue ping guo tang	4600
+别太荒谬	bie tai huang miu	4600
+前额叶友好	qian e ye you hao	4600
+前额叶受损	qian e ye shou sun	4600
+力不从薪	li bu cong xin	4600
+功夫小猫	gong fu xiao mao	4600
 功德减一	gong de jian yi	4600
 功德加一	gong de jia yi	4600
 勿扰模式	wu rao mo shi	4600
+北京到底有谁在	bei jing dao di you shei zai	4600
+千薪万苦	qian xin wan ku	4600
 午休搭子	wu xiu da zi	4600
 南方小土豆	nan fang xiao tu dou	4600
 原生松弛感	yuan sheng song chi gan	4600
 去班味	qu ban wei	4600
 去除班味	qu chu ban wei	4600
+友无能	you wu neng	4600
 反内耗	fan nei hao	4600
 反向消费	fan xiang xiao fei	4600
 反向画饼	fan xiang hua bing	4600
+反向育儿	fan xiang yu er	4600
+反特种兵旅游	fan te zhong bing lv you	4600
+发疯可耻但有用	fa feng ke chi dan you yong	4600
 取悦自己	qu yue zi ji	4600
+叠甲	die jia	4600
+古早监控	gu zao jian kong	4600
+司凤音乐	si feng yin yue	4600
+叹气要往上叹	tan qi yao wang shang tan	4600
+吃商	chi shang	4600
+含金量还在上升	han jin liang hai zai shang sheng	4600
 听劝体	ting quan ti	4600
 周末模式	zhou mo mo shi	4600
 周末碎片	zhou mo sui pian	4600
+命运你假糍粑	ming yun ni jia ci ba	4600
 和自己和解	he zi ji he jie	4600
+咕咕嘎嘎	gu gu ga ga	4600
 咖啡续命	ka fei xu ming	4600
 咖啡自由	ka fei zi you	4600
+哄自己上班	hong zi ji shang ban	4600
+哭哭马	ku ku ma	4600
 嘴替上线	zui ti shang xian	4600
 固体杨枝甘露	gu ti yang zhi gan lu	4600
 在职休假	zai zhi xiu jia	4600
 地理套利	di li tao li	4600
+外卖三国杀	wai mai san guo sha	4600
 外卖自由	wai mai zi you	4600
 多巴胺分泌	duo ba an fen mi	4600
+大厂公务员	da chang gong wu yuan	4600
 大圣归来	da sheng gui lai	4600
+大忧郁时代	da you yu shi dai	4600
+大牙膏时代	da ya gao shi dai	4600
 大理旅居	da li lv ju	4600
+大结果	da jie guo	4600
+大绷住时代	da beng zhu shi dai	4600
+大走理论	da zou li lun	4600
 天命人	tian ming ren	4600
 天选打工人	tian xuan da gong ren	4600
 太抽象了	tai chou xiang le	4600
+夯爆了	hang bao le	4600
+奔县	ben xian	4600
+奥德赛时期	ao de sai shi qi	4600
+奶皮子糖葫芦	nai pi zi tang hu lu	4600
 奶皮子酸奶	nai pi zi suan nai	4600
 奶茶续命	nai cha xu ming	4600
 奶茶自由	nai cha zi you	4600
+奶蛙	nai wa	4600
 好事即将发生	hao shi ji jiang fa sheng	4600
 好好爱自己	hao hao ai zi ji	4600
 好运正在派送	hao yun zheng zai pai song	4600
 妈生感	ma sheng gan	4600
+妙脆角小猫	miao cui jiao xiao mao	4600
 威海旅居	wei hai lv ju	4600
 安全感爆棚	an quan gan bao peng	4600
 宝宝巴士	bao bao ba shi	4600
+小功告成	xiao gong gao cheng	4600
+小字成语	xiao zi cheng yu	4600
 小孩哥	xiao hai ge	4600
 小孩姐	xiao hai jie	4600
+小年痴呆症	xiao nian chi dai zheng	4600
+小漂亮饭	xiao piao liang fan	4600
+小狗嘴筒子定律	xiao gou zui tong zi ding lv	4600
 小砂糖橘	xiao sha tang ju	4600
 小确幸	xiao que xing	4600
 尔滨	er bin	4600
+山姆签证文学	shan mu qian zheng wen xue	4600
 山西古建	shan xi gu jian	4600
+工伤银行	gong shang yin hang	4600
+工位主理人	gong wei zhu li ren	4600
 工位养生	gong wei yang sheng	4600
 工位搭子	gong wei da zi	4600
 工位改造	gong wei gai zao	4600
@@ -160,59 +232,100 @@
 干饭搭子	gan fan da zi	4600
 平替天花板	ping ti tian hua ban	4600
 幸福感爆棚	xing fu gan bao peng	4600
+幸福者退让	xing fu zhe tui rang	4600
+废废已废废	fei fei yi fei fei	4600
 开机模式	kai ji mo shi	4600
+张万森下机器人	zhang wan sen xia ji qi ren	4600
+强制离场时刻	qiang zhi li chang shi ke	4600
+彩椒理论	cai jiao li lun	4600
 待机模式	dai ji mo shi	4600
 微微发疯	wei wei fa feng	4600
 微疯	wei feng	4600
 心中有爱	xin zhong you ai	4600
 心想事成呀	xin xiang shi cheng ya	4600
+忘情牛肉面	wang qing niu rou mian	4600
 忠于自己	zhong yu zi ji	4600
+恋秋综合症	lian qiu zong he zheng	4600
 恶心穿搭	e xin chuan da	4600
 悄悄变优秀	qiao qiao bian you xiu	4600
 悟空效应	wu kong xiao ying	4600
+情价比	qing jia bi	4600
 情绪价值拉满	qing xu jia zhi la man	4600
+情绪冷漠症	qing xu leng mo zheng	4600
 情绪片	qing xu pian	4600
+情绪留白	qing xu liu bai	4600
+情绪省电	qing xu sheng dian	4600
 情绪稳定剂	qing xu wen ding ji	4600
 情绪自洽	qing xu zi qia	4600
 惊艳所有人	jing yan suo you ren	4600
 意念回复	yi nian hui fu	4600
+慌啥子嘛	huang sha zi ma	4600
 慢慢变好	man man bian hao	4600
+我会稳稳接住你	wo hui wen wen jie zhu ni	4600
+我家猫会后空翻	wo jia mao hui hou kong fan	4600
+我的身材很曼妙	wo de shen cai hen man miao	4600
+我的麦炸吗	wo de mai zha ma	4600
+我累铜泥丸	wo lei tong ni wan	4600
+我要验牌	wo yao yan pai	4600
+我超威	wo chao wei	4600
+手搓	shou cuo	4600
+手搓经济	shou cuo jing ji	4600
+托举式浪漫	tuo ju shi lang man	4600
+技能度假	ji neng du jia	4600
 抠门经济学	kou men jing ji xue	4600
+抽象力	chou xiang li	4600
 抽象艺术	chou xiang yi shu	4600
 拍八虚	pai ba xu	4600
 拒绝标签	ju jue biao qian	4600
 拒绝画饼	ju jue hua bing	4600
 拔草贴	ba cao tie	4600
+拼豆	pin dou	4600
+挖呀挖呀挖	wa ya wa ya wa	4600
 接住泼天富贵	jie zhu po tian fu gui	4600
 接好运	jie hao yun	4600
 提前退休	ti qian tui xiu	4600
+搜打撤	sou da che	4600
+摸鱼假释	mo yu jia shi	4600
 摸鱼学	mo yu xue	4600
 放假模式	fang jia mo shi	4600
+放生蒜苔	fang sheng suan tai	4600
 数字游民社区	shu zi you min she qu	4600
 敲电子木鱼	qiao dian zi mu yu	4600
 整顿职场	zheng dun zhi chang	4600
+文旅落地签	wen lv luo di qian	4600
+文盲猫	wen mang mao	4600
+斩杀线	zhan sha xian	4600
+新大众文艺	xin da zhong wen yi	4600
 旅游特种兵	lv you te zhong bing	4600
+无痛上班	wu tong shang ban	4600
 日常碎碎念	ri chang sui sui nian	4600
 早八穿搭	zao ba chuan da	4600
 早咖晚酒	zao ka wan jiu	4600
 早茶晚酒	zao cha wan jiu	4600
 时间自由	shi jian zi you	4600
+旷野文学	kuang ye wen xue	4600
 旷野而非轨道	kuang ye er fei gui dao	4600
 显眼包上线	xian yan bao shang xian	4600
 晒背养生	shai bei yang sheng	4600
 景德镇旅居	jing de zhen lv ju	4600
 智性恋	zhi xing lian	4600
+曾毅回复法	zeng yi hui fu fa	4600
 有效摸鱼	you xiao mo yu	4600
 朋克养生	peng ke yang sheng	4600
+朕的班要加了	zhen de ban yao jia le	4600
 未来闪闪发光	wei lai shan shan fa guang	4600
 松弛感拉满	song chi gan la man	4600
 松弛感穿搭	song chi gan chuan da	4600
 极简主义者	ji jian zhu yi zhe	4600
 格雷系	ge lei xi	4600
 榴莲自由	liu lian zi you	4600
+橘手之捞	ju shou zhi lao	4600
+死了么	si le me	4600
 比价达人	bi jia da ren	4600
+比比拉布	bi bi la bu	4600
 氛围感大片	fen wei gan da pian	4600
 氛围感拉满	fen wei gan la man	4600
+水泥麻辣烫	shui ni ma la tang	4600
 水灵灵地	shui ling ling de	4600
 求放过	qiu fang guo	4600
 沉浸式做饭	chen jin shi zuo fan	4600
@@ -226,57 +339,99 @@
 治愈系	zhi yu xi	4600
 泡脚养生	pao jiao yang sheng	4600
 泼天富贵	po tian fu gui	4600
+洲同学	zhou tong xue	4600
 活人微死	huo ren wei si	4600
 浓人	nong ren	4600
+消费审批	xiao fei shen pi	4600
+液体蛋糕	ye ti dan gao	4600
 淡人	dan ren	4600
 淡学	dan xue	4600
 淡淡的死感	dan dan de si gan	4600
 淡淡的疯感	dan dan de feng gan	4600
 清澈的愚蠢	qing che de yu chun	4600
+溏心蛋社交	tang xin dan she jiao	4600
 满足感爆棚	man zu gan bao peng	4600
+灭建国	mie jian guo	4600
 灵魂有趣	ling hun you qu	4600
 烤橘子	kao ju zi	4600
+熊大回眸	xiong da hui mou	4600
 爹味	die wei	4600
 牛马打工人	niu ma da gong ren	4600
+牛马相	niu ma xiang	4600
+牛马面包	niu ma mian bao	4600
 特种兵打卡	te zhong bing da ka	4600
 独处充电	du chu chong dian	4600
+狼想开了就是狗	lang xiang kai le jiu shi gou	4600
+猫税	mao shui	4600
 班味儿	ban wei er	4600
 班味太重	ban wei tai zhong	4600
+班牢	ban lao	4600
 生腌自由	sheng yan zi you	4600
+电子下酒菜	dian zi xia jiu cai	4600
 电子功德	dian zi gong de	4600
+电子回血	dian zi hui xue	4600
 电子家人	dian zi jia ren	4600
 电子布洛芬	dian zi bu luo fen	4600
 电子护身符	dian zi hu shen fu	4600
+电子辟谷	dian zi pi gu	4600
 电子闺蜜	dian zi gui mi	4600
 电量不足	dian liang bu zu	4600
+画地为牢文学	hua di wei lao wen xue	4600
+痛金	tong jin	4600
+白聋马	bai long ma	4600
+白菜对我笑	bai cai dui wo xiao	4600
 盲盒旅行	mang he lv xing	4600
 直面天命	zhi mian tian ming	4600
 省电模式	sheng dian mo shi	4600
 省钱大作战	sheng qian da zuo zhan	4600
 真诚才是必杀技	zhen cheng cai shi bi sha ji	4600
 眼里有光	yan li you guang	4600
+睡眠搭子	shui mian da zi	4600
 知识分子风	zhi shi fen zi feng	4600
+破绷	po beng	4600
 硬控	ying kong	4600
+碳基打工人	tan ji da gong ren	4600
+社交欠费	she jiao qian fei	4600
 社交电量告急	she jiao dian liang gao ji	4600
 社恐噩梦	she kong e meng	4600
 社恐福音	she kong fu yin	4600
 社牛天花板	she niu tian hua ban	4600
+神图单发	shen tu dan fa	4600
+神的步伐	shen de bu fa	4600
+票根经济	piao gen jing ji	4600
 禁止蕉绿	jin zhi jiao lv	4600
+离线休息权	li xian xiu xi quan	4600
 种草机	zhong cao ji	4600
 秒回选手	miao hui xuan shou	4600
 稳稳的幸福	wen wen de xing fu	4600
 窝囊废旅游	wo nang fei lv you	4600
 窝囊版漂流	wo nang ban piao liu	4600
 窝囊版蹦极	wo nang ban beng ji	4600
+粉底液将军	fen di ye jiang jun	4600
 粘豆包吃法	nian dou bao chi fa	4600
+精准搭子	jing zhun da zi	4600
 精神充电	jing shen chong dian	4600
 精神回复	jing shen hui fu	4600
 精神离职	jing shen li zhi	4600
 精神自洽	jing shen zi qia	4600
+素颜巴黎	su yan ba li	4600
 红豆薏米水	hong dou yi mi shui	4600
+纯过日子	chun guo ri zi	4600
 经络拍打	jing luo pai da	4600
+续火花	xu huo hua	4600
+维持不住人形了	wei chi bu zhu ren xing le	4600
+绷住	beng zhu	4600
 羊毛党	yang mao dang	4600
 美拉德	mei la de	4600
+老吃家	lao chi jia	4600
+老己	lao ji	4600
+老来得己	lao lai de ji	4600
+职场复活甲	zhi chang fu huo jia	4600
+肉身代理人	rou shen dai li ren	4600
+肖申克时期	xiao shen ke shi qi	4600
+胆子真是肥嘟嘟的	dan zi zhen shi fei du du de	4600
+背手负鼠	bei shou fu shu	4600
+能工智人	neng gong zhi ren	4600
 能量补给	neng liang bu ji	4600
 脆皮体质	cui pi ti zhi	4600
 脆皮养生	cui pi yang sheng	4600
@@ -284,18 +439,39 @@
 脆皮年轻人	cui pi nian qing ren	4600
 脆皮打工人	cui pi da gong ren	4600
 脚下有路	jiao xia you lu	4600
+脱脂牛马	tuo zhi niu ma	4600
 自洽	zi qia	4600
+自驾沉默症	zi jia chen mo zheng	4600
+色彩漫步	se cai man bu	4600
 艾灸养生	ai jiu yang sheng	4600
 苹果煮水	ping guo zhu shui	4600
 草台班子	cao tai ban zi	4600
+萝卜纸巾猫	luo bo zhi jin mao	4600
+蓝色忧郁喜羊羊	lan se you yu xi yang yang	4600
 薄荷曼波	bo he man bo	4600
+薛定谔的煎饼	xue ding e de jian bing	4600
+薪尽自然凉	xin jin zi ran liang	4600
 血脉觉醒	xue mai jue xing	4600
+表演式加班	biao yan shi jia ban	4600
+装死小羊	zhuang si xiao yang	4600
+装熟自由	zhuang shu zi you	4600
+误闯天家	wu chuang tian jia	4600
 说教味	shuo jiao wei	4600
+请假羞耻症	qing jia xiu chi zheng	4600
 课题分离	ke ti fen li	4600
+豆包型人格	dou bao xing ren ge	4600
+豆橛子	dou jue zi	4600
 财务自由	cai wu zi you	4600
+贷假	dai jia	4600
+赛博养生三件套	sai bo yang sheng san jian tao	4600
+赛博务农	sai bo wu nong	4600
+赛博包工头	sai bo bao gong tou	4600
 赛博布洛芬	sai bo bu luo fen	4600
+赛博炊烟	sai bo chui yan	4600
+赛博确诊	sai bo que zhen	4600
 赛博祈福	sai bo qi fu	4600
 赛博许愿	sai bo xu yuan	4600
+超长蛋挞	chao chang dan ta	4600
 跟着悟空游山西	gen zhe wu kong you shan xi	4600
 躺平式旅游	tang ping shi lv you	4600
 车厘子自由	che li zi zi you	4600
@@ -303,20 +479,44 @@
 轮回式聊天	lun hui shi liao tian	4600
 轻养生	qing yang sheng	4600
 过年模式	guo nian mo shi	4600
+这是友综不是恋综	zhe shi you zong bu shi lian zong	4600
 追剧搭子	zhui ju da zi	4600
+通勤特种兵	tong qin te zhong bing	4600
 逻辑自洽	luo ji zi qia	4600
 遛弯搭子	liu wan da zi	4600
 避雷贴	bi lei tie	4600
+邪修做饭	xie xiu zuo fan	4600
 酒店宅度假	jiu dian zhai du jia	4600
+酱板鸭成精	jiang ban ya cheng jing	4600
 金刚功打卡	jin gang gong da ka	4600
+闰周一	run zhou yi	4600
+闹钟文学	nao zhong wen xue	4600
+阿姨您找谁	a yi nin zhao shei	4600
+阿米娅摇	a mi ya yao	4600
+阿达西烤馕	a da xi kao nang	4600
+陈俊生文学	chen jun sheng wen xue	4600
 陈皮水	chen pi shui	4600
+陪伴经济	pei ban jing ji	4600
 随心飞	sui xin fei	4600
+随橙想	sui cheng xiang	4600
+随礼刺客	sui li ci ke	4600
+雪山救狐狸	xue shan jiu hu li	4600
+雷霆坐姿	lei ting zuo zi	4600
 需要充电	xu yao chong dian	4600
+青梅牛马	qing mei niu ma	4600
 青芒水培	qing mang shui pei	4600
 静奢风	jing she feng	4600
 静音模式	jing yin mo shi	4600
+颗秒	ke miao	4600
+风油精咖啡	feng you jing ka fei	4600
 饭搭子招募	fan da zi zhao mu	4600
+马枪	ma qiang	4600
 高智感	gao zhi gan	4600
 高能量人群	gao neng liang ren qun	4600
+鸡排哥	ji pai ge	4600
+鸡腿饭理论	ji tui fan li lun	4600
+鸭舌文学	ya she wen xue	4600
+鸽子摇	ge zi yao	4600
 鹤岗买房	he gang mai fang	4600
+黄毛理论	huang mao li lun	4600
 黑神话	hei shen hua	4600

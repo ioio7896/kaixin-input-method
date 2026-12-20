@@ -120,10 +120,10 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     // clipboard://{id} placeholder that needs the pipe round trip.  Skipping
     // the resolve for inline texts keeps the common commit offline-safe and
     // removes a blocking pipe wait from the key thread.
-    if (!committedMeta.clipboardId.empty() && committed.rfind(L"clipboard://", 0) == 0) {
+    if (!committedMeta.clipboardId.empty() && committed.starts_with(L"clipboard://")) {
       std::wstring resolved;
       if (!SrfTip_ResolveClipboardTextCached(committedMeta.clipboardId, &resolved)) {
-        if (committed.rfind(L"clipboard://", 0) == 0) {
+        if (committed.starts_with(L"clipboard://")) {
           SrfTsfDiagnosticLog(L"clipboard-quick.resolve", L"reason=resolve_failed");
           SrfTip_ResetLearningContext();
           if (m_compositionState.pComposition) {
@@ -146,7 +146,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     // their separate priority.
     SrfTip_RecordClipboardText(committed);
   }
-  if (!translated && !commitReading && committed.rfind(L"translate://", 0) == 0) {
+  if (!translated && !commitReading && committed.starts_with(L"translate://")) {
     if (m_candidateUi) m_candidateUi->End();
     const bool blocked = m_sensitiveInputActive || m_config.privacy.enabled;
     if (!blocked) {
@@ -185,7 +185,7 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
                         ? m_compositionState.pCompositionContext
                         : (requestContext ? requestContext : m_pFocusContext);
   if (!translated && !commitReading && !committedMeta.clipboardQuick && !m_sensitiveInputActive &&
-      !m_config.privacy.enabled && reading.rfind(L"vv", 0) != 0 && committed.size() >= 2 &&
+      !m_config.privacy.enabled && !reading.starts_with(L"vv") && committed.size() >= 2 &&
       IsContinuousTranslateFlagPresent()) {
     bool hasCjk = false;
     for (wchar_t ch : committed) {
@@ -637,7 +637,7 @@ bool CSrfTip::IsCandidatePinned(size_t idx) const {
   if (idx >= m_candidateView.candidates.size() || m_compositionState.reading.empty()) return false;
   const std::wstring key =
       CandidatePinStateKey(m_compositionState.reading, m_candidateView.candidates[idx]);
-  if (m_locallyPinnedCandidateKeys.find(key) != m_locallyPinnedCandidateKeys.end()) return true;
+  if (m_locallyPinnedCandidateKeys.contains(key)) return true;
   if (idx < m_candidateView.candidateMeta.size()) {
     return m_candidateView.candidateMeta[idx].pinnedExactInput;
   }
@@ -686,7 +686,7 @@ void CSrfTip::ApplyCandidateMenuCommand(size_t idx, int command) {
       return;
     case kSrfCandidateWindowMenuTerm: {
       if (m_sensitiveInputActive || m_config.privacy.enabled || ShouldSuppressClipboardForPrivacy() ||
-          m_compositionState.reading.rfind(L"vv", 0) == 0 ||
+          m_compositionState.reading.starts_with(L"vv") ||
           m_candidateView.candidates[idx].find(L"://") != std::wstring::npos) return;
       CancelInline();
       if (!LaunchCandidateTranslation(m_candidateView.candidates[idx], GetForegroundWindow(),

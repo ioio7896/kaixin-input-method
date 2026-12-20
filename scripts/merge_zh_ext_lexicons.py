@@ -57,6 +57,7 @@ CATEGORIES = OrderedDict(
                 "hangzhou_local_culture.txt",
                 "hangzhou_metro_stations_262.txt",
                 "hangzhou_new_places.txt",
+                "hangzhou_xihu_20261218.txt",
                 "hangzhou_public_services.txt",
                 "hangzhou_transport.txt",
             ),

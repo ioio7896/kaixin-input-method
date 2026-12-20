@@ -121,7 +121,7 @@ void TestClipboardTextColors() {
 }
 
 std::filesystem::path SkinsRoot() {
-  return std::filesystem::u8path(__FILE__).parent_path().parent_path().parent_path() / "skins";
+  return std::filesystem::path(u8"" __FILE__).parent_path().parent_path().parent_path() / "skins";
 }
 
 void TestSkinContrast() {

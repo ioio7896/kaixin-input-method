@@ -109,7 +109,7 @@ void CollectCandidateRowSink(void* ctx, const KxCandidateRowView* row) {
     meta.annotation = WideFromSlice(row->annotation);
     meta.score = WideFromSlice(row->score);
     meta.correctedReading = WideFromSlice(row->corrected_reading);
-    if (meta.correctedReading.rfind(L"sp:", 0) == 0) {
+    if (meta.correctedReading.starts_with(L"sp:")) {
       // The v6 reading slot carries the raw key count, feedback scope and
       // canonical reading for double-pinyin candidates (including mixed ones).
       const auto& value = meta.correctedReading;
@@ -956,7 +956,7 @@ std::filesystem::path FindLexiconDirDirect(const std::filesystem::path& root) {
     if (ec) break;
     if (!entry.is_directory()) continue;
     const auto name = entry.path().filename().wstring();
-    if (name.rfind(L"\u8bcd\u5e93-", 0) == 0) return entry.path();
+    if (name.starts_with(L"\u8bcd\u5e93-")) return entry.path();
   }
 
   return {};

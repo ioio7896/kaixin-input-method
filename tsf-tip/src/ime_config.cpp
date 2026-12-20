@@ -1025,7 +1025,7 @@ void LoadAppOptions(const std::filesystem::path& path, SrfConfig& config) {
   const std::vector<std::wstring> sections = ReadIniSectionNames(path);
   for (const auto& section : sections) {
     const std::wstring lowered = ToLower(section);
-    if (lowered.rfind(L"app:", 0) == 0 && section.size() > 4) {
+    if (lowered.starts_with(L"app:") && section.size() > 4) {
       const std::wstring appName = section.substr(4);
       if (!ParseBool(ReadIniString(path, section.c_str(), L"enabled", L"1"), true)) {
         continue;

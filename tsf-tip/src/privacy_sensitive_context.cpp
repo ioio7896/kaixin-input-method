@@ -78,7 +78,7 @@ bool IsEditLikeWindowClass(const std::wstring& className) {
   for (wchar_t& ch : lower) {
     if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
   }
-  return lower == L"edit" || lower.rfind(L"richedit", 0) == 0;
+  return lower == L"edit" || lower.starts_with(L"richedit");
 }
 
 bool WindowOrParentHasPasswordStyle(HWND hwnd) {

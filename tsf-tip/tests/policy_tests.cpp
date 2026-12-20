@@ -544,6 +544,15 @@ void TestPrivacySensitiveContext() {
 }  // namespace
 
 int main() {
+  Check(CandidateColumnMatches(std::vector<bool>{true, false}, {true}, 2), "default flags");
+  Check(!CandidateColumnMatches(std::vector<bool>{false, true}, {}, 2), "clear old flags");
+  Check(CandidateColumnMatches(std::vector<std::wstring>{L"a"}, {L"a", L"b"}, 1),
+        "ignore extra comments");
+  Check(!CandidateColumnMatches(std::vector<std::wstring>{L"stale"}, {}, 1),
+        "clear old comments");
+  Check(CandidateLabelsMatch({L"A", L"2", L"3"}, {L"A", L""}, 3), "implicit labels");
+  Check(!CandidateLabelsMatch({L"1", L"B"}, {}, 2), "reset custom labels");
+  Check(!CandidateLabelsMatch({L"1"}, {}, 0), "page shrinks");
   TestTsfHostFailureSequences();
   SrfInputSession session;
   const auto pendingKey = session.Capture();

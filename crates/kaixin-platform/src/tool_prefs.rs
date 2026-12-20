@@ -14,6 +14,14 @@ pub fn ocr_language() -> String {
     config_value("ocr", "language").unwrap_or_else(|| "zh".to_string())
 }
 
+pub fn ocr_text_format() -> String {
+    config_value("ocr", "text_format").unwrap_or_else(|| "continuous".to_string())
+}
+
+pub fn ocr_space_mode() -> String {
+    config_value("ocr", "space_mode").unwrap_or_else(|| "none".to_string())
+}
+
 pub fn ui_theme_preference() -> String {
     config_value("style", "ui_theme_preference").unwrap_or_else(|| "light".to_string())
 }

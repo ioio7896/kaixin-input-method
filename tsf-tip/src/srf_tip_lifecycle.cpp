@@ -323,7 +323,6 @@ void CSrfTip::ClearFocusBoundCandidateState(const wchar_t* reason) {
   CancelDeferredCandidateRefresh();
   m_candidateView.candidates.clear();
   m_candidateView.candidateMeta.clear();
-  m_candidateView.candidateRows.clear();
   m_candidateView.candidateHasMore = false;
   ResetCandidateFullLookupState();
   m_candidateView.candidatesReading.clear();
@@ -793,7 +792,6 @@ void CSrfTip::ClearCompositionBufferState() {
   m_compositionState.readingCursor = 0;
   m_candidateView.candidates.clear();
   m_candidateView.candidateMeta.clear();
-  m_candidateView.candidateRows.clear();
   m_candidateView.candidateHasMore = false;
   ResetCandidateFullLookupState();
   m_candidateView.candidatesReading.clear();
