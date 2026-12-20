@@ -2,6 +2,59 @@ use super::*;
 use crate::core::{LEARN_FLAG_COMPOSED_PHRASE, LEARN_FLAG_WEAK};
 
 #[test]
+#[ignore = "loads the complete source lexicon"]
+fn everyday_abbreviations_reach_first_page() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lexicon");
+    let (lexicon, _) = crate::thuocl::load_dir_txt(&dir).unwrap();
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    engine.clear_user_lexicon_for_eval();
+    engine.phrase_lexicon = Some(Arc::new(lexicon));
+    let mut missing = Vec::new();
+    for (input, expected) in [
+        ("sys", "扫一扫"),
+        ("zdl", "知道了"),
+        ("wzdl", "我知道了"),
+        ("qwyx", "请问一下"),
+        ("nzdm", "你知道吗"),
+        ("dwjfz", "等我几分钟"),
+        ("zhjdls", "在回家的路上"),
+        ("lcw", "另存为"),
+        ("nkx", "你看下"),
+        ("kjfs", "快捷方式"),
+        ("fwyf", "发我一份"),
+        ("xjwjj", "新建文件夹"),
+        ("bwkyx", "帮我看一下"),
+        ("kgj", "空格键"),
+        ("bwcyx", "帮我查一下"),
+        ("hcj", "回车键"),
+        ("nbwkk", "你帮我看看"),
+        ("yczm", "远程桌面"),
+        ("ysmwt", "有什么问题"),
+        ("fzzt", "复制粘贴"),
+        ("nzss", "你再试试"),
+        ("jtsz", "截图识字"),
+        ("ysd", "已收到"),
+        ("tpzwz", "图片转文字"),
+        ("mfy", "没反应"),
+        ("wjcszs", "文件传输助手"),
+        ("zycs", "注意查收"),
+        ("bmkyx", "帮忙看一下"),
+        ("whll", "无痕浏览"),
+        ("hbdyg", "合并单元格"),
+        ("bycw", "编译错误"),
+        ("znzs", "智能助手"),
+        ("lyspq", "蓝牙适配器"),
+    ] {
+        let page = engine.lookup_first_page(input);
+        eprintln!("{input}: {page:?}");
+        if !page.iter().any(|phrase| phrase == expected) {
+            missing.push((input, expected));
+        }
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
 fn short_abbrev_lookup_keeps_fitting_words_ahead_of_hot_five_char_predictions() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
     engine.clear_user_lexicon_for_eval();

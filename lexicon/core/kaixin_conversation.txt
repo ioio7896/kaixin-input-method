@@ -1,5 +1,5 @@
 # 日常、办公与软件常用完整表达。排序权重为人工先验，按实际词语读音建立索引。
-等我一下	deng wo yi xia	9100
+等我一下	deng wo yi xia	9600
 稍等一下	shao deng yi xia	9100
 我马上过来	wo ma shang guo lai	9100
 稍后联系	shao hou lian xi	9100
@@ -11,19 +11,19 @@
 等一会	deng yi hui	9100
 等一会儿	deng yi hui er	9100
 一会儿	yi hui er	9100
-知道了	zhi dao le	9100
+知道了	zhi dao le	9750
 有时间	you shi jian	9100
-辛苦了	xin ku le	9100
-吃饭了吗	chi fan le ma	9100
-到家了	dao jia le	9100
+辛苦了	xin ku le	9250
+吃饭了吗	chi fan le ma	9560
+到家了	dao jia le	9190
 你在哪	ni zai na	9100
-我也是	wo ye shi	9100
+我也是	wo ye shi	9680
 没事吧	mei shi ba	9100
 没看到	mei kan dao	9100
-谢谢你	xie xie ni	9100
+谢谢你	xie xie ni	9260
 下次再说	xia ci zai shuo	9100
 回头再说	hui tou zai shuo	9100
-明天见	ming tian jian	9100
+明天见	ming tian jian	9180
 今天晚上	jin tian wan shang	9100
 明天早上	ming tian zao shang	9100
 今天下午	jin tian xia wu	9100
@@ -37,7 +37,7 @@
 给我发	gei wo fa	9100
 发给我	fa gei wo	9100
 发给你	fa gei ni	9100
-马上到	ma shang dao	9100
+马上到	ma shang dao	9660
 过一会儿	guo yi hui er	9100
 我想问一下	wo xiang wen yi xia	9100
 你觉得呢	ni jue de ne	9100
@@ -45,9 +45,9 @@
 应该是	ying gai shi	9100
 太好了	tai hao le	9100
 你说呢	ni shuo ne	9100
-怎么办	zen me ban	9100
+怎么办	zen me ban	9140
 没收到	mei shou dao	9100
-不用了	bu yong le	9100
+不用了	bu yong le	9220
 不一定	bu yi ding	9100
 不想去	bu xiang qu	9100
 有空吗	you kong ma	9100
@@ -104,29 +104,648 @@
 重庆市	chong qing shi	9100
 音乐会	yin yue hui	9100
 长大了	zhang da le	9100
-没问题	mei wen ti	9600
+没问题	mei wen ti	9740
 我知道	wo zhi dao	9600
 我觉得	wo jue de	9600
-等一下	deng yi xia	9600
-不知道	bu zhi dao	9600
-在干嘛	zai gan ma	9600
-怎么了	zen me le	9600
+等一下	deng yi xia	9700
+不知道	bu zhi dao	9710
+在干嘛	zai gan ma	9730
+怎么了	zen me le	9720
 是不是	shi bu shi	9600
 有没有	you mei you	9600
 可以吗	ke yi ma	9600
-没关系	mei guan xi	9600
+没关系	mei guan xi	9670
 不客气	bu ke qi	9600
 好的呢	hao de ne	9600
 为什么	wei shen me	9600
 对不起	dui bu qi	9600
-我知道了	wo zhi dao le	9600
+我知道了	wo zhi dao le	9650
 我不知道	wo bu zhi dao	9600
 你在干嘛	ni zai gan ma	9600
 什么时候	shen me shi hou	9600
 真的假的	zhen de jia de	9600
-不好意思	bu hao yi si	9600
+不好意思	bu hao yi si	9640
 没事儿	mei shi er	9600
-怎么回事	zen me hui shi	9600
+怎么回事	zen me hui shi	9620
 收到谢谢	shou dao xie xie	9600
 输入法	shu ru fa	9600
 计算机	ji suan ji	9600
+都可以	dou ke yi	9690
+可以的	ke yi de	9300
+没事的	mei shi de	9290
+收到啦	shou dao la	9280
+好的呀	hao de ya	9270
+等会儿	deng hui er	9210
+我到了	wo dao le	9200
+晚安啦	wan an la	9170
+吃了吗	chi le ma	9160
+我看看	wo kan kan	9130
+在干嘛呢	zai gan ma ne	9630
+什么意思	shen me yi si	9610
+当然可以	dang ran ke yi	9590
+到家了吗	dao jia le ma	9570
+我明白了	wo ming bai le	9150
+没有问题	mei you wen ti	9130
+好的好的	hao de hao de	9120
+没事没事	mei shi mei shi	9110
+我也不懂	wo ye bu dong	9100
+谢谢你啦	xie xie ni la	9080
+辛苦你了	xin ku ni le	9070
+早点休息	zao dian xiu xi	9060
+注意安全	zhu yi an quan	9050
+路上小心	lu shang xiao xin	9040
+马上就到	ma shang jiu dao	9020
+我到家了	wo dao jia le	9010
+有空再聊	you kong zai liao	8990
+你先忙吧	ni xian mang ba	8980
+收到了吗	shou dao le ma	8970
+下班了吗	xia ban le ma	8960
+你在哪儿	ni zai na er	8950
+我也不知道	wo ye bu zhi dao	9500
+你在干嘛呢	ni zai gan ma ne	9490
+你吃饭了吗	ni chi fan le ma	9480
+你到家了吗	ni dao jia le ma	9470
+我马上就到	wo ma shang jiu dao	9460
+我已经到了	wo yi jing dao le	9450
+你等我一下	ni deng wo yi xia	9440
+你早点休息	ni zao dian xiu xi	9430
+那就这样吧	na jiu zhe yang ba	9420
+有什么事吗	you shen me shi ma	9410
+你在做什么	ni zai zuo shen me	8950
+你下班了吗	ni xia ban le ma	8940
+你在哪里啊	ni zai na li a	8930
+我现在有事	wo xian zai you shi	8920
+不知道为啥	bu zhi dao wei sha	8910
+一会儿再说	yi hui er zai shuo	8900
+真的假的啊	zhen de jia de a	8890
+什么意思啊	shen me yi si a	8880
+我还没下班	wo hai mei xia ban	8870
+我先去忙了	wo xian qu mang le	8860
+那你先忙吧	na ni xian mang ba	8850
+我先睡觉了	wo xian shui jiao le	8840
+我去洗澡了	wo qu xi zao le	8830
+我先去吃饭	wo xian qu chi fan	8820
+你先忙你的	ni xian mang ni de	8810
+没什么事吧	mei shen me shi ba	8800
+怎么回事啊	zen me hui shi a	8790
+我也不太清楚	wo ye bu tai qing chu	9400
+你现在在干嘛	ni xian zai zai gan ma	9390
+你在干什么呢	ni zai gan shen me ne	9380
+你现在在哪里	ni xian zai zai na li	9370
+我马上就到了	wo ma shang jiu dao le	9360
+我已经到家了	wo yi jing dao jia le	9350
+你有没有时间	ni you mei you shi jian	9340
+那你早点休息	na ni zao dian xiu xi	9330
+你大概几点到	ni da gai ji dian dao	9320
+我先去吃饭了	wo xian qu chi fan le	9310
+你现在在哪儿	ni xian zai zai na er	8750
+你在开玩笑吗	ni zai kai wan xiao ma	8740
+可以加微信吗	ke yi jia wei xin ma	8730
+我想问个问题	wo xiang wen ge wen ti	8720
+我也不知道啊	wo ye bu zhi dao a	8710
+我也不知道呢	wo ye bu zhi dao ne	8700
+我也没办法了	wo ye mei ban fa le	8690
+我不是故意的	wo bu shi gu yi de	8680
+真是不好意思	zhen shi bu hao yi si	8670
+这也太好了吧	zhe ye tai hao le ba	8660
+我跟你说过了	wo gen ni shuo guo le	8650
+我们已经到了	wo men yi jing dao le	8640
+我在这里等你	wo zai zhe li deng ni	8630
+你什么时候来	ni shen me shi hou lai	8620
+你直接告诉我	ni zhi jie gao su wo	8610
+你吃过饭了吗	ni chi guo fan le ma	8600
+你吃完饭了没	ni chi wan fan le mei	8590
+早上吃饭了吗	zao shang chi fan le ma	8580
+赶紧去吃饭吧	gan jin qu chi fan ba	8570
+你看看对不对	ni kan kan dui bu dui	8560
+我饿了	wo e le	9000
+我困了	wo kun le	9000
+我好累	wo hao lei	8900
+堵车了	du che le	8900
+你先走	ni xian zou	8700
+包邮吗	bao you ma	8600
+发我一下	fa wo yi xia	9500
+加个微信	jia ge wei xin	9400
+截图发我	jie tu fa wo	9200
+地址发我	di zhi fa wo	9200
+你在忙吗	ni zai mang ma	9100
+等我消息	deng wo xiao xi	9100
+你确定吗	ni que ding ma	9100
+我出发了	wo chu fa le	9000
+马上就好	ma shang jiu hao	9000
+你睡了吗	ni shui le ma	9000
+链接发我	lian jie fa wo	8900
+加我微信	jia wo wei xin	8900
+发个截图	fa ge jie tu	8900
+我不确定	wo bu que ding	8900
+吃饭了没	chi fan le mei	8900
+到哪里了	dao na li le	8900
+是真的吗	shi zhen de ma	8800
+开车慢点	kai che man dian	8800
+你发给我	ni fa gei wo	8700
+我知道啦	wo zhi dao la	8700
+晚点联系	wan dian lian xi	8700
+路上慢点	lu shang man dian	8700
+登不上去	deng bu shang qu	8700
+微信发我	wei xin fa wo	8600
+发个红包	fa ge hong bao	8600
+怎么卖的	zen me mai de	8600
+有现货吗	you xian huo ma	8600
+有没有货	you mei you huo	8500
+我在路上了	wo zai lu shang le	9400
+刚看到消息	gang kan dao xiao xi	9300
+我帮你看看	wo bang ni kan kan	9300
+给我打电话	gei wo da dian hua	9200
+现在有空吗	xian zai you kong ma	9100
+我帮你问问	wo bang ni wen wen	9100
+中午吃什么	zhong wu chi shen me	9100
+发给我看看	fa gei wo kan kan	9000
+帮我拿一下	bang wo na yi xia	8900
+发给我一下	fa gei wo yi xia	8800
+才看到消息	cai kan dao xiao xi	8800
+好好休息吧	hao hao xiu xi ba	8800
+今天能发吗	jin tian neng fa ma	8700
+你说怎么办	ni shuo zen me ban	8600
+到了给我说	dao le gei wo shuo	8500
+什么时候发货	shen me shi hou fa huo	9200
+收到回复一下	shou dao hui fu yi xia	8500
+可以啊	ke yi a	9600
+可以了	ke yi le	9600
+我问问	wo wen wen	9500
+笑死了	xiao si le	9500
+那好吧	na hao ba	9500
+这两天	zhe liang tian	9500
+发一下	fa yi xia	9500
+几点了	ji dian le	9400
+那行吧	na xing ba	9400
+没事啊	mei shi a	9400
+没有啊	mei you a	9400
+在开会	zai kai hui	9300
+没看懂	mei kan dong	9300
+你等我	ni deng wo	9300
+这样啊	zhe yang a	9300
+有点事	you dian shi	9300
+打错了	da cuo le	9300
+吃饭没	chi fan mei	9300
+发你了	fa ni le	9200
+你等会	ni deng hui	9200
+过两天	guo liang tian	9200
+我想你	wo xiang ni	9200
+吃过了	chi guo le	9200
+打不通	da bu tong	9200
+看错了	kan cuo le	9200
+我在忙	wo zai mang	9100
+你人呢	ni ren ne	9100
+都行啊	dou xing a	9100
+没看清	mei kan qing	9100
+在等你	zai deng ni	9000
+随便你	sui bian ni	9000
+没人接	mei ren jie	9000
+我去拿	wo qu na	8900
+没声音	mei sheng yin	8900
+关机了	guan ji le	8900
+开会呢	kai hui ne	8500
+请假了	qing jia le	8500
+你等一下	ni deng yi xia	9600
+我看到了	wo kan dao le	9400
+我发给你	wo fa gei ni	9400
+我再看看	wo zai kan kan	9400
+我收到了	wo shou dao le	9400
+我没收到	wo mei shou dao	9400
+几点下班	ji dian xia ban	9400
+怎么办啊	zen me ban a	9300
+我给你发	wo gei ni fa	9300
+我在吃饭	wo zai chi fan	9300
+快到家了	kuai dao jia le	9300
+你发过来	ni fa guo lai	9300
+我刚下班	wo gang xia ban	9300
+你吃什么	ni chi shen me	9200
+我忘记了	wo wang ji le	9200
+有没有空	you mei you kong	9200
+不记得了	bu ji de le	9200
+再发一遍	zai fa yi bian	9200
+我再问问	wo zai wen wen	9200
+我去问问	wo qu wen wen	9200
+我找一下	wo zhao yi xia	9200
+发到群里	fa dao qun li	9200
+你到了没	ni dao le mei	9200
+一会回你	yi hui hui ni	9200
+我也是啊	wo ye shi a	9100
+我没看见	wo mei kan jian	9100
+有事找我	you shi zhao wo	9100
+都可以啊	dou ke yi a	9100
+再发一次	zai fa yi ci	9100
+找到了吗	zhao dao le ma	9100
+我吃完了	wo chi wan le	9100
+发过来吧	fa guo lai ba	9100
+我还没吃	wo hai mei chi	9100
+你在哪啊	ni zai na a	9100
+几点回来	ji dian hui lai	9100
+等下再说	deng xia zai shuo	9100
+我在等你	wo zai deng ni	9100
+下班了没	xia ban le mei	9100
+不接电话	bu jie dian hua	9000
+你想多了	ni xiang duo le	9000
+我试试看	wo shi shi kan	9000
+发你微信	fa ni wei xin	9000
+几点上班	ji dian shang ban	9000
+没注意到	mei zhu yi dao	9000
+你发错了	ni fa cuo le	9000
+我没看懂	wo mei kan dong	9000
+收到了没	shou dao le mei	9000
+看到了没	kan dao le mei	9000
+我来找你	wo lai zhao ni	9000
+听得到吗	ting de dao ma	9000
+我看不见	wo kan bu jian	8900
+我刚睡醒	wo gang shui xing	8900
+吃过了吗	chi guo le ma	8900
+在哪里呢	zai na li ne	8900
+还没睡吗	hai mei shui ma	8900
+没事就行	mei shi jiu xing	8900
+为什么啊	wei shen me a	8900
+明天几点	ming tian ji dian	8800
+今天几点	jin tian ji dian	8800
+打错字了	da cuo zi le	8800
+一起去吗	yi qi qu ma	8800
+辛苦大家	xin ku da jia	8800
+没接电话	mei jie dian hua	8800
+在上班吗	zai shang ban ma	8800
+听得见吗	ting de jian ma	8800
+不至于吧	bu zhi yu ba	8700
+睡了没有	shui le mei you	8700
+起床了没	qi chuang le mei	8700
+我也想去	wo ye xiang qu	8700
+等会儿啊	deng hui er a	8700
+我没办法	wo mei ban fa	8700
+接个电话	jie ge dian hua	8700
+最近很忙	zui jin hen mang	8700
+今天加班	jin tian jia ban	8700
+你看着办	ni kan zhe ban	8700
+我给你打	wo gei ni da	8700
+你决定吧	ni jue ding ba	8600
+行吧行吧	xing ba xing ba	8600
+我不想说	wo bu xiang shuo	8600
+给我留着	gei wo liu zhe	8600
+请假一天	qing jia yi tian	8600
+到时候看	dao shi hou kan	8600
+我发给你了	wo fa gei ni le	9400
+给我发一下	gei wo fa yi xia	9400
+你收到了吗	ni shou dao le ma	9300
+你几点下班	ni ji dian xia ban	9300
+到时候再说	dao shi hou zai shuo	9300
+你看到了吗	ni kan dao le ma	9200
+你想吃什么	ni xiang chi shen me	9200
+你几点回来	ni ji dian hui lai	9200
+明天有空吗	ming tian you kong ma	9200
+重新发一下	chong xin fa yi xia	9200
+麻烦发一下	ma fan fa yi xia	9100
+你在哪里呢	ni zai na li ne	9100
+今天有空吗	jin tian you kong ma	9100
+晚上有空吗	wan shang you kong ma	9100
+发给你看看	fa gei ni kan kan	9000
+发过来看看	fa guo lai kan kan	9000
+什么时候去	shen me shi hou qu	9000
+什么时候走	shen me shi hou zou	9000
+你几点上班	ni ji dian shang ban	9000
+你再说一遍	ni zai shuo yi bian	9000
+我觉得也是	wo jue de ye shi	9000
+已经出发了	yi jing chu fa le	9000
+电话打不通	dian hua da bu tong	9000
+明天上班吗	ming tian shang ban ma	8900
+今天上班吗	jin tian shang ban ma	8900
+你下班了没	ni xia ban le mei	8900
+到时候联系	dao shi hou lian xi	8900
+吃过饭了吗	chi guo fan le ma	8900
+原来是这样	yuan lai shi zhe yang	8900
+现在几点了	xian zai ji dian le	8900
+你在哪儿呢	ni zai na er ne	8900
+等下我看看	deng xia wo kan kan	8900
+多少钱一个	duo shao qian yi ge	8900
+你有微信吗	ni you wei xin ma	8800
+你上班了吗	ni shang ban le ma	8800
+我去拿快递	wo qu na kuai di	8800
+你还没睡吗	ni hai mei shui ma	8800
+有事打电话	you shi da dian hua	8800
+过几天再说	guo ji tian zai shuo	8800
+多少钱一斤	duo shao qian yi jin	8800
+一会给你打	yi hui gei ni da	8700
+怎么还没睡	zen me hai mei shui	8700
+可以发货吗	ke yi fa huo ma	8700
+能便宜点吗	neng pian yi dian ma	8700
+帮我带一下	bang wo dai yi xia	8700
+怎么可能呢	zen me ke neng ne	8600
+你看着办吧	ni kan zhe ban ba	8600
+你还没睡啊	ni hai mei shui a	8600
+什么时候回去	shen me shi hou hui qu	9200
+你什么时候走	ni shen me shi hou zou	9100
+你什么时候去	ni shen me shi hou qu	8900
+明天还要上班	ming tian hai yao shang ban	8800
+在不在	zai bu zai	9600
+我看下	wo kan xia	9600
+那就行	na jiu xing	9500
+刚忙完	gang mang wan	9300
+你试试	ni shi shi	9300
+那算了	na suan le	9200
+麻烦了	ma fan le	9200
+都行吧	dou xing ba	9100
+不用啦	bu yong la	9100
+做什么	zuo shen me	9000
+没试过	mei shi guo	8900
+懂了吗	dong le ma	8900
+麻烦啦	ma fan la	8800
+厉害啊	li hai a	8800
+有事说	you shi shuo	8600
+哪位啊	na wei a	8500
+牛逼啊	niu bi a	3500
+我刚忙完	wo gang mang wan	9300
+我在外面	wo zai wai mian	9300
+你方便吗	ni fang bian ma	9300
+我不在家	wo bu zai jia	9300
+好点了吗	hao dian le ma	9300
+我跟你说	wo gen ni shuo	9200
+都没问题	dou mei wen ti	9200
+差不多了	cha bu duo le	9200
+我打给你	wo da gei ni	9200
+你看行吗	ni kan xing ma	9100
+刚刚在忙	gang gang zai mang	9100
+回个消息	hui ge xiao xi	9100
+你是哪位	ni shi na wei	9000
+这样行吗	zhe yang xing ma	9000
+留个电话	liu ge dian hua	9000
+等我电话	deng wo dian hua	9000
+回我一下	hui wo yi xia	9000
+没回消息	mei hui xiao xi	9000
+有空联系	you kong lian xi	9000
+有空再说	you kong zai shuo	9000
+下次再聊	xia ci zai liao	9000
+我没听懂	wo mei ting dong	9000
+弄好了吗	nong hao le ma	9000
+解决了吗	jie jue le ma	9000
+我去试试	wo qu shi shi	9000
+怎么弄啊	zen me nong a	9000
+开玩笑的	kai wan xiao de	9000
+对不起啊	dui bu qi a	9000
+谢谢你啊	xie xie ni a	9000
+别生气了	bie sheng qi le	9000
+怎么了呀	zen me le ya	9000
+啥意思啊	sha yi si a	9000
+不清楚啊	bu qing chu a	9000
+有没有人	you mei you ren	9000
+没找到啊	mei zhao dao a	9000
+忙什么呢	mang shen me ne	9000
+干什么呢	gan shen me ne	9000
+好些了吗	hao xie le ma	8900
+你叫什么	ni jiao shen me	8900
+你打给我	ni da gei wo	8900
+我没明白	wo mei ming bai	8900
+知道了吗	zhi dao le ma	8900
+知道了没	zhi dao le mei	8900
+我没用过	wo mei yong guo	8900
+你试试看	ni shi shi kan	8900
+可以用了	ke yi yong le	8900
+我告诉你	wo gao su ni	8900
+你告诉我	ni gao su wo	8900
+开个玩笑	kai ge wan xiao	8900
+那就行了	na jiu xing le	8900
+明白了吗	ming bai le ma	8900
+加我一下	jia wo yi xia	8800
+备注一下	bei zhu yi xia	8800
+你怎么啦	ni zen me la	8800
+不知道呀	bu zhi dao ya	8800
+我也不会	wo ye bu hui	8800
+那就算了	na jiu suan le	8800
+太谢谢了	tai xie xie le	8800
+有人在吗	you ren zai ma	8800
+你干啥呢	ni gan sha ne	8800
+我看一看	wo kan yi kan	8800
+我真服了	wo zhen fu le	8600
+服了你了	fu le ni le	8600
+我不同意	wo bu tong yi	8600
+挺好看的	ting hao kan de	8600
+我不会啊	wo bu hui a	8600
+我也不想	wo ye bu xiang	8600
+说好了啊	shuo hao le a	8600
+有话直说	you hua zhi shuo	8500
+不可能的	bu ke neng de	8500
+我不会弄	wo bu hui nong	8500
+在干啥呢	zai gan sha ne	8500
+没什么啊	mei shen me a	8500
+在吗在吗	zai ma zai ma	4800
+这样可以吗	zhe yang ke yi ma	9300
+没看到消息	mei kan dao xiao xi	9300
+现在不方便	xian zai bu fang bian	9300
+我也不清楚	wo ye bu qing chu	9200
+身体不舒服	shen ti bu shu fu	9200
+有点不舒服	you dian bu shu fu	9200
+加一下微信	jia yi xia wei xin	9200
+你看怎么样	ni kan zen me yang	9100
+你看可以吗	ni kan ke yi ma	9100
+我不知道啊	wo bu zhi dao a	9100
+稍等一会儿	shao deng yi hui er	9100
+打电话给我	da dian hua gei wo	9100
+给你打电话	gei ni da dian hua	9100
+现在可以吗	xian zai ke yi ma	9100
+麻烦问一下	ma fan wen yi xia	9000
+你电话多少	ni dian hua duo shao	9000
+你不知道吗	ni bu zhi dao ma	9000
+你知不知道	ni zhi bu zhi dao	9000
+怎么回事呢	zen me hui shi ne	9000
+什么意思呀	shen me yi si ya	9000
+不用麻烦了	bu yong ma fan le	9000
+你在干嘛啊	ni zai gan ma a	9000
+你干嘛去了	ni gan ma qu le	9000
+今天不舒服	jin tian bu shu fu	8900
+怎么称呼你	zen me cheng hu ni	8900
+刚刚没看到	gang gang mei kan dao	8900
+我怎么知道	wo zen me zhi dao	8900
+真不好意思	zhen bu hao yi si	8900
+你在忙什么	ni zai mang shen me	8900
+什么情况啊	shen me qing kuang a	8800
+你是哪里人	ni shi na li ren	8800
+你是哪里的	ni shi na li de	8800
+你自己看看	ni zi ji kan kan	8800
+我开玩笑的	wo kai wan xiao de	8800
+你说什么呢	ni shuo shen me ne	8800
+你在干嘛呀	ni zai gan ma ya	8800
+你是干嘛的	ni shi gan ma de	8600
+我认识你吗	wo ren shi ni ma	8600
+怎么不回我	zen me bu hui wo	8600
+怎么不理我	zen me bu li wo	8600
+我也没用过	wo ye mei yong guo	8600
+我也找不到	wo ye zhao bu dao	8600
+怎么回事呀	zen me hui shi ya	8600
+我也不想啊	wo ye bu xiang a	8600
+就这样定了	jiu zhe yang ding le	8600
+实在不好意思	shi zai bu hao yi si	9500
+留个联系方式	liu ge lian xi fang shi	9300
+这是怎么回事	zhe shi zen me hui shi	9200
+你叫什么名字	ni jiao shen me ming zi	9100
+你是做什么的	ni shi zuo shen me de	9000
+你在哪里上班	ni zai na li shang ban	8900
+你手机号多少	ni shou ji hao duo shao	8900
+你说的是哪个	ni shuo de shi na ge	8800
+你怎么不理我	ni zen me bu li wo	8700
+可以认识一下	ke yi ren shi yi xia	8600
+小心点	xiao xin dian	9400
+一会见	yi hui jian	9300
+来不来	lai bu lai	9300
+刚看到	gang kan dao	9300
+太热了	tai re le	9200
+快睡吧	kuai shui ba	9200
+客气了	ke qi le	9200
+下雨了	xia yu le	9200
+别担心	bie dan xin	9200
+多穿点	duo chuan dian	9100
+慢点开	man dian kai	9100
+别急啊	bie ji a	9100
+好热啊	hao re a	9000
+好冷啊	hao leng a	9000
+天冷了	tian leng le	9000
+刚上车	gang shang che	8900
+早安呀	zao an ya	8900
+冷死了	leng si le	8800
+穿多点	chuan duo dian	8700
+你怎么了	ni zen me le	9500
+请问一下	qing wen yi xia	9500
+你知道吗	ni zhi dao ma	9500
+多少钱啊	duo shao qian a	9400
+好好休息	hao hao xiu xi	9300
+你到家没	ni dao jia mei	9300
+到家没有	dao jia mei you	9300
+忙完了没	mang wan le mei	9300
+早点回家	zao dian hui jia	9300
+我刚起床	wo gang qi chuang	9300
+没关系啊	mei guan xi a	9200
+早上几点	zao shang ji dian	9200
+下午几点	xia wu ji dian	9200
+晚上几点	wan shang ji dian	9200
+我在车上	wo zai che shang	9200
+来不及了	lai bu ji le	9200
+回来了没	hui lai le mei	9200
+今天忙吗	jin tian mang ma	9200
+等我忙完	deng wo mang wan	9200
+忙完再说	mang wan zai shuo	9200
+我要睡了	wo yao shui le	9200
+上午几点	shang wu ji dian	9100
+你来不来	ni lai bu lai	9100
+你走了吗	ni zou le ma	9100
+下雨了吗	xia yu le ma	9100
+吃饱了吗	chi bao le ma	9100
+你吃了没	ni chi le mei	9100
+吃了没有	chi le mei you	9100
+该睡觉了	gai shui jiao le	9100
+明天再看	ming tian zai kan	9000
+我下车了	wo xia che le	9000
+出门了没	chu men le mei	9000
+你走了没	ni zou le mei	9000
+吃点东西	chi dian dong xi	9000
+快去睡觉	kuai qu shui jiao	9000
+早上好啊	zao shang hao a	9000
+辛苦你啦	xin ku ni la	9000
+麻烦你啦	ma fan ni la	9000
+明天见吧	ming tian jian ba	8900
+想喝什么	xiang he shen me	8900
+睡觉去吧	shui jiao qu ba	8900
+平安到家	ping an dao jia	8900
+别客气了	bie ke qi le	8900
+不用谢我	bu yong xie wo	8800
+没事的啦	mei shi de la	8700
+路口等你	lu kou deng ni	8600
+等我几分钟	deng wo ji fen zhong	9400
+你回来了吗	ni hui lai le ma	9400
+我要睡觉了	wo yao shui jiao le	9400
+应该没问题	ying gai mei wen ti	9400
+大概几点到	da gai ji dian dao	9300
+明天可以吗	ming tian ke yi ma	9300
+我马上回去	wo ma shang hui qu	9300
+吃饭了没有	chi fan le mei you	9300
+非常感谢你	fei chang gan xie ni	9300
+天气怎么样	tian qi zen me yang	9300
+明天要上班	ming tian yao shang ban	9200
+你几点过来	ni ji dian guo lai	9200
+还有多久啊	hai you duo jiu a	9200
+你回去了吗	ni hui qu le ma	9200
+你回来了没	ni hui lai le mei	9200
+晚饭吃了吗	wan fan chi le ma	9200
+应该可以吧	ying gai ke yi ba	9200
+我都可以的	wo dou ke yi de	9200
+明天几点到	ming tian ji dian dao	9100
+我一会过去	wo yi hui guo qu	9100
+还有几分钟	hai you ji fen zhong	9100
+有时间的话	you shi jian de hua	9100
+明天能到吗	ming tian neng dao ma	9000
+你在哪上班	ni zai na shang ban	9000
+外面下雨了	wai mian xia yu le	9000
+我先睡了啊	wo xian shui le a	9000
+今天下雨了	jin tian xia yu le	8900
+明天几点去	ming tian ji dian qu	8800
+在回家的路上	zai hui jia de lu shang	9400
+什么时候过来	shen me shi hou guo lai	9400
+不用这么客气	bu yong zhe me ke qi	9300
+不用那么客气	bu yong na me ke qi	9200
+明天还要早起	ming tian hai yao zao qi	8900
+你看下	ni kan xia	9600
+没反应	mei fan ying	9500
+用不了	yong bu le	9500
+已收到	yi shou dao	9500
+已发送	yi fa song	9400
+请确认	qing que ren	9300
+死机了	si ji le	8900
+未响应	wei xiang ying	8800
+发我一份	fa wo yi fen	9500
+打不开了	da bu kai le	9400
+发过去了	fa guo qu le	9400
+有问题吗	you wen ti ma	9400
+再发一下	zai fa yi xia	9400
+登不进去	deng bu jin qu	9300
+重启一下	chong qi yi xia	9300
+你再试试	ni zai shi shi	9300
+核对一下	he dui yi xia	9300
+发张照片	fa zhang zhao pian	9300
+你发一下	ni fa yi xia	9300
+注意查收	zhu yi cha shou	9300
+已经发了	yi jing fa le	9300
+用不了了	yong bu le le	9300
+再试一下	zai shi yi xia	9300
+查收一下	cha shou yi xia	9200
+没有权限	mei you quan xian	9200
+发给我吧	fa gei wo ba	9200
+再试一次	zai shi yi ci	9200
+安装不了	an zhuang bu le	9100
+发张图片	fa zhang tu pian	9100
+发一下吧	fa yi xia ba	9100
+无法连接	wu fa lian jie	9100
+发到哪里	fa dao na li	9000
+无法访问	wu fa fang wen	9000
+发个图片	fa ge tu pian	8900
+发个照片	fa ge zhao pian	8900
+有需要吗	you xu yao ma	8800
+收到回复	shou dao hui fu	8800
+压缩一下	ya suo yi xia	8700
+帮忙看一下	bang mang kan yi xia	9500
+你帮我看看	ni bang wo kan kan	9500
+有什么问题	you shen me wen ti	9500
+加载不出来	jia zai bu chu lai	9400
+帮我查一下	bang wo cha yi xia	9400
+给我发一份	gei wo fa yi fen	9400
+你再发一下	ni zai fa yi xia	9400
+你再试一下	ni zai shi yi xia	9300
+帮我找一下	bang wo zhao yi xia	9300
+你看看这个	ni kan kan zhe ge	9300
+没有问题吧	mei you wen ti ba	9300
+收到了谢谢	shou dao le xie xie	9300
+你看一下吧	ni kan yi xia ba	9200
+发过去了吗	fa guo qu le ma	9200
+发过来一下	fa guo lai yi xia	9200
+我再发一次	wo zai fa yi ci	9200
+有空看一下	you kong kan yi xia	9200
+有需要的话	you xu yao de hua	9100
+辛苦看一下	xin ku kan yi xia	9000
+你那边卡了	ni na bian ka le	8700
+打印出来了	da yin chu lai le	8600
+已经处理好了	yi jing chu li hao le	9300
+晚点给你回复	wan dian gei ni hui fu	9200
+麻烦核对一下	ma fan he dui yi xia	9200
+方便发一下吗	fang bian fa yi xia ma	9100
+扫描成电子版	sao miao cheng dian zi ban	8500
+有问题随时联系	you wen ti sui shi lian xi	9300
