@@ -13,6 +13,8 @@ struct Keyboard {
     query: String,
     message: String,
     dark_print: bool,
+    lesson: usize,
+    answer: String,
 }
 
 fn choice(
@@ -76,11 +78,24 @@ pub(super) fn page(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 ("free", "自由混输"),
             ],
         );
+        ui.horizontal_wrapped(|ui| {
+            if outline_button(ui, "应用当前模式推荐设置").clicked() {
+                m.double_pinyin_full = m.double_pinyin_mode != "strict";
+                m.double_pinyin_abbrev = m.double_pinyin_full;
+                m.double_pinyin_preview = true;
+                m.double_pinyin_correction = m.double_pinyin_mode != "strict";
+            }
+            ui.weak(match m.double_pinyin_mode.as_str() {
+                "strict" => "仅双拼，推荐关闭纠错",
+                "free" => "双拼、简拼和全拼任意组合",
+                _ => "优先完整双拼，按需补充混输",
+            });
+        });
         if m.double_pinyin_mode != "strict" {
             setting_toggle(
                 ui,
                 "兼容全拼",
-                "同时查找原始输入对应的全拼候选。",
+                "智能模式按需补充全拼，自由模式同时查找全拼。",
                 &mut m.double_pinyin_full,
             );
             setting_toggle(
@@ -99,7 +114,7 @@ pub(super) fn page(ui: &mut egui::Ui, app: &mut SettingsApp) {
         setting_toggle(
             ui,
             "双拼纠错",
-            "较长的编码无法配对时，尝试邻键、交换、漏键和多键。",
+            "未命中常用整词时，尝试邻键、交换、漏键和多键。",
             &mut m.double_pinyin_correction,
         );
         choice(
@@ -180,6 +195,7 @@ pub(super) fn page(ui: &mut egui::Ui, app: &mut SettingsApp) {
     if kb.schema != *schema || kb.draft != m.double_pinyin_custom || kb.table.is_none() {
         kb.first = None;
         kb.pair.clear();
+        kb.answer.clear();
         kb.schema = schema.clone();
         kb.draft = m.double_pinyin_custom.clone();
         match Layout::new(schema, &kb.draft) {
@@ -191,6 +207,69 @@ pub(super) fn page(ui: &mut egui::Ui, app: &mut SettingsApp) {
         }
     }
     if let Some(layout) = kb.table.clone() {
+        section_panel(ui, "双拼练习", |ui| {
+            let lessons = [
+                ("你好", "ni hao"),
+                ("中国", "zhong guo"),
+                ("出发", "chu fa"),
+                ("世界", "shi jie"),
+                ("安全", "an quan"),
+                ("开心输入法", "kai xin shu ru fa"),
+            ];
+            let (word, py) = lessons[kb.lesson];
+            let Some(keys) = py
+                .split_whitespace()
+                .map(|p| layout.encode(p))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return;
+            };
+            let code = keys.concat();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(format!(
+                    "{}/{}  {word}  ·  {py}",
+                    kb.lesson + 1,
+                    lessons.len()
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut kb.answer)
+                        .hint_text("切换至英文后输入双拼")
+                        .desired_width(185.)
+                        .char_limit(code.len()),
+                );
+                kb.answer.make_ascii_lowercase();
+                if outline_button(ui, "下一题").clicked() {
+                    kb.lesson = (kb.lesson + 1) % lessons.len();
+                    kb.answer.clear();
+                    ui.ctx().request_repaint();
+                    return;
+                }
+            });
+            let n = kb
+                .answer
+                .bytes()
+                .zip(code.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            if n < kb.answer.len() {
+                ui.label(format!(
+                    "第 {} 键有误，请退格后输入 {}",
+                    n + 1,
+                    code[n..n + 1].to_uppercase()
+                ));
+            } else if n == code.len() {
+                ui.strong(format!("正确！  {}", keys.join(" ").to_uppercase()));
+            } else {
+                let target = py.split_whitespace().nth(n / 2).unwrap_or_default();
+                let key = code.as_bytes()[n] as char;
+                let (i, f) = layout.key_labels(key);
+                ui.label(format!(
+                    "当前音节 {target}　下一键 {}　{}",
+                    key.to_ascii_uppercase(),
+                    if n % 2 == 0 { i } else { f }
+                ));
+            }
+        });
         section_panel(ui, "键位图与试键", |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(layout.name);

@@ -1,5 +1,26 @@
 use super::*;
 
+// Cached and learned candidates can outlive a dictionary update.
+static REVIEWED_MISSPELLINGS: std::sync::LazyLock<HashSet<String>> =
+    std::sync::LazyLock::new(|| {
+        #[derive(serde::Deserialize)]
+        struct Policy {
+            spelling_corrections: Vec<Correction>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Correction {
+            phrase: String,
+        }
+        let policy: Policy =
+            serde_json::from_str(include_str!("../../../../shared/lexicon_quality.json"))
+                .expect("invalid spelling correction policy");
+        policy
+            .spelling_corrections
+            .into_iter()
+            .map(|r| r.phrase)
+            .collect()
+    });
+
 const UNSUPPORTED_SHORT_COMBINATION_PENALTY: f64 = 180.0;
 const FOUR_CHAR_ABBREV_PAGE_MIN_FREQ: u64 = MAX_LEXICON_FREQ * 40 / 100;
 
@@ -176,7 +197,196 @@ impl PinyinEngine {
         self.shape_conversation(raw, key, frequency_context, ranked);
         self.keep_one_exact_code_visible(raw, key, frequency_context, ranked);
         self.promote_keyboard_correction(raw, key, ranked, self.correction_settings());
+        ranked.retain(|row| {
+            matches!(
+                row.meta.source,
+                CandidateSource::Shortcut | CandidateSource::Direct
+            ) || !REVIEWED_MISSPELLINGS.contains(row.phrase.as_str())
+        });
+        self.prefer_supported_words(raw, key, ranked);
         ranked.truncate(LOOKUP_FULL_MAX_CANDIDATES);
+    }
+
+    // Only suppress free combinations when the actual input has a credible
+    // whole-word interpretation. Never filter learned words or explicit codes.
+    fn prefer_supported_words(&self, raw: &str, key: &str, ranked: &mut Vec<RankedCandidate>) {
+        let Some(lex) = self.phrase_lexicon.as_deref() else {
+            return;
+        };
+        if raw != key
+            || key.len() < 2
+            || !key.bytes().all(|b| b.is_ascii_lowercase())
+            || !lex.has_phrase_id_index()
+        {
+            return;
+        }
+        let traditional = self.mode_flags & MODE_TRADITIONAL_OUTPUT != 0;
+        let display = |word: &str| {
+            if traditional {
+                crate::traditional::to_traditional(word)
+            } else {
+                word.to_owned()
+            }
+        };
+        let allowed = |e: &ThuoclEntry| {
+            !self.user_lexicon.phrase_is_blocked(&e.phrase)
+                && !self.user_lexicon.phrase_is_blocked(&display(&e.phrase))
+                && !REVIEWED_MISSPELLINGS.contains(e.phrase.as_str())
+        };
+        let ordinary = |row: &RankedCandidate| {
+            !candidate_has_user_priority(row)
+                && matches!(
+                    row.meta.source,
+                    CandidateSource::System
+                        | CandidateSource::Pinyin
+                        | CandidateSource::Mixed
+                        | CandidateSource::Abbrev
+                )
+        };
+        let single = is_exact_complete_single_syllable_input(raw, key, self.syllables.as_ref());
+        let supported = |row: &RankedCandidate| {
+            matches!(
+                row.meta.source_layer,
+                LexiconLayer::Core | LexiconLayer::Base | LexiconLayer::Ext | LexiconLayer::Large
+            ) || lex.phrase_frequency(&row.phrase) > 0
+        };
+        let known_head = ranked.first().is_some_and(|row| {
+            !ordinary(row) || (supported(row) && phrase_char_count(&row.phrase) > 1)
+        });
+        let mut reserve = |entry: &ThuoclEntry, tag: &str, start: usize| {
+            let word = display(&entry.phrase);
+            let existing = ranked.iter().position(|row| row.phrase == word);
+            let slot = ranked
+                .iter()
+                .enumerate()
+                .skip(start)
+                .find(|(_, row)| ordinary(row))
+                .map_or(ranked.len(), |(i, _)| i);
+            if existing.is_some_and(|i| i <= slot || !ordinary(&ranked[i])) {
+                return;
+            }
+            let row = existing.map_or_else(
+                || RankedCandidate {
+                    phrase: word,
+                    score: (entry.freq as f64 + 1.0).ln(),
+                    meta: CandidateMeta::legacy(tag)
+                        .with_source_layer(lex.phrase_layer(&entry.phrase)),
+                },
+                |i| ranked.remove(i),
+            );
+            ranked.insert(slot, row);
+            // Initial-only input should not evict another whole word just to
+            // keep a fallback character among the first nine choices.
+            if tag == ABBREV_CANDIDATE_META
+                && !single
+                && ranked.len() > 9
+                && slot < 9
+                && phrase_char_count(&ranked[9].phrase) > 1
+                && ordinary(&ranked[9])
+            {
+                if let Some(i) = (slot + 1..9)
+                    .find(|&i| ordinary(&ranked[i]) && phrase_char_count(&ranked[i].phrase) == 1)
+                {
+                    let fallback = ranked.remove(i);
+                    ranked.insert(9, fallback);
+                }
+            }
+        };
+        if self.mode_flags & MODE_JIANPIN != 0
+            && key.len() <= 4
+            && (single || !key.bytes().any(|b| b"aeiouv".contains(&b)))
+        {
+            if let Some(entries) = lex.lookup(key) {
+                if let Some(entry) = entries
+                    .iter()
+                    .filter(|e| {
+                        phrase_char_count(&e.phrase) == key.len()
+                            && if single {
+                                e.freq >= 8000
+                                    && matches!(
+                                        lex.phrase_layer(&e.phrase),
+                                        LexiconLayer::Base | LexiconLayer::Core
+                                    )
+                            } else {
+                                lex.phrase_layer(&e.phrase) == LexiconLayer::Core
+                            }
+                            && allowed(e)
+                    })
+                    .max_by_key(|e| e.freq)
+                {
+                    reserve(entry, ABBREV_CANDIDATE_META, 4);
+                }
+            }
+        }
+        // A mixed or abbreviated dictionary hit can also be followed by
+        // decoder fragments even when there is no literal full-pinyin key.
+        let can_complete = !single && key.len() >= 4;
+        let exact = if can_complete {
+            lex.lookup_pinyin_hot(key)
+        } else {
+            None
+        };
+        let exact_word = exact
+            .iter()
+            .flat_map(|v| v.iter())
+            .find(|e| phrase_char_count(&e.phrase) >= 2 && allowed(e));
+        let near = if can_complete && self.mode_flags & MODE_MIXED_PINYIN != 0 {
+            Some(lex.nearby_completions(key))
+        } else {
+            None
+        };
+        let completions = near
+            .iter()
+            .flat_map(|v| v.iter())
+            // Completing a final syllable is different from predicting
+            // another word after a complete reading (fangzhi -> fangzhipin).
+            .filter(|e| {
+                exact_word.is_none_or(|hit| {
+                    phrase_char_count(&e.phrase) <= phrase_char_count(&hit.phrase)
+                }) && allowed(e)
+            })
+            .take(4)
+            .collect::<Vec<_>>();
+        if let Some(entry) = exact_word {
+            if !known_head {
+                reserve(entry, PINYIN_CANDIDATE_META, 0);
+            }
+        }
+        let start = if exact_word.is_some() || known_head {
+            3
+        } else {
+            0
+        };
+        for (i, e) in completions.iter().enumerate() {
+            reserve(e, MIXED_HIGH_CANDIDATE_META, start + i);
+        }
+        if exact_word.is_none()
+            && completions.is_empty()
+            && !ranked.first().is_some_and(|r| {
+                matches!(
+                    r.meta.source,
+                    CandidateSource::Abbrev
+                        | CandidateSource::Mixed
+                        | CandidateSource::Pinyin
+                        | CandidateSource::Correction
+                ) && supported(r)
+                    && phrase_char_count(&r.phrase) >= 2
+            })
+        {
+            return;
+        }
+        // A bad segmentation can produce more characters than the intended
+        // word (e.g. splitting "zhuang" into "zhu ang"). Include those rows.
+        ranked.retain(|row| {
+            phrase_char_count(&row.phrase) < 2
+                || candidate_has_user_priority(row)
+                // A correction label alone isn't evidence of a whole word.
+                // Keep explicit user mappings, but not a second decoded guess.
+                || (!ordinary(row) && row.meta.source != CandidateSource::Correction)
+                || supported(row)
+                || !row.phrase.chars().all(is_cjk_unified)
+                || self.user_lexicon.phrase_signal(&row.phrase).freq > 0
+        });
     }
 
     fn keep_one_exact_code_visible(
@@ -341,6 +551,70 @@ mod tests {
         }
     }
 
+    #[test]
+    fn supported_prefixes_replace_noise_without_losing_personal_words() {
+        let mut engine = PinyinEngine::with_phrase_dir(None);
+        engine.clear_user_lexicon_for_eval();
+        let mut lexicon = AbbrevLexicon::default();
+        for (phrase, reading) in [
+            ("空调", "kong tiao"),
+            ("用不了", "yong bu liao"),
+            ("他们", "ta men"),
+            ("安装不了", "an zhuang bu liao"),
+            ("东躲西藏", "dong duo xi cang"),
+            ("晚安", "wan an"),
+            ("早安", "zao an"),
+            ("我爱你", "wo ai ni"),
+        ] {
+            assert!(lexicon.insert_parsed_with_layer(
+                ThuoclEntry {
+                    phrase: phrase.into(),
+                    code: Some(reading.into()),
+                    freq: 9000,
+                    pronunciation_kind: Default::default()
+                },
+                LexiconLayer::Base
+            ));
+        }
+        engine.phrase_lexicon = Some(Arc::new(lexicon));
+        for (key, word, noise) in [
+            ("kongtia", "空调", "空题阿"),
+            ("yongbulia", "用不了", "永不俩"),
+            ("tame", "他们", "他没"),
+            ("anzhuangbulia", "安装不了", "安装不俩"),
+            ("anzhuangbulia", "安装不了", "按住昂不利阿"),
+            ("dongduoxicang", "东躲西藏", "动多西藏"),
+            ("dongduoxi", "东躲西藏", "动多西"),
+        ] {
+            let mut rows = vec![
+                candidate(noise, CandidateMeta::legacy(PINYIN_CANDIDATE_META)),
+                candidate(
+                    "误纠错",
+                    CandidateMeta {
+                        source: CandidateSource::Correction,
+                        ..Default::default()
+                    },
+                ),
+                candidate("自选", CandidateMeta::user(false)),
+            ];
+            engine.prefer_supported_words(key, key, &mut rows);
+            assert_eq!(rows[0].phrase, word);
+            assert!(!rows
+                .iter()
+                .any(|r| r.phrase == noise || r.phrase == "误纠错"));
+            assert!(rows.iter().any(|r| r.phrase == "自选"));
+        }
+        for (key, word) in [("wa", "晚安"), ("za", "早安"), ("wan", "我爱你")] {
+            let mut rows = vec![candidate("字", CandidateMeta::default())];
+            engine.prefer_supported_words(key, key, &mut rows);
+            assert_eq!(rows[0].phrase, "字");
+            assert!(rows.iter().any(|r| r.phrase == word), "{key}");
+        }
+        let mut rows = vec![candidate("新短语", CandidateMeta::default())];
+        engine.prefer_supported_words("xinduanyu", "xinduanyu", &mut rows);
+        assert_eq!(rows.len(), 1);
+    }
+
     fn short_word_engine() -> PinyinEngine {
         let mut engine = PinyinEngine::with_phrase_dir(None);
         engine.clear_user_lexicon_for_eval();
@@ -384,6 +658,33 @@ mod tests {
             ));
         }
         engine
+    }
+
+    #[test]
+    fn reviewed_misspellings_are_removed_after_candidate_promotion() {
+        let mut engine = PinyinEngine::with_phrase_dir(None);
+        engine.clear_user_lexicon_for_eval();
+        for (key, wrong, valid) in [
+            ("women", "我门", "我们"),
+            ("zhangpeng", "帐蓬", "帐篷"),
+            ("yinggai", "因该", "应该"),
+            ("tushuguan", "图书管", "图书馆"),
+            ("tianranqi", "天燃气", "天然气"),
+            ("momingqimiao", "莫明其妙", "莫名其妙"),
+            ("tushuguanli", "图书管", "图书管理"),
+        ] {
+            let mut rows = [wrong, valid]
+                .into_iter()
+                .map(|phrase| RankedCandidate {
+                    phrase: phrase.to_owned(),
+                    score: 1000.0,
+                    meta: CandidateMeta::default(),
+                })
+                .collect();
+            engine.finalize_candidate_presentation(key, key, &mut rows);
+            assert!(!rows.iter().any(|r| r.phrase == wrong));
+            assert!(rows.iter().any(|r| r.phrase == valid));
+        }
     }
 
     #[test]

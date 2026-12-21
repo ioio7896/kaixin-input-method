@@ -653,7 +653,7 @@
 妄自尊大	wang zi zun da	3828
 始终不渝	shi zhong bu yu	3828
 张灯结彩	zhang deng jie cai	3828
-抛头露面	pao tou lou mian	3828
+抛头露面	pao tou lu mian	3828
 排斥异己	pai chi yi ji	3828
 故弄玄虚	gu nong xuan xu	3828
 旁敲侧击	pang qiao ce ji	3828
@@ -2056,7 +2056,7 @@
 老少边穷	lao shao bian qiong	3361
 耳鬓厮磨	er bin si mo	3361
 苦海无边	ku hai wu bian	3361
-莫明其妙	mo ming qi miao	3361
+莫名其妙	mo ming qi miao	3361
 贵不可言	gui bu ke yan	3361
 身陷囹圄	shen xian ling yu	3361
 逆水行舟	ni shui xing zhou	3361
@@ -2293,7 +2293,7 @@
 任其自然	ren qi zi ran	3277
 体贴入微	ti tie ru wei	3277
 何患无辞	he huan wu ci	3277
-便宜行事	pian yi xing shi	3277
+便宜行事	bian yi xing shi	3277
 倒背如流	dao bei ru liu	3277
 傻头傻脑	sha tou sha nao	3277
 入地无门	ru di wu men	3277
@@ -4279,7 +4279,7 @@
 伤停补时	shang ting bu shi	2734
 作法自毙	zuo fa zi bi	2734
 佶屈聱牙	ji qu ao ya	2734
-便宜从事	pian yi cong shi	2734
+便宜从事	bian yi cong shi	2734
 促膝交谈	cu xi jiao tan	2734
 倒挂金钩	dao gua jin gou	2734
 债务缠身	zhai wu chan shen	2734
@@ -7025,7 +7025,7 @@
 侧身而卧	ce shen er wo	2522
 侧面偏重	ce mian pian zhong	2522
 便于解决	bian yu jie jue	2522
-便宜施行	pian yi shi xing	2522
+便宜施行	bian yi shi xing	2522
 便携包	bian xie bao	2522
 便辞巧说	bian ci qiao shuo	2522
 俊发飘逸	jun fa piao yi	2522

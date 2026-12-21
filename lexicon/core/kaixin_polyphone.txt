@@ -41,3 +41,8 @@
 音乐	yin yue	8808
 大夫	dai fu	7200
 口角	kou jue	4800
+东躲西藏	dong duo xi cang	6100
+桑葚	sang shen	4900
+都会	du hui	4300
+调配	diao pei	4800
+见长	jian zhang	4200

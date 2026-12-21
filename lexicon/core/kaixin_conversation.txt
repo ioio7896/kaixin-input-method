@@ -686,7 +686,7 @@
 明天还要早起	ming tian hai yao zao qi	8900
 你看下	ni kan xia	9600
 没反应	mei fan ying	9500
-用不了	yong bu le	9500
+用不了	yong bu liao	9500
 已收到	yi shou dao	9500
 已发送	yi fa song	9400
 请确认	qing que ren	9300
@@ -705,13 +705,13 @@
 你发一下	ni fa yi xia	9300
 注意查收	zhu yi cha shou	9300
 已经发了	yi jing fa le	9300
-用不了了	yong bu le le	9300
+用不了了	yong bu liao le	9300
 再试一下	zai shi yi xia	9300
 查收一下	cha shou yi xia	9200
 没有权限	mei you quan xian	9200
 发给我吧	fa gei wo ba	9200
 再试一次	zai shi yi ci	9200
-安装不了	an zhuang bu le	9100
+安装不了	an zhuang bu liao	9100
 发张图片	fa zhang tu pian	9100
 发一下吧	fa yi xia ba	9100
 无法连接	wu fa lian jie	9100

@@ -1,6 +1,9 @@
 # 阶段性网络热词 519 条（温和权重，按季度复审归档）
 # Source: data_sources/kaixin/seasonal_hot_terms.tsv; scripts/lexicon_quality.py --apply
 # 词语<TAB>全拼<TAB>人工排序分数（1—10000）；不代表实测用户词频。
+脆皮养生	cui pi yang sheng	6300
+咖啡续命	ka fei xu ming	6250
+生腌自由	sheng yan zi you	6200
 不烧心	bu shao xin	4800
 丑东西	chou dong xi	4800
 丑萌	chou meng	4800
@@ -167,7 +170,6 @@
 命运你假糍粑	ming yun ni jia ci ba	4600
 和自己和解	he zi ji he jie	4600
 咕咕嘎嘎	gu gu ga ga	4600
-咖啡续命	ka fei xu ming	4600
 咖啡自由	ka fei zi you	4600
 哄自己上班	hong zi ji shang ban	4600
 哭哭马	ku ku ma	4600
@@ -366,7 +368,6 @@
 班味儿	ban wei er	4600
 班味太重	ban wei tai zhong	4600
 班牢	ban lao	4600
-生腌自由	sheng yan zi you	4600
 电子下酒菜	dian zi xia jiu cai	4600
 电子功德	dian zi gong de	4600
 电子回血	dian zi hui xue	4600
@@ -434,7 +435,6 @@
 能工智人	neng gong zhi ren	4600
 能量补给	neng liang bu ji	4600
 脆皮体质	cui pi ti zhi	4600
-脆皮养生	cui pi yang sheng	4600
 脆皮大学生	cui pi da xue sheng	4600
 脆皮年轻人	cui pi nian qing ren	4600
 脆皮打工人	cui pi da gong ren	4600

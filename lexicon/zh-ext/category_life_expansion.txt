@@ -10077,7 +10077,7 @@
 读书法	du shu fa	1919
 辣锅	la guo	1919
 过于担心	guo yu dan xin	1919
-还退不了	hai tui bu le	1919
+还退不了	hai tui bu liao	1919
 送货人员	song huo ren yuan	1919
 邮箱号码	you xiang hao ma	1919
 银行开户	yin hang kai hu	1919

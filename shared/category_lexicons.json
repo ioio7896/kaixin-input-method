@@ -522,7 +522,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 20905,
-      "sha256": "dba406ca37a2d95e135e8bc4115251c642c9e99a50d313afd710a9ca0faab851",
+      "sha256": "16d244e4895503aceaf7feac18f1f2690366fb642cf50ce0d2058acb7e401e0c",
       "score_min": 2373,
       "score_max": 5416,
       "score_tiers": {
@@ -604,7 +604,7 @@
       "default_enabled": false,
       "frequency_basis": "分层排序优先级；非实测用户词频",
       "rows": 24986,
-      "sha256": "762bcaac820342791aab60f7c92a3f36cb1922beedcdc8c4306508b5a63a342c",
+      "sha256": "654c8cb804423047bb4ce9bd8fabbecdb2c8f55a765365eb3b7a5b1c978ce6c4",
       "score_min": 2000,
       "score_max": 6103,
       "score_tiers": {
@@ -623,7 +623,7 @@
       "default_enabled": false,
       "frequency_basis": "生活场景筛选分，按桌面同码竞争限制权重，非实测用户词频",
       "rows": 98863,
-      "sha256": "f31855708bceec12c1104eea3df8f6eef01c993aeeef57a6514742ca58e59cf6",
+      "sha256": "3fd3654eaf250101fb9c147dd3e7deda67aaa57d56d0467aa11fc874059169c1",
       "score_min": 3,
       "score_max": 2400,
       "score_tiers": {

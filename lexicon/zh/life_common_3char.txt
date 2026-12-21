@@ -1,4 +1,4 @@
-# 开心输入法原生词库：48906 条三字词读音记录
+# 开心输入法原生词库：48904 条三字词读音记录
 # Source: data_sources/lexicon_fragments/zh/life_common_3char_full.txt + life_common_3char_hot.txt
 # 已按 shared/short_phrase_quality.json 清理句段碎片；同词同读音只收录一次。
 # 重合项沿用完整来源权重，合法多音读法保留。
@@ -14389,7 +14389,7 @@
 补给舰	bu ji jian	3883
 表演队	biao yan dui	3883
 西尔斯	xi er si	3883
-要不了	yao bu le	3883
+要不了	yao bu liao	3883
 训练馆	xun lian guan	3882
 诗文集	shi wen ji	3882
 语料库	yu liao ku	3882
@@ -40673,7 +40673,6 @@
 喜憨儿	xi han er	519
 喜歌剧	xi ge ju	519
 国尽忠	guo jin zhong	518
-图书管	tu shu guan	518
 圣教序	sheng jiao xu	518
 圣若望	sheng ruo wang	518
 圣西蒙	sheng xi meng	518
@@ -44610,7 +44609,6 @@
 大里区	da li qu	252
 大金国	da jin guo	252
 大黑河	da hei he	252
-天燃气	tian ran qi	252
 天籁般	tian lai ban	252
 太姥山	tai lao shan	252
 太麻里	tai ma li	252

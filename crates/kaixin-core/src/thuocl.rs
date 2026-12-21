@@ -1523,6 +1523,44 @@ impl AbbrevLexicon {
         collect_prefix_entries(self, &self.inner, prefix_lower)
     }
 
+    /// Keep a bounded head of actual longer readings. The ordinary prefix
+    /// table merges exact words with completions and discards the reading.
+    pub(crate) fn nearby_completions(&self, key: &str) -> Arc<[ThuoclEntry]> {
+        let mut best = Vec::new();
+        for (reading, entries) in self.pinyin_inner.range(key.to_owned()..).take(128) {
+            if !reading.starts_with(key) {
+                break;
+            }
+            let remaining = reading.len() - key.len();
+            if !(1..=6).contains(&remaining) {
+                continue;
+            }
+            for entry in entries.iter().take(6) {
+                let Some(word) = self.resolve_phrase(entry.phrase_id) else {
+                    continue;
+                };
+                let len = word.chars().count();
+                if !(2..=5).contains(&len) || key.len() < len + 1 {
+                    continue;
+                }
+                let core = self.phrase_layer(word) == LexiconLayer::Core;
+                if !core && entry.freq < if remaining == 1 { 3500 } else { 4500 } {
+                    continue;
+                }
+                // Retain a strong continuation across the last syllable boundary.
+                // Longer guesses need at least two syllables worth of input.
+                if remaining > 3 && (key.len() < 6 || (!core && entry.freq < 8000)) {
+                    continue;
+                }
+                let priority =
+                    entry.freq + if core { 1500 } else { 0 } + (6 - remaining as u64) * 900;
+                best.push((priority, *entry));
+            }
+        }
+        best.sort_unstable_by_key(|(score, entry)| (std::cmp::Reverse(*score), entry.phrase_id));
+        self.materialize_entries(&best.into_iter().take(6).map(|(_, e)| e).collect::<Vec<_>>())
+    }
+
     pub fn prefix_pinyin_flat(&self, prefix_lower: &str) -> Arc<[ThuoclEntry]> {
         if let Some(entries) = self.pinyin_prefix_inner.get(prefix_lower) {
             return self.materialize_entries(entries);

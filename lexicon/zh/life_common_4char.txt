@@ -1,4 +1,4 @@
-# 开心输入法原生词库：12474 条通用四字短语
+# 开心输入法原生词库：12473 条通用四字短语
 # Source: wordfreq 中文频率排序 + 高频现代固定搭配
 # 格式：词语<TAB>全拼<TAB>权重；拼音不标声调。；第三列统一为 1-10000 万分制排序分数。
 有限公司	you xian gong si	9998
@@ -5493,7 +5493,7 @@
 如醉如痴	ru zui ru chi	2808
 妄自尊大	wang zi zun da	2807
 海关总署	hai guan zong shu	2807
-抛头露面	pao tou lou mian	2806
+抛头露面	pao tou lu mian	2806
 排斥异己	pai chi yi ji	2805
 漏洞百出	lou dong bai chu	2805
 故弄玄虚	gu nong xuan xu	2804
@@ -7438,7 +7438,6 @@
 付诸实施	fu zhu shi shi	2066
 失而复得	shi er fu de	2066
 头破血流	tou po xue liu	2066
-莫明其妙	mo ming qi miao	2066
 贵不可言	gui bu ke yan	2066
 逆水行舟	ni shui xing zhou	2065
 宗教仪式	zong jiao yi shi	2064
@@ -7788,7 +7787,7 @@
 通过电话	tong guo dian hua	1944
 专员公署	zhuan yuan gong shu	1943
 何患无辞	he huan wu ci	1943
-便宜行事	pian yi xing shi	1943
+便宜行事	bian yi xing shi	1943
 问题公司	wen ti gong si	1943
 倒背如流	dao bei ru liu	1942
 傻头傻脑	sha tou sha nao	1942
@@ -10045,7 +10044,7 @@
 作好作歹	zuo hao zuo dai	1200
 作如是观	zuo ru shi guan	1200
 作法自毙	zuo fa zi bi	1200
-便宜从事	pian yi cong shi	1200
+便宜从事	bian yi cong shi	1200
 促膝交谈	cu xi jiao tan	1200
 促膝长谈	cu xi chang tan	1200
 信号交换	xin hao jiao huan	1200

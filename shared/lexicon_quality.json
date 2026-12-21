@@ -2,6 +2,66 @@
   "schema_version": 1,
   "reading_corrections": [
     {
+      "phrase": "用不了",
+      "rejected": "yong bu le",
+      "reading": "yong bu liao",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "用不了了",
+      "rejected": "yong bu le le",
+      "reading": "yong bu liao le",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "安装不了",
+      "rejected": "an zhuang bu le",
+      "reading": "an zhuang bu liao",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "要不了",
+      "rejected": "yao bu le",
+      "reading": "yao bu liao",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "还退不了",
+      "rejected": "hai tui bu le",
+      "reading": "hai tui bu liao",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "东躲西藏",
+      "rejected": "dong duo xi zang",
+      "reading": "dong duo xi cang",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "便宜行事",
+      "rejected": "pian yi xing shi",
+      "reading": "bian yi xing shi",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "便宜从事",
+      "rejected": "pian yi cong shi",
+      "reading": "bian yi cong shi",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "便宜施行",
+      "rejected": "pian yi shi xing",
+      "reading": "bian yi shi xing",
+      "reason": "按整词语义校正多音字"
+    },
+    {
+      "phrase": "抛头露面",
+      "rejected": "pao tou lou mian",
+      "reading": "pao tou lu mian",
+      "reason": "按整词语义校正多音字"
+    },
+    {
       "phrase": "藏羚羊",
       "rejected": "cang ling yang",
       "reading": "zang ling yang",
@@ -571,19 +631,9 @@
       "reading": "zang yu"
     },
     {
-      "phrase": "见长",
-      "rejected": "jian zhang",
-      "reading": "jian chang"
-    },
-    {
       "phrase": "许都",
       "rejected": "xu dou",
       "reading": "xu du"
-    },
-    {
-      "phrase": "调配",
-      "rejected": "diao pei",
-      "reading": "tiao pei"
     },
     {
       "phrase": "身着",
@@ -3592,6 +3642,42 @@
   },
   "spelling_corrections": [
     {
+      "phrase": "我门",
+      "replacement": "我们",
+      "reading": "wo men",
+      "reason": "纠正常用词整词误写"
+    },
+    {
+      "phrase": "帐蓬",
+      "replacement": "帐篷",
+      "reading": "zhang peng",
+      "reason": "纠正常用词整词误写"
+    },
+    {
+      "phrase": "因该",
+      "replacement": "应该",
+      "reading": "ying gai",
+      "reason": "纠正常用词整词误写"
+    },
+    {
+      "phrase": "图书管",
+      "replacement": "图书馆",
+      "reading": "tu shu guan",
+      "reason": "纠正常用词整词误写"
+    },
+    {
+      "phrase": "天燃气",
+      "replacement": "天然气",
+      "reading": "tian ran qi",
+      "reason": "纠正常用词整词误写"
+    },
+    {
+      "phrase": "莫明其妙",
+      "replacement": "莫名其妙",
+      "reading": "mo ming qi miao",
+      "reason": "纠正常用词整词误写"
+    },
+    {
       "phrase": "耳聋眼黒",
       "replacement": "耳聋眼黑",
       "reading": "er long yan hei",
@@ -3623,6 +3709,30 @@
     }
   ],
   "retained_phrase_readings": [
+    {
+      "phrase": "见长",
+      "reading": "jian chang",
+      "review_status": "retain_special_reading",
+      "reason": "日渐增长和具有专长两种语义"
+    },
+    {
+      "phrase": "见长",
+      "reading": "jian zhang",
+      "review_status": "retain_special_reading",
+      "reason": "日渐增长和具有专长两种语义"
+    },
+    {
+      "phrase": "调配",
+      "reading": "tiao pei",
+      "review_status": "retain_special_reading",
+      "reason": "调动分配与调和配制两种语义"
+    },
+    {
+      "phrase": "调配",
+      "reading": "diao pei",
+      "review_status": "retain_special_reading",
+      "reason": "调动分配与调和配制两种语义"
+    },
     {
       "phrase": "乐亭",
       "reading": "lao ting",

@@ -69,6 +69,55 @@ struct Route {
     pairs: usize,
     cost: usize,
 }
+// Cache only complete pairs. Never cache candidates, context or a partial initial.
+#[derive(Default)]
+struct Prefix {
+    scope: String,
+    keys: String,
+    route: Route,
+}
+impl Prefix {
+    fn decode(&mut self, cfg: &DoublePinyin, raw: &str) -> Option<Route> {
+        if raw.len() > 96 || raw.contains([' ', '\'']) {
+            return Route::exact(&cfg.layout, raw);
+        }
+        if self.scope != cfg.scope {
+            self.scope.clone_from(&cfg.scope);
+            self.keys.clear();
+        }
+        let shared = self
+            .keys
+            .bytes()
+            .zip(raw.bytes())
+            .take_while(|(a, b)| a == b)
+            .count()
+            / 2;
+        self.keys.truncate(shared * 2);
+        self.route.syllables.truncate(shared);
+        self.route.ends.truncate(shared);
+        self.route.pairs = shared;
+        for pair in raw.as_bytes()[shared * 2..].chunks_exact(2) {
+            let py = cfg.layout.pair(pair[0], pair[1])?;
+            self.keys.push(pair[0] as char);
+            self.keys.push(pair[1] as char);
+            self.route.syllables.push(py.to_owned());
+            self.route.ends.push(self.keys.len());
+            self.route.pairs += 1;
+        }
+        let mut r = self.route.clone();
+        if raw.len() % 2 == 1 {
+            r.tail = true;
+            r.syllables
+                .push(cfg.layout.initial(raw.as_bytes()[raw.len() - 1] as char)?);
+            r.ends.push(raw.len());
+        }
+        Some(r)
+    }
+}
+thread_local! {
+    static PREFIX: std::cell::RefCell<Prefix> = Default::default();
+}
+
 impl Route {
     fn exact(layout: &Layout, raw: &str) -> Option<Self> {
         let (mut syllables, tail) = layout.split(raw)?;
@@ -141,7 +190,7 @@ impl PinyinEngine {
         publish_latest_lookup_request_id(request_id);
         let config = crate::runtime_config::snapshot();
         let cfg = &config.double_pinyin;
-        let direct = Route::exact(&cfg.layout, raw);
+        let direct = PREFIX.with(|p| p.borrow_mut().decode(cfg, raw));
         let special = crate::custom_shortcuts::lookup_detailed(raw).is_some()
             || (flags & MODE_V_ASSIST != 0 && raw.starts_with("vv"))
             || (flags & MODE_DATE_AUTO_FORMAT != 0 && crate::v_mode::is_direct_input_shortcut(raw));
@@ -170,17 +219,34 @@ impl PinyinEngine {
         if let Some(route) = direct.filter(|r| !r.tail || cfg.preview) {
             routes.push((route, false));
         }
-        if cfg.free && (cfg.full || cfg.abbrev) {
-            if let Some(route) = self.mixed_double_route(cfg, raw) {
-                routes.push((route, false));
+        let strong = complete
+            && routes
+                .first()
+                .is_some_and(|(r, _)| r.pairs == 1 || self.double_frequency(r) > 0);
+        let feedback_key = compact_lookup_key(&feedback);
+        self.expire_context();
+        let recent = self.recent_text();
+        let mut ranked = Vec::new();
+        if !special
+            && (cfg.free || !strong)
+            && (cfg.full || cfg.abbrev)
+            && !lookup_request_superseded(request_id)
+        {
+            for r in self.mixed_double_routes(cfg, raw) {
+                if cfg.free || self.double_frequency(&r) > 0 {
+                    routes.push((r, false));
+                }
             }
         }
-        if routes.is_empty()
-            && !complete
+        if !special
+            && !strong
+            && (cfg.preview
+                || raw.len().is_multiple_of(2)
+                || routes.is_empty() && cfg.layout.split(raw).is_none())
             && cfg.correction
             && !lookup_request_superseded(request_id)
         {
-            if let Some(route) = self.correct_double_route(cfg, raw) {
+            if let Some(route) = self.correct_double_route(cfg, raw, request_id) {
                 routes.push((route, true));
             }
         }
@@ -217,7 +283,7 @@ impl PinyinEngine {
                 row.phrase.chars().any(is_cjk_unified)
                     && row.meta.source != CandidateSource::Correction
             });
-            if self.apply_selection_feedback(&compact_lookup_key(&feedback), &mut pool) {
+            if self.apply_selection_feedback(&feedback_key, &mut pool) {
                 pool.sort_by(|a, b| {
                     b.meta
                         .pinned
@@ -225,12 +291,35 @@ impl PinyinEngine {
                         .then_with(|| b.score.total_cmp(&a.score))
                 });
             }
-            let mut rows = Vec::new();
-            for mut row in pool {
-                if !seen.insert(row.phrase.clone()) {
+            // Compare complete sentence paths within this reading, keeping the
+            // language model scale local to the same syllable count.
+            let now = self.user_lexicon.current_clock();
+            let mut reference = None;
+            for (position, mut row) in pool.into_iter().enumerate() {
+                let count = phrase_char_count(&row.phrase);
+                let whole = count == route.syllables.len();
+                if corrected && !whole {
                     continue;
                 }
-                let count = phrase_char_count(&row.phrase);
+                let exact = route.cost == 0 && !corrected;
+                // Fuse by rank because the underlying scorers use different scales.
+                let base_rank = if corrected {
+                    44
+                } else if exact {
+                    100
+                } else {
+                    78 - route.cost.min(16) as i32
+                };
+                let context = conversation::context_weight(&recent, &row.phrase).clamp(0., 4.);
+                let sequence = if whole && (4..=24).contains(&count) && position < 6 && !corrected {
+                    let score = self.rerank_sentence(&row.phrase, now);
+                    (score - *reference.get_or_insert(score)).clamp(-8., 8.) as i32
+                } else {
+                    0
+                };
+                let priority =
+                    base_rank + sequence + if whole { 18 } else { 0 } + (context * 3.) as i32
+                        - (position as i32) * 7;
                 let cut = if corrected {
                     raw.len()
                 } else {
@@ -249,19 +338,22 @@ impl PinyinEngine {
                 meta.push_str(&format!(
                     "\tdouble_reading=sp:{cut},{widths}:{feedback}:{reading}"
                 ));
-                rows.push(row);
-            }
-            if results.is_empty() {
-                results = rows;
-            } else {
-                let more = rows.split_off(rows.len().min(2));
-                results.splice(results.len().min(3)..results.len().min(3), rows);
-                results.extend(more);
+                ranked.push((priority, row));
             }
         }
         let raw_compatible = !raw.contains(';') && (cfg.full || cfg.abbrev);
         let radical = flags & MODE_U_MODE != 0 && raw.starts_with('u') && !complete;
-        if (special || raw_compatible || radical) && !lookup_request_superseded(request_id) {
+        if (special
+            || (raw_compatible
+                && !(strong
+                    && !cfg.free
+                    && raw.len() >= 6
+                    && ranked
+                        .iter()
+                        .any(|(_, r)| phrase_char_count(&r.phrase) * 2 == raw.len())))
+            || radical)
+            && !lookup_request_superseded(request_id)
+        {
             self.mode_flags = base
                 | (flags & (MODE_DATE_AUTO_FORMAT | MODE_V_ASSIST))
                 | if radical { MODE_U_MODE } else { 0 }
@@ -280,7 +372,7 @@ impl PinyinEngine {
                 {
                     return false;
                 }
-                if row.phrase == raw && !results.is_empty() {
+                if row.phrase == raw && !ranked.is_empty() {
                     return false;
                 }
                 let abbrev = matches!(
@@ -290,7 +382,7 @@ impl PinyinEngine {
                     row.meta.match_kind,
                     CandidateMatchKind::ShortAbbrev | CandidateMatchKind::MixedPrefix
                 );
-                let allowed = if matches!(
+                if matches!(
                     row.meta.source,
                     CandidateSource::Direct
                         | CandidateSource::Shortcut
@@ -302,19 +394,32 @@ impl PinyinEngine {
                     cfg.abbrev
                 } else {
                     cfg.full
+                }
+            });
+            for (pos, row) in more.into_iter().enumerate() {
+                let weight = if matches!(
+                    row.meta.source,
+                    CandidateSource::Shortcut | CandidateSource::UMode | CandidateSource::DateTime
+                ) {
+                    106
+                } else if row.meta.source == CandidateSource::Correction {
+                    36
+                } else if cfg.free {
+                    82
+                } else {
+                    62
                 };
-                allowed && seen.insert(row.phrase.clone())
-            });
-            let rest = more.split_off(more.len().min(if special { 3 } else { 2 }));
-            let at = results.len().min(if special {
-                1
-            } else if cfg.free {
-                2
-            } else {
-                4
-            });
-            results.splice(at..at, more);
-            results.extend(rest);
+                ranked.push((weight - 7 * pos as i32, row));
+            }
+        }
+        ranked.sort_by(|(a, x), (b, y)| y.meta.pinned.cmp(&x.meta.pinned).then_with(|| b.cmp(a)));
+        for (_, row) in ranked {
+            if seen.insert(row.phrase.clone()) {
+                results.push(row);
+            }
+            if results.len() == LOOKUP_FULL_MAX_CANDIDATES {
+                break;
+            }
         }
         if lookup_request_superseded(request_id) {
             return (Vec::new(), Some("lookup superseded".into()));
@@ -346,9 +451,9 @@ impl PinyinEngine {
 
     // A small bounded beam avoids enumerating all interleavings. Keep actual
     // input offsets for continuation even when the expanded syllables differ.
-    fn mixed_double_route(&self, cfg: &DoublePinyin, raw: &str) -> Option<Route> {
-        if !(3..=32).contains(&raw.len()) || raw.contains([' ', '\'']) {
-            return None;
+    fn mixed_double_routes(&self, cfg: &DoublePinyin, raw: &str) -> Vec<Route> {
+        if !(3..=48).contains(&raw.len()) || raw.contains([' ', '\'']) {
+            return vec![];
         }
         let mut paths = vec![Vec::<Route>::new(); raw.len() + 1];
         paths[0].push(Route::default());
@@ -365,12 +470,14 @@ impl PinyinEngine {
                     None
                 };
                 let full = cfg.full && self.syllables.contains(fragment);
-                let initial =
-                    cfg.abbrev && fragment.len() == 1 && "bpmfdtnlgkhjqxrzcswy".contains(fragment);
+                let initial = (cfg.abbrev && fragment.len() == 1)
+                    .then(|| cfg.layout.initial(fragment.as_bytes()[0] as char))
+                    .flatten()
+                    .filter(|s| !matches!(s.as_str(), "a" | "o" | "e"));
                 for (py, cost) in [
                     (pair, 0),
                     (full.then_some(fragment), 1),
-                    (initial.then_some(fragment), 3),
+                    (initial.as_deref(), 3),
                 ] {
                     let Some(py) = py else { continue };
                     if cost == 1 && pair == Some(py) {
@@ -388,34 +495,62 @@ impl PinyinEngine {
                 }
             }
         }
-        paths
-            .pop()?
-            .into_iter()
-            .filter(|r| r.cost != 0 && r.pairs > 0)
-            .max_by_key(|r| (self.double_frequency(r), std::cmp::Reverse(r.cost)))
+        let mut finals = paths.pop().unwrap_or_default();
+        finals.retain(|r| r.cost > 0 && r.pairs > 0);
+        finals.sort_by_cached_key(|r| (std::cmp::Reverse(self.double_frequency(r)), r.cost));
+        let mut distinct = HashSet::new();
+        finals.retain(|r| distinct.insert((r.syllables.clone(), r.mixed)));
+        finals.truncate(3);
+        finals
     }
 
     // Try one edit only. Retain the best attested complete word and decode
     // once, rather than running the sentence decoder per keyboard neighbour.
-    fn correct_double_route(&self, cfg: &DoublePinyin, raw: &str) -> Option<Route> {
-        if !(4..=16).contains(&raw.len()) || raw.contains([' ', '\'']) {
+    fn correct_double_route(
+        &self,
+        cfg: &DoublePinyin,
+        raw: &str,
+        request_id: u64,
+    ) -> Option<Route> {
+        if !(3..=24).contains(&raw.len()) || raw.contains([' ', '\'']) {
             return None;
         }
         let mut best = None;
         let mut score = 0;
+        let lex = self.phrase_lexicon.as_ref()?;
+        let mut reading = String::with_capacity(raw.len() * 3);
         let mut consider = |keys: &str| {
-            let Some(r) = Route::exact(&cfg.layout, keys) else {
+            reading.clear();
+            for pair in keys.as_bytes().chunks_exact(2) {
+                let Some(py) = cfg.layout.pair(pair[0], pair[1]) else {
+                    return;
+                };
+                reading.push_str(py);
+            }
+            let Some(rows) = lex.lookup_pinyin_hot(&reading) else {
                 return;
             };
-            let freq = self.double_frequency(&r);
+            let freq = rows
+                .iter()
+                .take(6)
+                .filter(|r| phrase_char_count(&r.phrase) == keys.len() / 2)
+                .map(|r| r.freq)
+                .max()
+                .unwrap_or_default();
             if freq > score {
                 score = freq;
-                best = Some(r);
+                best = Route::exact(&cfg.layout, keys);
             }
         };
         let keys = raw.as_bytes();
-        for i in 0..raw.len() {
-            if raw.len() % 2 == 0 {
+        for i in 0..=raw.len() {
+            if lookup_request_superseded(request_id) {
+                return None;
+            }
+            if i == raw.len() && raw.len().is_multiple_of(2) {
+                break;
+            }
+            if raw.len().is_multiple_of(2) {
                 if i + 1 < raw.len() {
                     let mut swapped = keys.to_vec();
                     swapped.swap(i, i + 1);
@@ -439,9 +574,11 @@ impl PinyinEngine {
                     }
                 }
             } else {
-                let mut shorter = raw.to_owned();
-                shorter.remove(i);
-                consider(&shorter);
+                if i < raw.len() {
+                    let mut shorter = raw.to_owned();
+                    shorter.remove(i);
+                    consider(&shorter);
+                }
                 for k in ROWS.iter().flat_map(|row| row.chars()) {
                     let mut longer = raw.to_owned();
                     longer.insert(i, k);
@@ -450,5 +587,92 @@ impl PinyinEngine {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod double_tests {
+    use super::*;
+    use crate::shuangpin::{template, SCHEMES};
+    #[test]
+    fn all_keyboards_round_trip_and_reuse_prefix() {
+        let mut cache = Prefix::default();
+        for &(name, _) in SCHEMES {
+            let custom = template("xiaohe");
+            let cfg = DoublePinyin::parse(&format!(
+                "[input]\ndouble_pinyin_schema={name}\ndouble_pinyin_custom={custom}"
+            ));
+            let layout = Layout::new(name, &custom).unwrap();
+            assert_eq!(cfg.layout.name, layout.name);
+            for py in [
+                "ni", "hao", "zhong", "chi", "shi", "ying", "guo", "an", "a", "er", "lv",
+            ] {
+                let code = layout.encode(py).unwrap();
+                assert_eq!(
+                    layout.pair(code.as_bytes()[0], code.as_bytes()[1]),
+                    Some(py),
+                    "{name} {py}"
+                );
+                let keys = format!("ni{code}");
+                for raw in [
+                    &keys[..3],
+                    &keys,
+                    &keys[..2],
+                    &keys,
+                    "ni'hao",
+                    "ni;;",
+                    "n",
+                    ";",
+                ] {
+                    let actual = cache.decode(&cfg, raw);
+                    let expected = Route::exact(&layout, raw);
+                    let summary = |r: Route| (r.syllables, r.ends, r.tail, r.pairs);
+                    assert_eq!(actual.map(summary), expected.map(summary), "{name} {raw}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn special_initials_and_custom_conflicts() {
+        for &(name, _) in SCHEMES {
+            let layout = Layout::new(name, &template("xiaohe")).unwrap();
+            for py in ["zh", "ch", "sh"] {
+                assert_eq!(layout.initial(layout.parts[py]).as_deref(), Some(py));
+            }
+        }
+        let spec = template("xiaohe").replace("zh=v", "zh=i");
+        assert!(Layout::new("custom", &spec).is_err());
+    }
+
+    #[test]
+    fn correct_valid_pair_and_missing_final_and_parse_retroflex() {
+        let cfg =
+            DoublePinyin::parse("[input]\ndouble_pinyin_schema=xiaohe\ndouble_pinyin_mode=free");
+        let mut engine = PinyinEngine::with_phrase_dir(None);
+        let mut lexicon = AbbrevLexicon::default();
+        assert!(lexicon.insert_parsed_with_layer(
+            ThuoclEntry {
+                phrase: "你好".into(),
+                code: Some("ni hao".into()),
+                freq: 8000,
+                pronunciation_kind: Default::default()
+            },
+            LexiconLayer::Base
+        ));
+        engine.phrase_lexicon = Some(Arc::new(lexicon));
+        assert!(Route::exact(&cfg.layout, "nihx").is_some());
+        for raw in ["nihx", "nih", "nihcc", "nich"] {
+            let r = engine
+                .correct_double_route(&cfg, raw, 0)
+                .unwrap_or_else(|| panic!("{raw}"));
+            assert_eq!(r.syllables, ["ni", "hao"]);
+        }
+        for (key, py) in [("v", "zh"), ("i", "ch"), ("u", "sh")] {
+            let routes = engine.mixed_double_routes(&cfg, &format!("{key}hc"));
+            assert!(routes
+                .iter()
+                .any(|r| r.syllables == [py, "hao"] && r.ends == [1, 3]));
+        }
     }
 }

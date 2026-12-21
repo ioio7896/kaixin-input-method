@@ -1,4 +1,4 @@
-# 开心输入法原生高优先词库：49632 个热门三字词（已排除行政区划词库重合项，含粗俗词）
+# 开心输入法原生高优先词库：49630 个热门三字词（已排除行政区划词库重合项，含粗俗词）
 # Source: wordfreq 中文原始全局排名；从 50000 条中移除 geography_admin.txt 已收录的 368 条。
 # 格式：词语<TAB>全拼<TAB>万分制排序分数；范围 1-10000，按 wordfreq 原始排名单调归一化。
 # 保留 wordfreq 收录的粗俗词，不执行内容过滤。
@@ -14468,7 +14468,7 @@
 补给舰	bu ji jian	3883
 表演队	biao yan dui	3883
 西尔斯	xi er si	3883
-要不了	yao bu le	3883
+要不了	yao bu liao	3883
 训练馆	xun lian guan	3882
 诗文集	shi wen ji	3882
 语料库	yu liao ku	3882
@@ -41235,7 +41235,6 @@
 喜憨儿	xi han er	519
 喜歌剧	xi ge ju	519
 国尽忠	guo jin zhong	518
-图书管	tu shu guan	518
 圣教序	sheng jiao xu	518
 圣若望	sheng ruo wang	518
 圣西蒙	sheng xi meng	518
@@ -45296,7 +45295,6 @@
 大里区	da li qu	252
 大金国	da jin guo	252
 大黑河	da hei he	252
-天燃气	tian ran qi	252
 天籁般	tian lai ban	252
 太姥山	tai lao shan	252
 太麻里	tai ma li	252

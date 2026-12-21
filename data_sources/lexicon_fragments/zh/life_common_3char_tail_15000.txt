@@ -9696,7 +9696,7 @@
 补给舰	bu ji jian	1697
 表演队	biao yan dui	1697
 西尔斯	xi er si	1696
-要不了	yao bu le	1696
+要不了	yao bu liao	1696
 训练馆	xun lian guan	1695
 诗文集	shi wen ji	1695
 语料库	yu liao ku	1694
