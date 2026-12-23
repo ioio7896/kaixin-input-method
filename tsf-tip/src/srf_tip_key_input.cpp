@@ -280,26 +280,51 @@ struct InlineOptions {
   DWORD delay = 0;
   UINT key = VK_TAB;
 };
-InlineOptions CurrentInlineOptions() {
-  thread_local ULONGLONG next = 0;
-  thread_local InlineOptions prefs;
-  const auto now = GetTickCount64();
-  if (now >= next) {
-    next = now + 500;
-    prefs = {};
-    wchar_t root[MAX_PATH] = {};
-    const auto len = GetEnvironmentVariableW(L"LOCALAPPDATA", root, MAX_PATH);
-    if (len && len < MAX_PATH) {
-      std::ifstream file(std::filesystem::path(root) / L"kaixin" / L"translate_inline.flag");
-      DWORD delay;
-      std::string key;
-      if (file >> delay >> key) {
-        prefs.delay = std::clamp<DWORD>(delay, 100, 1000);
-        prefs.key = key == "F8" ? VK_F8 : VK_TAB;
-      }
+// Publish delay and shortcut together, across all TSF threads in this process.
+std::atomic<InlineOptions> inlineSnapshot{InlineOptions{}};
+std::atomic<ULONGLONG> nextInlineRefresh{0};
+
+InlineOptions ReadInlineOptions() {
+  InlineOptions prefs;
+  wchar_t root[MAX_PATH] = {};
+  const auto len = GetEnvironmentVariableW(L"LOCALAPPDATA", root, MAX_PATH);
+  if (len && len < MAX_PATH) {
+    std::ifstream file(std::filesystem::path(root) / L"kaixin" / L"translate_inline.flag");
+    DWORD delay;
+    std::string key;
+    if (file >> delay >> key) {
+      prefs.delay = std::clamp<DWORD>(delay, 100, 1000);
+      prefs.key = key == "F8" ? VK_F8 : VK_TAB;
     }
   }
   return prefs;
+}
+
+void CALLBACK RefreshInlineOptions(PTP_CALLBACK_INSTANCE instance, void* context) noexcept {
+  FreeLibraryWhenCallbackReturns(instance, static_cast<HMODULE>(context));
+  try {
+    inlineSnapshot.store(ReadInlineOptions());
+  } catch (...) {
+    // Retain the previous snapshot on exceptions. Never unwind into the host.
+  }
+  nextInlineRefresh.store(GetTickCount64() + 500);
+}
+
+InlineOptions CurrentInlineOptions() {
+  auto next = nextInlineRefresh.load();
+  const auto now = GetTickCount64();
+  if (now >= next && nextInlineRefresh.compare_exchange_strong(next, ~0ULL)) {
+    // Pin the DLL until the callback has returned, including during TSF teardown.
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(&RefreshInlineOptions), &module)) {
+      nextInlineRefresh.store(now + 500);
+    } else if (!TrySubmitThreadpoolCallback(RefreshInlineOptions, module, nullptr)) {
+      FreeLibrary(module);
+      nextInlineRefresh.store(now + 500);
+    }
+  }
+  return inlineSnapshot.load();
 }
 }
 struct CSrfTip::InlineJob {
@@ -482,41 +507,8 @@ bool CSrfTip::WouldEatKey(UINT vk) {
     const auto prefs = CurrentInlineOptions();
     if (!gameCompatibilityActive && prefs.delay && ((vk == prefs.key && !(GetKeyState(VK_MENU) & 0x8000)) ||
         (vk >= '1' && vk <= '5' && (GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000)))) return true;
-    const bool ctrlArrow = (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
-                           (GetKeyState(VK_MENU) & 0x8000) == 0 &&
-                           (vk == VK_LEFT || vk == VK_RIGHT);
-    if (!ctrlArrow && HasCtrlOrAltDown()) return false;
-
-    if (IsPrintableDirectVk(vk)) return true;
-    switch (vk) {
-      case VK_BACK:
-      case VK_ESCAPE:
-      case VK_RETURN:
-      case VK_UP:
-      case VK_DOWN:
-      case VK_LEFT:
-      case VK_RIGHT:
-      case VK_HOME:
-      case VK_END:
-      case VK_PRIOR:
-      case VK_NEXT:
-      case VK_TAB:
-      case VK_OEM_MINUS:
-      case VK_OEM_PLUS:
-        return true;
-      default:
-        break;
-    }
-    switch (vk) {
-      case VK_OEM_COMMA:
-      case VK_OEM_PERIOD:
-      case VK_OEM_4:
-      case VK_OEM_6:
-        return true;
-      default:
-        break;
-    }
-    return false;
+    return kx_composition_key(vk, (GetKeyState(VK_CONTROL) & 0x8000) != 0,
+                              (GetKeyState(VK_MENU) & 0x8000) != 0);
   }
 
   if (vk == VK_BACK) return false;
@@ -1152,7 +1144,10 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
 
   if (!m_imeOpen || !ShouldHandleDirectKey(vk)) return S_OK;
 
-  if (ShouldUseTemporaryEnglish(vk, shiftDown)) {
+  // ShouldHandleDirectKey already excluded Ctrl and Alt.
+  if (m_compositionState.reading.empty() &&
+      kx_temporary_english(vk, shiftDown, !shiftDown && (GetKeyState(VK_CAPITAL) & 1),
+                           m_config.input.shiftSymbolTemporaryAscii)) {
     std::wstring text = TranslateDirectKey(vk, lParam, shiftDown);
     if (text.empty()) return S_OK;
     *pHandled = true;

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::ipc_wire::{
     decode_lookup_response_to_sink, validate_cacheable_lookup_frame, KxCandidateRowSink,
@@ -75,15 +75,9 @@ fn lower_ascii_utf16_to_string(units: &[u16]) -> Option<String> {
 }
 
 fn lower_ascii_lossy_for_invalidate(units: &[u16]) -> String {
-    let mut lowered: Vec<u16> = Vec::with_capacity(units.len());
-    for &u in units {
-        if (b'A' as u16..=b'Z' as u16).contains(&u) {
-            lowered.push(u - b'A' as u16 + b'a' as u16);
-        } else {
-            lowered.push(u);
-        }
-    }
-    String::from_utf16_lossy(&lowered)
+    let mut text = String::from_utf16_lossy(units);
+    text.make_ascii_lowercase();
+    text
 }
 
 fn single_letter_index(lower_reading: &str) -> Option<usize> {
@@ -131,7 +125,7 @@ struct CacheKey {
 #[derive(Clone)]
 struct CacheEntry {
     key: CacheKey,
-    frame: Vec<u8>,
+    frame: Arc<[u8]>,
     tick: u64,
 }
 
@@ -226,7 +220,7 @@ impl LocalLookupCache {
         };
         let entry = CacheEntry {
             key: key.clone(),
-            frame: frame.to_vec(),
+            frame: Arc::from(frame),
             tick: now_ms,
         };
 
@@ -264,7 +258,7 @@ impl LocalLookupCache {
         full_result: bool,
         allow_expired: bool,
         now_ms: u64,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<Arc<[u8]>> {
         if !self.signature_matches_expected() {
             self.signature.clear();
             self.clear_entries();
@@ -302,7 +296,7 @@ impl LocalLookupCache {
 
         // Main map fallback (also handles single-letter mode_flags/full_result mismatches).
         let mut should_remove = false;
-        let mut hit: Option<Vec<u8>> = None;
+        let mut hit: Option<Arc<[u8]>> = None;
         if let Some(entry) = self.map.get_mut(&key) {
             let age = now_ms.saturating_sub(entry.tick);
             let expired = age > MAIN_FRESH_TTL_MS;
@@ -564,6 +558,21 @@ mod tests {
         }
         assert!(!ok("ni1"));
         assert!(!ok("你好"));
+    }
+
+    #[test]
+    fn hits_share_storage_and_survive_cache_clear() {
+        for reading in ["a", "nihao"] {
+            let mut cache = LocalLookupCache::new();
+            cache.set_signature(format!("{}abcdef;model=1", default_expected_build_prefix()));
+            let frame = make_frame("test", 0);
+            assert!(cache.put_frame(reading.into(), 0, false, 1, &frame));
+            let first = cache.get_frame(reading.into(), 0, false, false, 2).unwrap();
+            let next = cache.get_frame(reading.into(), 0, false, false, 3).unwrap();
+            assert!(std::sync::Arc::ptr_eq(&first, &next));
+            cache.clear_entries();
+            assert_eq!(first.as_ref(), frame.as_slice());
+        }
     }
 
     #[test]

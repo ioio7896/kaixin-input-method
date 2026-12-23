@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+bool kx_composition_key(uint32_t vk, bool ctrl, bool alt);
+bool kx_temporary_english(uint32_t vk, bool shift, bool caps, bool shift_symbols);
+
 // Generic borrowed callback sinks (memory is valid only during the callback).
 typedef void (*KxUtf16Sink)(void* ctx, const uint16_t* data, size_t len);
 typedef void (*KxBytesSink)(void* ctx, const uint8_t* data, size_t len);

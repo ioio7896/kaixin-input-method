@@ -41,7 +41,9 @@ xcap = { version = "0.9.6", default-features = false, features = ["wgc"] }
 zeroize = "1.9"
 
 [profile.release]
-lto = true
+opt-level = 3
+strip = "symbols"
+lto = "thin"
 codegen-units = 1
 
 [profile.tip-ffi]

@@ -39,7 +39,7 @@ mod tests {
     fn defaults_and_validation_preserve_extensions() {
         assert_eq!(
             super::config_default("STYLE", "candidate_density"),
-            Some("standard")
+            Some("compact")
         );
         assert!(!super::validate_config_value(
             "compatibility",

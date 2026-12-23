@@ -382,7 +382,6 @@ class CSrfTip : public ITfTextInputProcessorEx,
   std::wstring ConvertDirectText(std::wstring text);
   std::wstring ConvertDirectTextWithCompletion(std::wstring text, LONG* cursorOffset);
   bool ShouldHandleDirectKey(UINT vk) const;
-  bool ShouldUseTemporaryEnglish(UINT vk, bool shiftDown) const;
   std::wstring BuildCompositionDisplay() const;
   std::wstring FormatCandidateDisplayText(size_t index) const;
   const std::vector<std::wstring>& BuildCandidateDisplayItems() const;

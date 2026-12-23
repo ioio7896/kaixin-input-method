@@ -339,7 +339,7 @@ pub fn log_performance_metrics_sampled(sample_rate: u64) {
     static SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
     let counter = SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    if counter % sample_rate != 0 {
+    if sample_rate == 0 || !counter.is_multiple_of(sample_rate) {
         return;
     }
 
@@ -348,10 +348,6 @@ pub fn log_performance_metrics_sampled(sample_rate: u64) {
 
 /// 记录当前性能指标到日志
 pub fn log_performance_metrics() {
-    if !perf_enabled() {
-        return;
-    }
-
     // 记录缓存指标
     // 注释：待后续集成后启用
     // TODO: Integrate cache metrics reporting

@@ -9,6 +9,7 @@ compile_error!("kaixin-tip-ffi requires panic=unwind to protect the TSF host");
 pub mod capability;
 pub mod ini;
 pub mod ipc_wire;
+mod key_policy;
 pub mod lookup_cache;
 pub mod skin;
 pub mod translation;

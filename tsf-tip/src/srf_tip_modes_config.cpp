@@ -1651,19 +1651,7 @@ std::wstring CSrfTip::ConvertDirectTextWithCompletion(std::wstring text, LONG* c
 
 bool CSrfTip::ShouldHandleDirectKey(UINT vk) const {
   if (HasCtrlOrAltDown()) return false;
-  return IsLetterVk(vk) || IsDigitVk(vk) || IsNumpadPrintableVk(vk) || IsOemPrintableVk(vk) ||
-         vk == VK_SPACE;
-}
-
-bool CSrfTip::ShouldUseTemporaryEnglish(UINT vk, bool shiftDown) const {
-  const bool capsLockOn = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
-  // CapsLock on keeps letter keys in direct English while Chinese mode is idle.
-  // Shift with number-row symbols or OEM punctuation is optional temporary ASCII input.
-  const bool temporaryLetter = IsLetterVk(vk) && (shiftDown || capsLockOn);
-  const bool temporarySymbol = m_config.input.shiftSymbolTemporaryAscii && shiftDown &&
-                               (IsDigitVk(vk) || IsOemPrintableVk(vk));
-  return m_imeOpen && m_compositionState.reading.empty() && !HasCtrlOrAltDown() &&
-         (temporaryLetter || temporarySymbol);
+  return IsPrintableDirectVk(vk);
 }
 
 std::wstring CSrfTip::BuildCompositionDisplay() const {

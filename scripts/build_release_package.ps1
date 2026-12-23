@@ -18,7 +18,11 @@ if (-not $SkipTests) {
     Write-Host "`n运行测试..." -ForegroundColor Cyan
     Push-Location $repoRoot
     try {
-        cargo test --workspace --release
+        cargo run --locked --release -p kaixin-pinyin --bin bake_model
+        if ($LASTEXITCODE -ne 0) {
+            throw "生成测试所需的 model-data 失败"
+        }
+        cargo test --locked --workspace --release
         if ($LASTEXITCODE -ne 0) {
             Write-Host "✗ 测试失败，终止构建" -ForegroundColor Red
             exit 1
