@@ -580,6 +580,10 @@ fn promoted_navigation_routes_search_and_resets_only_its_own_settings() {
     app.model.screenshot_auto_save = !app.model.screenshot_auto_save;
     app.model.clipboard_background_enabled = !app.model.clipboard_background_enabled;
     let expected_clipboard = app.model.clipboard_background_enabled;
+    app.model.screenshot_hotkey = "off".into();
+    app.model.screenshot_confirm_on_release = false;
+    app.model.screenshot_show_result_window = true;
+    app.model.screenshot_silent_copy_enabled = false;
     app.active_section = SettingsSection::Screenshot;
     // A previous tool's subpage must not determine which settings are reset.
     app.tool_page = ToolSettingsPage::Clipboard;
@@ -588,6 +592,10 @@ fn promoted_navigation_routes_search_and_resets_only_its_own_settings() {
         app.model.screenshot_auto_save,
         SettingsModel::default().screenshot_auto_save
     );
+    assert_eq!(app.model.screenshot_hotkey, "Ctrl+Shift+Z");
+    assert!(app.model.screenshot_confirm_on_release);
+    assert!(!app.model.screenshot_show_result_window);
+    assert!(app.model.screenshot_silent_copy_enabled);
     assert_eq!(app.model.clipboard_background_enabled, expected_clipboard);
 
     app.model.ocr_profile = "accurate".to_string();

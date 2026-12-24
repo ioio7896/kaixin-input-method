@@ -7,7 +7,9 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
     if width < 152.0 {
         return;
     }
-    let h = (width * 0.23).clamp(138.0, 184.0);
+    // Keep the landscape and selection on a single, uniform scale.
+    let width = width.min(736.0);
+    let h = width / 4.0;
     let (area, response) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     if !ui.is_rect_visible(area) {
         return;
@@ -82,7 +84,9 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
             painter.circle_filled(pt, 3.0, Color32::WHITE);
         }
     }
-    let hint = if !manual {
+    let hint = if width < 220.0 && manual {
+        "框选"
+    } else if !manual {
         "当前窗口"
     } else if model.screenshot_confirm_on_release {
         "松开鼠标立即完成"
@@ -141,7 +145,7 @@ fn capture_preview(ui: &mut egui::Ui, model: &SettingsModel) {
             palette.surface,
             Stroke::new(1.0_f32, palette.border),
         );
-        if quick {
+        if quick && bar_width >= 110.0 + action_width {
             painter.text(
                 bar.left_center() + vec2(8.0, 0.0),
                 Align2::LEFT_CENTER,

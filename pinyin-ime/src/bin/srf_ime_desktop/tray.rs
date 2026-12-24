@@ -716,7 +716,12 @@ mod win {
             let next_screenshot = if suppressed {
                 None
             } else {
-                hotkey("screenshot", "hotkey")
+                read_hotkey_config(
+                    &self.hotkey_config_text,
+                    "screenshot",
+                    "hotkey",
+                    "Ctrl+Shift+Z",
+                )
             };
             let next_clipboard = if suppressed {
                 None
@@ -2863,7 +2868,7 @@ mod win {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
-        let silent_copy_enabled = ini_bool(text, "screenshot", "silent_copy_enabled", false);
+        let silent_copy_enabled = ini_bool(text, "screenshot", "silent_copy_enabled", true);
         let silent_copy_dir = ini_value(text, "screenshot", "silent_copy_dir")
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
@@ -2891,10 +2896,10 @@ mod win {
             .as_deref()
             .map(ScreenshotModePref::from_config)
             .unwrap_or(ScreenshotModePref::ManualRegion);
-        let confirm_on_release = ini_bool(text, "screenshot", "confirm_on_release", false);
+        let confirm_on_release = ini_bool(text, "screenshot", "confirm_on_release", true);
         let show_instructions = ini_bool(text, "screenshot", "show_instructions", true);
         let show_quick_actions = ini_bool(text, "screenshot", "show_quick_actions", true);
-        let show_result_window = ini_bool(text, "screenshot", "show_result_window", true);
+        let show_result_window = ini_bool(text, "screenshot", "show_result_window", false);
         ScreenshotPrefs {
             auto_save,
             copy_after_capture,
@@ -3575,6 +3580,7 @@ mod win {
             status_font: isize,
             status_failed: bool,
             pending: Vec<PendingAction>,
+            close_when_idle: bool,
             wait_for_workers: bool,
             workers: Vec<thread::JoinHandle<()>>,
         }
@@ -3633,6 +3639,7 @@ mod win {
                     status_font: 0,
                     status_failed,
                     pending: Vec::new(),
+                    close_when_idle: false,
                     wait_for_workers,
                     workers: Vec::new(),
                 }),
@@ -3812,6 +3819,29 @@ mod win {
             }
         }
 
+        fn completes_output(action: RegionAction, result: &Result<bool, String>) -> bool {
+            matches!(result, Ok(true))
+                && matches!(
+                    action,
+                    RegionAction::Copy
+                        | RegionAction::SaveAs
+                        | RegionAction::Ocr
+                        | RegionAction::Pin
+                )
+        }
+
+        #[test]
+        fn close_only_after_successful_output() {
+            use RegionAction::*;
+            for action in [Copy, SaveAs, Ocr, Pin] {
+                assert!(completes_output(action, &Ok(true)));
+                assert!(!completes_output(action, &Ok(false)));
+                assert!(!completes_output(action, &Err("failed".into())));
+            }
+            assert!(!completes_output(Configured, &Ok(true)));
+            assert!(!completes_output(Annotate, &Ok(true)));
+        }
+
         fn completed_status(action: RegionAction, result: Result<bool, String>) -> (String, bool) {
             let status = match result {
                 Ok(true) => match action {
@@ -3944,6 +3974,7 @@ mod win {
             };
             let mut updated = None;
             let mut completed = None;
+            let mut keep_open = false;
             actions.pending.retain(|job| {
                 let result = match job.receiver.try_recv() {
                     Ok(result) => result,
@@ -3953,14 +3984,24 @@ mod win {
                 if let Ok(image) = job.edited.try_recv() {
                     updated = Some(image);
                 }
+                // Automatic post-processing must leave the requested preview visible.
+                actions.close_when_idle |= completes_output(job.action, &result);
+                keep_open |= job.action == RegionAction::Annotate || !matches!(result, Ok(true));
                 let status = completed_status(job.action, result);
                 if status.1 || completed.as_ref().is_none_or(|(_, failed)| !failed) {
                     completed = Some(status);
                 }
                 false
             });
+            if keep_open {
+                actions.close_when_idle = false;
+            }
             if actions.pending.is_empty() {
                 KillTimer(hwnd, RESULT_TIMER_ID);
+                if actions.close_when_idle {
+                    DestroyWindow(hwnd);
+                    return;
+                }
             }
             if let Some(image) = updated {
                 let image = Arc::new(image);

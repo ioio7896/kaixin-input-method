@@ -53,18 +53,18 @@ new setting is added or a default changes.
 | `privacy` | `never_learn_processes` | empty | comma/newline separated wildcard process names | settings, TSF |
 | `privacy` | `never_clipboard_processes` | empty | comma/newline separated wildcard process names | settings, TSF |
 | `privacy` | `never_candidate_processes` | empty | comma/newline separated wildcard process names | settings, TSF |
-| `screenshot` | `hotkey` | `off` | Windows hotkey or `off` | settings, tray |
+| `screenshot` | `hotkey` | `Ctrl+Shift+Z` | Windows hotkey or `off` | settings, tray |
 | `screenshot` | `auto_save` | `1` | boolean; saves the final image to `save_dir` using `name_pattern` | settings, tray |
 | `screenshot` | `copy_after_capture` | `1` | boolean; copies the final image to the system clipboard | settings, tray |
 | `screenshot` | `save_dir` | empty | folder path; empty uses `%USERPROFILE%\Pictures\Kaixin Screenshots` | settings, tray |
-| `screenshot` | `silent_copy_enabled` | `0` | boolean; after primary auto-save succeeds, also copy the file to `silent_copy_dir` | settings, tray |
+| `screenshot` | `silent_copy_enabled` | `1` | boolean; after primary auto-save succeeds, also copy the file to `silent_copy_dir` | settings, tray |
 | `screenshot` | `silent_copy_dir` | empty | folder path for silent screenshot copies; empty disables the copy target | settings, tray |
 | `screenshot` | `name_pattern` | `{timestamp}` | filename stem pattern; `{timestamp}` is local time with milliseconds; also supports `{date}`, `{time}`, `{datetime}`, `{seq}`, `{app}`, `{window}`, `{width}`, `{height}` | settings, tray |
 | `screenshot` | `date_subdirs` | `0` | boolean; saves into `YYYY/MM/DD` subdirectories below `save_dir` | settings, tray |
 | `screenshot` | `conflict_strategy` | `increment` | `increment` appends `_002` etc.; `overwrite` replaces an existing same-name file | settings, tray |
 | `screenshot` | `format` | `png` | `png`, `jpg` | settings, tray |
 | `screenshot` | `mode` | `manual_region` | `manual_region` uses the native smart selector; `current_window` captures the foreground window | settings, tray |
-| `screenshot` | `confirm_on_release` | `0` | boolean; immediately confirms a freely dragged region when the mouse button is released | settings, tray |
+| `screenshot` | `confirm_on_release` | `1` | boolean; immediately confirms a freely dragged region when the mouse button is released | settings, tray |
 | `screenshot` | `show_instructions` | `1` | boolean; shows selector keyboard and interaction guidance; action buttons remain visible | settings, tray |
 | `ocr` | `profile` | `balanced` | `fast`, `balanced`, `accurate`; controls maximum OCR image edge | OCR window, prewarm |
 | `ocr` | `language` | `zh` | `zh`, `en`, `mixed`/`auto`; last OCR language, used for prewarm | OCR window, prewarm |

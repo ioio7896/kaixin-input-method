@@ -43,7 +43,7 @@
 
 ## 选哪个安装包
 
-当前版本为 **2026.1222.2133**，支持 64 位 Windows 10 和 Windows 11。
+当前版本为 **2026.1224.1715**，支持 64 位 Windows 10 和 Windows 11。
 
 前往 [GitHub Releases](https://github.com/ioio7896/kaixin-input-method/releases/latest)，在附件（Assets）里选一个安装包即可。
 

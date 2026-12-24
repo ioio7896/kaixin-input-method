@@ -909,6 +909,7 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
         | SettingsSection::Handwrite => match active_tool_page(app).unwrap() {
             ToolSettingsPage::Clipboard => copy_fields!(privacy_never_clipboard_processes),
             ToolSettingsPage::Screenshot => copy_fields!(
+                screenshot_hotkey,
                 screenshot_save_dir,
                 screenshot_silent_copy_dir,
                 screenshot_name_pattern,

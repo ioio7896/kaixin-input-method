@@ -570,8 +570,9 @@ fn candidate_live_preview_contents(
     } else {
         6.0
     };
-    let horizontal_gap = strip_base_gap + (spec.item_gap - compact_delta).max(0.0);
-    let label_leading = (spec.label_width + spec.label_gap).max(28.0);
+    let compact_delta = compact_delta * display_scale;
+    let horizontal_gap = strip_base_gap * display_scale + (spec.item_gap - compact_delta).max(0.0);
+    let label_leading = (spec.label_width + spec.label_gap).max(28.0 * display_scale);
     let horizontal_card_widths = if horizontal {
         candidates
             .iter()
@@ -602,8 +603,11 @@ fn candidate_live_preview_contents(
                 (label_leading
                     + body_width.max(meta_width)
                     + (spec.item_pad_x - compact_delta).max(0.0) * 2.0
-                    + 4.0)
-                    .max((spec.min_horizontal_card_width - compact_delta * 4.0).max(56.0))
+                    + 4.0 * display_scale)
+                    .max(
+                        (spec.min_horizontal_card_width - compact_delta * 4.0)
+                            .max(56.0 * display_scale),
+                    )
             })
             .collect::<Vec<_>>()
     } else {
@@ -644,7 +648,7 @@ fn candidate_live_preview_contents(
             + spec.label_width
             + spec.label_gap
             + spec.item_pad_x * 2.0
-            + 20.0
+            + 20.0 * display_scale
     };
     let natural_width = if horizontal {
         (spec.outer_pad_x - compact_delta).max(0.0) * 2.0
@@ -695,8 +699,11 @@ fn candidate_live_preview_contents(
         );
         if model.show_mode_in_candidate_header {
             let chip = egui::Rect::from_min_size(
-                egui::pos2(header.right() - 40.0, header.center().y - 11.0),
-                egui::vec2(36.0, 22.0),
+                egui::pos2(
+                    header.right() - 40.0 * display_scale,
+                    header.center().y - 11.0 * display_scale,
+                ),
+                egui::vec2(36.0, 22.0) * display_scale,
             );
             painter.rect(
                 chip,
@@ -708,7 +715,7 @@ fn candidate_live_preview_contents(
                 chip.center(),
                 egui::Align2::CENTER_CENTER,
                 "中文",
-                FontId::proportional(SETTINGS_MIN_HINT_FONT.max(11.0)),
+                FontId::proportional(SETTINGS_MIN_HINT_FONT.max(11.0) * display_scale),
                 apply_opacity(colors.chip_text),
             );
         }
@@ -753,7 +760,9 @@ fn candidate_live_preview_contents(
         }
         painter.text(
             egui::pos2(
-                row.left() + (spec.item_pad_x - compact_delta).max(2.0) + 2.0,
+                row.left()
+                    + (spec.item_pad_x - compact_delta).max(2.0 * display_scale)
+                    + 2.0 * display_scale,
                 row.center().y,
             ),
             egui::Align2::LEFT_CENTER,
@@ -770,7 +779,7 @@ fn candidate_live_preview_contents(
             egui::pos2(
                 text_left,
                 if metrics.has_comment && selected {
-                    row.top() + 3.0
+                    row.top() + 3.0 * display_scale
                 } else {
                     row.center().y
                 },
@@ -790,7 +799,10 @@ fn candidate_live_preview_contents(
         );
         if metrics.has_comment && selected {
             painter.text(
-                egui::pos2(row.left() + label_leading, row.bottom() - 6.0),
+                egui::pos2(
+                    row.left() + label_leading,
+                    row.bottom() - 6.0 * display_scale,
+                ),
                 egui::Align2::LEFT_BOTTOM,
                 meta,
                 preview_font(meta_font_size),

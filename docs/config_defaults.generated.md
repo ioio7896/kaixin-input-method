@@ -23,10 +23,10 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | clipboard | max_pinned_items | 24 | integer |  |
 | clipboard | max_text_utf16_units | 1000000 | integer |  |
 | clipboard | max_age_days | 0 | bool |  |
-| screenshot | hotkey | off | string |  |
+| screenshot | hotkey | Ctrl+Shift+Z | string |  |
 | screenshot | auto_save | 1 | bool |  |
 | screenshot | save_dir |  | string |  |
-| screenshot | silent_copy_enabled | 0 | bool |  |
+| screenshot | silent_copy_enabled | 1 | bool |  |
 | screenshot | silent_copy_dir |  | string |  |
 | screenshot | name_pattern | {timestamp} | string |  |
 | screenshot | format | png | string |  |
@@ -34,10 +34,10 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | screenshot | ocr_after_capture | 0 | bool |  |
 | screenshot | translate_after_capture | 0 | bool |  |
 | screenshot | mode | manual_region | string |  |
-| screenshot | confirm_on_release | 0 | bool |  |
+| screenshot | confirm_on_release | 1 | bool |  |
 | screenshot | show_instructions | 1 | bool |  |
 | screenshot | show_quick_actions | 1 | bool |  |
-| screenshot | show_result_window | 1 | bool |  |
+| screenshot | show_result_window | 0 | bool |  |
 | clipboard | hotkey | off | string |  |
 | tools | settings_hotkey | off | string |  |
 | tools | handwrite_hotkey | off | string |  |

@@ -259,6 +259,29 @@ mod tests {
     }
 
     #[test]
+    fn spoken_readings_compete_without_displacing_common_homophones() {
+        let index = SingleCharCommonIndex::bundled();
+        let jiao = index.pinyin_order("jiao");
+        assert!(jiao.iter().take(10).any(|&ch| ch == '嚼'));
+        assert!(
+            jiao.iter().position(|&ch| ch == '叫').unwrap()
+                < jiao.iter().position(|&ch| ch == '嚼').unwrap()
+        );
+        assert!(index.pinyin_order("jue").contains(&'嚼'));
+        for (key, ch) in [
+            ("bao", '剥'),
+            ("hang", '行'),
+            ("cheng", '盛'),
+            ("huan", '还'),
+        ] {
+            assert!(
+                index.pinyin_order(key).iter().take(15).any(|&c| c == ch),
+                "{key} {ch}"
+            );
+        }
+    }
+
+    #[test]
     fn en_prefers_colloquial_interjection() {
         let index = SingleCharCommonIndex::bundled();
         let en = index.pinyin_order("en");

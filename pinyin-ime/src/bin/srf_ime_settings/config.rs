@@ -2956,12 +2956,16 @@ mod screenshot_result_tests {
 
     #[test]
     fn result_window_preference_round_trips() {
-        let doc = parse_ini("[screenshot]\nshow_result_window=0\n");
+        let doc = parse_ini("[screenshot]\nshow_result_window=1\n");
         let model = model_from_config(&doc);
-        assert!(!model.screenshot_show_result_window);
+        assert!(model.screenshot_show_result_window);
         let saved = model_from_config(&parse_ini(&stabilized_rendered_config(&doc, &model)));
-        assert!(!saved.screenshot_show_result_window);
-        assert!(model_from_config(&parse_ini("")).screenshot_show_result_window);
+        assert!(saved.screenshot_show_result_window);
+        let defaults = model_from_config(&parse_ini(""));
+        assert!(!defaults.screenshot_show_result_window);
+        assert!(defaults.screenshot_confirm_on_release);
+        assert!(defaults.screenshot_silent_copy_enabled);
+        assert_eq!(defaults.screenshot_hotkey, "Ctrl+Shift+Z");
     }
 }
 
