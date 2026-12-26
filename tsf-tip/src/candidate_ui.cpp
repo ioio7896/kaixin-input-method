@@ -890,7 +890,16 @@ void CSrfCandidateListUIElement::RefreshWindow() {
                                       hasClipboardPage && clipboardPage > 0 ? clipboardPage - 1 : 0,
                                       hasClipboardPage ? clipboardPages : 1);
   std::wstring title = m_tip->CandidateBarMainTitle();
-  if (const auto caption = m_tip->InlineCaption(); !caption.empty()) title += L"   " + caption;
+  // Keep expanded double-pinyin, clipboard labels and game feedback, but avoid
+  // echoing text the editor already displays above a vertical candidate list.
+  if (!st.candidateHorizontal && st.inlinePreedit && !gameOverlay && !clipboardPanel &&
+      title == m_tip->BuildCompositionDisplay()) {
+    title.clear();
+  }
+  if (const auto caption = m_tip->InlineCaption(); !caption.empty()) {
+    if (!title.empty()) title += L"   ";
+    title += caption;
+  }
   std::vector<std::wstring> modeTags = m_tip->CandidateBarModeTags();
   const bool interactive = m_tip->CandidateViewInteractive();
   const bool pendingVisual = m_tip->CandidateViewPendingVisual();

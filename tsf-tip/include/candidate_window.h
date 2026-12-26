@@ -272,6 +272,8 @@ class CCandidateWindow {
 
   bool EnsureWindow();
   void RefreshSystemAppearance();
+  bool HasCandidateHeader() const;
+  bool UseMinimalControls() const;
   CandidateShadowInsets ComputeShadowInsets() const;
   int ShadowMargin() const;
   BYTE CurrentWindowAlpha() const;

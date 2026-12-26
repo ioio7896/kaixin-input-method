@@ -10,8 +10,6 @@ pub struct MemoryBudgetManager {
     total_budget: AtomicUsize,
     /// 当前使用的内存（字节）
     current_usage: AtomicUsize,
-    /// 各组件的内存限额
-    component_limits: ComponentLimits,
     /// 统计信息
     stats: Arc<MemoryStats>,
 }
@@ -48,7 +46,6 @@ impl MemoryBudgetManager {
         Self {
             total_budget: AtomicUsize::new(total_budget_mb * 1024 * 1024),
             current_usage: AtomicUsize::new(0),
-            component_limits: ComponentLimits::default(),
             stats: Arc::new(MemoryStats {
                 allocations: AtomicU64::new(0),
                 deallocations: AtomicU64::new(0),
@@ -59,18 +56,19 @@ impl MemoryBudgetManager {
     }
 
     /// 尝试分配内存
-    pub fn try_allocate(&self, size: usize) -> Result<MemoryAllocation, MemoryError> {
+    pub fn try_allocate(&self, size: usize) -> Result<MemoryAllocation<'_>, MemoryError> {
         let mut current = self.current_usage.load(Ordering::Acquire);
 
         loop {
-            let new_usage = current + size;
-            if new_usage > self.total_budget.load(Ordering::Relaxed) {
+            let available = self.total_budget().saturating_sub(current);
+            if size > available {
                 return Err(MemoryError::BudgetExceeded {
                     requested: size,
-                    available: self.total_budget.load(Ordering::Relaxed) - current,
+                    available,
                 });
             }
 
+            let new_usage = current + size;
             match self.current_usage.compare_exchange_weak(
                 current,
                 new_usage,
@@ -93,6 +91,30 @@ impl MemoryBudgetManager {
         }
     }
 
+    // Shared lookup payloads are charged once, even when held by both LRUs.
+    // They are already allocated when admitted. Eviction enforces the soft limit.
+    pub(crate) fn add_usage(&self, bytes: usize) {
+        let used = self.current_usage.fetch_add(bytes, Ordering::AcqRel) + bytes;
+        self.stats.allocations.fetch_add(1, Ordering::Relaxed);
+        self.stats.peak_usage.fetch_max(used, Ordering::Relaxed);
+    }
+
+    pub(crate) fn sub_usage(&self, bytes: usize) {
+        self.deallocate(bytes);
+    }
+    pub(crate) fn total_budget(&self) -> usize {
+        self.total_budget.load(Ordering::Relaxed)
+    }
+    pub(crate) fn current_usage(&self) -> usize {
+        self.current_usage.load(Ordering::Relaxed)
+    }
+    pub(crate) fn usage_percent(&self) -> usize {
+        self.current_usage().saturating_mul(100) / self.total_budget().max(1)
+    }
+    pub(crate) fn should_reduce(&self, threshold: usize) -> bool {
+        self.usage_percent() > threshold
+    }
+
     /// 释放内存
     fn deallocate(&self, size: usize) {
         self.current_usage.fetch_sub(size, Ordering::Release);
@@ -103,7 +125,7 @@ impl MemoryBudgetManager {
     pub fn usage_ratio(&self) -> f64 {
         let current = self.current_usage.load(Ordering::Relaxed) as f64;
         let total = self.total_budget.load(Ordering::Relaxed) as f64;
-        current / total
+        current / total.max(1.0)
     }
 
     /// 检查是否需要缩减缓存
@@ -207,6 +229,17 @@ mod tests {
 
         // 现在可以分配
         let _alloc3 = manager.try_allocate(4 * 1024 * 1024).unwrap();
+    }
+
+    #[test]
+    fn shrinking_below_active_usage_does_not_wrap() {
+        let m = MemoryBudgetManager::new(4);
+        let _held = m.try_allocate(3 * 1024 * 1024).unwrap();
+        m.adjust_budget(1);
+        assert!(matches!(
+            m.try_allocate(1),
+            Err(MemoryError::BudgetExceeded { available: 0, .. })
+        ));
     }
 
     #[test]

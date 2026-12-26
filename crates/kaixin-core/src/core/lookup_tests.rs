@@ -823,6 +823,21 @@ fn lookup_maintains_consistency_across_multiple_calls() {
 }
 
 #[test]
+fn benchmark_stages_reset_and_stay_on_the_calling_thread() {
+    crate::core::begin_stage_timings();
+    let mut engine = PinyinEngine::with_phrase_dir(None);
+    let _ = engine.lookup_full("nihao");
+    assert!(
+        std::thread::spawn(|| crate::core::take_stage_timings().is_empty())
+            .join()
+            .unwrap()
+    );
+    let first = crate::core::take_stage_timings();
+    assert!(first.contains_key("finish"));
+    assert!(crate::core::take_stage_timings().is_empty());
+}
+
+#[test]
 fn lookup_handles_rapid_sequential_queries() {
     let mut engine = PinyinEngine::with_phrase_dir(None);
 

@@ -3178,7 +3178,7 @@ mod platform {
         let blue = if state.manual_selection_locked || state.dragging {
             SELECTION_BLUE
         } else {
-            rgb(157, 125, 255)
+            rgb(163, 145, 255)
         };
         let border_width = if !state.manual_selection_locked && !state.dragging {
             scale(3).max(3)
@@ -3332,8 +3332,8 @@ mod platform {
         }
     }
 
-    const PANEL: u32 = rgb(28, 27, 38);
-    const PANEL_EDGE: u32 = rgb(92, 88, 112);
+    const PANEL: u32 = rgb(34, 34, 41);
+    const PANEL_EDGE: u32 = rgb(72, 72, 82);
     const SELECTION_BLUE: u32 = rgb(66, 147, 255);
 
     // Stock DC objects avoid allocating pens and brushes for every pointer move.
@@ -3458,7 +3458,7 @@ mod platform {
             )
         };
         let mut info_rect = layout.info;
-        let _ = SetTextColor(hdc, rgb(208, 204, 229));
+        let _ = SetTextColor(hdc, rgb(223, 220, 237));
         let _ = DrawTextW(
             hdc,
             wide(&info).as_ptr(),
@@ -3483,9 +3483,9 @@ mod platform {
             let unavailable = action == Ocr && !state.ocr_available;
             if hovered || action == Confirm {
                 let fill = match action {
-                    Confirm if hovered => rgb(126, 91, 250),
-                    Confirm => rgb(100, 66, 227),
-                    _ => rgb(61, 58, 79),
+                    Confirm if hovered => rgb(110, 82, 214),
+                    Confirm => rgb(96, 70, 200),
+                    _ => rgb(52, 48, 71),
                 };
                 let button = RECT {
                     left: rect.left + scale(2),

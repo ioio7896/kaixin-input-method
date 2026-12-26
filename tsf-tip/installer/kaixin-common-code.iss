@@ -18,6 +18,15 @@ var
   LockedIdenticalFiles: TStringList;
   PreviousInstallDir: string;
 
+procedure InitializeWizard();
+begin
+  WizardForm.WelcomeLabel1.Font.Color := $00C84660;
+  WizardForm.FinishedHeadingLabel.Font.Color := $00C84660;
+  WizardForm.PageNameLabel.Font.Color := $00C84660;
+  WizardForm.WelcomeLabel2.Font.Color := $002A2120;
+  WizardForm.FinishedLabel.Font.Color := $002A2120;
+end;
+
 function ActiveSetupVersion(Param: string): string;
 begin
   Result := '{#KXAppVersion}';

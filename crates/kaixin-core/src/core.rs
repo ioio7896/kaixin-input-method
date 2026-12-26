@@ -45,6 +45,18 @@ mod usage;
 pub(crate) use double_pinyin::DoublePinyin;
 
 use cache::*;
+pub use cache::{begin_stage_timings, take_stage_timings};
+
+/// Completed lookup hits. A short-cache hit skips probing the final cache.
+pub fn lookup_cache_hits() -> u64 {
+    let c = cache::cache_metrics();
+    c.short_lookup_cache_hits.load(Ordering::Relaxed)
+        + c.final_lookup_cache_hits.load(Ordering::Relaxed)
+}
+
+pub fn lookup_memory_stats() -> crate::memory_budget::MemoryBudgetStats {
+    cache::unified_memory_budget().get_stats()
+}
 pub(crate) use cache::{
     lookup_request_superseded, next_lookup_request_generation, publish_latest_lookup_request_id,
     LookupCancellationScope, LookupCancellationToken,

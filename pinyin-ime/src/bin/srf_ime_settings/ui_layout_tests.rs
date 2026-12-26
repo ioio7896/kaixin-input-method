@@ -611,6 +611,8 @@ fn promoted_navigation_routes_search_and_resets_only_its_own_settings() {
 pub(super) fn footer_test_app() -> SettingsApp {
     let model = SettingsModel::default();
     SettingsApp {
+        dictionary_overview: None,
+        pending_restore: None,
         last_saved_model: model.clone(),
         model,
         config: IniDoc::default(),
@@ -780,6 +782,10 @@ fn export_hotkeys_layout_preview() {
     enforce_settings_min_font_size(&ctx);
     let mut app = footer_test_app();
     app.available_skins = discover_skin_previews();
+    app.model.candidate_skin_file = style
+        .matched_candidate_skin(ctx.style().visuals.dark_mode)
+        .to_string();
+    app.last_saved_model = app.model.clone();
     app.active_section = SettingsSection::ALL
         .into_iter()
         .find(|section| {
@@ -841,7 +847,13 @@ fn export_hotkeys_layout_preview() {
                         }
                     });
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::none().fill(palette.app_bg))
+                    .frame(
+                        egui::Frame::none().fill(if style == UiDesignStyle::LinearDark {
+                            palette.surface
+                        } else {
+                            palette.app_bg
+                        }),
+                    )
                     .show(ctx, |ui| {
                         settings_content_ui(ui, &mut app, &mut false);
                     });
@@ -913,7 +925,12 @@ fn footer_save_button_does_not_move_when_status_wraps_or_dirty_state_changes() {
                     painted_text(&clipped.shape, &mut texts);
                 }
                 let save_rect = texts.iter().find(|(text, _)| text == SAVE_CN).unwrap().1;
-                let more_rect = texts.iter().find(|(text, _)| text == "更多").unwrap().1;
+                let more_rect = texts
+                    .iter()
+                    .find(|(text, _)| text == "恢复与更多")
+                    .unwrap()
+                    .1;
+                assert!(texts.iter().any(|(text, _)| text == "放弃修改"));
                 assert!(
                     (save_rect.center().y - more_rect.center().y).abs() <= 2.0,
                     "footer actions wrapped at width {width}"
@@ -1389,7 +1406,13 @@ fn style_switch_covers_viewport_edges_without_black_clear_leaks() {
                         .response
                         .rect;
                     central_rect = egui::CentralPanel::default()
-                        .frame(egui::Frame::none().fill(palette.app_bg))
+                        .frame(
+                            egui::Frame::none().fill(if style == UiDesignStyle::LinearDark {
+                                palette.surface
+                            } else {
+                                palette.app_bg
+                            }),
+                        )
                         .show(ctx, |ui| ui.label("content"))
                         .response
                         .rect;
@@ -1541,6 +1564,8 @@ fn catalog_controls_are_persisted_and_restore_scoped_defaults() {
 fn trial_style_only_exports_unsaved_appearance() {
     let mut model = SettingsModel::default();
     model.candidate_skin_file = "cocoa-ember".into();
+    model.candidate_corner_radius = 12;
+    model.candidate_shadow = false;
     model.candidate_font_size = 23;
     model.custom_shortcuts = ";private = hidden".into();
     model.privacy_never_clipboard_processes = "private.exe".into();
@@ -1560,6 +1585,10 @@ fn trial_style_only_exports_unsaved_appearance() {
         Some("cocoa-ember")
     );
     assert_eq!(style.get("style", "candidate_font_size"), Some("23"));
+    assert_eq!(style.get("style", "candidate_corner_radius"), Some("12"));
+    let restored = model_from_config(&style);
+    assert_eq!(restored.candidate_corner_radius, 12);
+    assert!(!restored.candidate_shadow);
     assert!(!text.contains("private") && model == before);
 }
 

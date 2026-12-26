@@ -135,6 +135,7 @@ impl PinyinEngine {
         started: Instant,
         lex_us: u128,
     ) -> Self {
+        adjust_cache_capacities_for_system_memory();
         let model_started = Instant::now();
         let model = shared_engine_model();
         let mut single_char_common = single_char_common;
@@ -2135,7 +2136,26 @@ impl PinyinEngine {
                     }
 
                     if deferred_first_batch_stage.is_none() {
-                        let first_batch_mixed_limit = if soft_budget.is_enabled() {
+                        // Exact whole words have already entered the protected set.
+                        // Spend the larger beam on unresolved compositions and aggressive mode.
+                        let indexed_whole_word = !self.mixed_pinyin_aggressive()
+                            && compact_key.len() >= 5
+                            && self.direct_words(raw, &compact_key).iter().any(|w| {
+                                w.meta == MIXED_HIGH_CANDIDATE_META
+                                    && w.entry.freq >= 5000
+                                    && !self.user_lexicon.phrase_is_blocked(&w.entry.phrase)
+                            });
+                        let first_batch_mixed_limit = if indexed_whole_word {
+                            routed_mixed_limit.min(3)
+                        } else if !self.mixed_pinyin_aggressive()
+                            && merged.len() >= TSF_PAGE_SIZE
+                            && compact_key.len() >= 5
+                            && !self.long_mixed_composition_intent(&compact_key)
+                        {
+                            // A populated page needs only a small disambiguation beam.
+                            // Preserve the full graph for a known prefix with an unresolved suffix.
+                            routed_mixed_limit.min(if soft_budget.is_enabled() { 4 } else { 8 })
+                        } else if soft_budget.is_enabled() {
                             let full_limit = routed_mixed_limit;
                             match compact_key.chars().count() {
                                 len if len >= 10 => full_limit.min(8),
@@ -2145,6 +2165,9 @@ impl PinyinEngine {
                         } else {
                             routed_mixed_limit
                         };
+                        if let Some(profiler) = profiler.as_mut() {
+                            profiler.mark("abbrev_scan");
+                        }
                         let mixed_start_candidates = merged.len();
                         let (mixed_keys, mixed_complete) =
                             if soft_budget.should_yield_stage("mixed", mixed_start_candidates) {
@@ -2157,6 +2180,9 @@ impl PinyinEngine {
                                     || soft_budget.should_stop_expensive_work("mixed_expand"),
                                 )
                             };
+                        if let Some(profiler) = profiler.as_mut() {
+                            profiler.mark("mixed_expand");
+                        }
                         if !mixed_complete {
                             deferred_first_batch_stage.get_or_insert("first_batch_mixed");
                         }
@@ -2300,6 +2326,9 @@ impl PinyinEngine {
                                     .then_with(|| left.0.cmp(&right.0))
                             });
                         }
+                        if let Some(profiler) = profiler.as_mut() {
+                            profiler.mark("mixed_score");
+                        }
                         for (_, known_partition, expansion) in graph_mixed_keys {
                             if soft_budget.should_yield(merged.len()) {
                                 break;
@@ -2364,6 +2393,10 @@ impl PinyinEngine {
                                     || compositional_long_path)
                                 && expansion.syllables.len() >= 2
                                 && mixed_graph_expansions < MIXED_PINYIN_WORD_GRAPH_LIMIT
+                                && (mixed_graph_expansions < 4
+                                    || merged.len() < TSF_PAGE_SIZE
+                                    || known_partition.is_some()
+                                    || self.mixed_pinyin_aggressive())
                             {
                                 mixed_graph_expansions += 1;
                                 if compositional_long_path {
@@ -2632,6 +2665,14 @@ impl PinyinEngine {
             .map(|variant| variant.syllables.len())
             .filter(|len| (2..=SHORT_HOTWORD_MAX_CHARS).contains(len))
             .or(fallback_exact_complete_short_parse_intent);
+        if let Some(profiler) = profiler.as_mut() {
+            profiler.mark("prepare_variants");
+        }
+        // Alternate segmentations may propose the same completions. Always
+        // merge dictionary matches, but bound speculative graph/character
+        // work once there is already a page of alternatives.
+        let mut fallback_decodes = 0usize;
+        let limit_fallback = compact_key.len() >= 5 && !self.mixed_pinyin_aggressive();
         match parse_result {
             Ok(variants) => {
                 for (variant_rank, variant) in
@@ -2704,6 +2745,7 @@ impl PinyinEngine {
                         + correction_variant_source_penalty(variant.source, compact_key.len());
                     let correction_meta = correction_meta_for_parse_variant(raw, &variant);
                     let meta = correction_meta.as_deref();
+                    let populated = merged.len() >= TSF_PAGE_SIZE;
                     let target = if variant.source == ParseVariantSource::KeyboardTypo {
                         &mut typo_variant_merged
                     } else {
@@ -2739,9 +2781,15 @@ impl PinyinEngine {
                             }
 
                             let skip_heavy_decode = !exact_complete_variant
-                                && target.len() >= TSF_PAGE_SIZE
-                                && soft_budget.should_yield_stage("decode", target.len());
+                                && ((target.len() >= TSF_PAGE_SIZE
+                                    && soft_budget.should_yield_stage("decode", target.len()))
+                                    || (limit_fallback
+                                        && fallback_decodes >= 6
+                                        && (populated || target.len() >= TSF_PAGE_SIZE)));
                             if !skip_heavy_decode {
+                                if !exact_complete_variant {
+                                    fallback_decodes += 1;
+                                }
                                 let word_graph =
                                     self.decode_word_graph_until(&variant.syllables, now, || false);
                                 merge_scored_candidates(
@@ -2792,6 +2840,10 @@ impl PinyinEngine {
                                 }
                             }
 
+                            let filled = populated || target.len() >= TSF_PAGE_SIZE;
+                            if limit_fallback && filled && fallback_decodes >= 6 {
+                                continue;
+                            }
                             let preds =
                                 self.rank_syllable_completions(&variant.syllables, &tail, now, 40);
                             if preds.is_empty() {
@@ -2807,6 +2859,13 @@ impl PinyinEngine {
                                 if pred_rank > 0 && soft_budget.should_yield(target.len()) {
                                     break;
                                 }
+                                if limit_fallback
+                                    && (filled || target.len() >= TSF_PAGE_SIZE)
+                                    && (fallback_decodes >= 6 || pred_rank >= 4)
+                                {
+                                    break;
+                                }
+                                fallback_decodes += 1;
                                 let mut full = variant.syllables.clone();
                                 full.push(pred.clone());
                                 if pred_rank < PREDICT_WORD_GRAPH_TOP {

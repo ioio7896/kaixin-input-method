@@ -1,6 +1,6 @@
 # Generated configuration defaults
 
-Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contracts.py`. Existing user values are preserved. Unknown keys remain available for extensions.
+Edit `shared/config_schema.json`, then run `cargo xtask contracts`. Existing user values are preserved. Unknown keys remain available for extensions.
 
 | Section | Key | Default | Type | Options |
 |---|---|---|---|---|
@@ -97,6 +97,8 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | style | candidate_horizontal_compact | 1 | bool |  |
 | style | candidate_font_size | 16 | integer |  |
 | style | candidate_opacity | 100 | integer |  |
+| style | candidate_corner_radius | 0 | integer |  |
+| style | candidate_shadow | 1 | bool |  |
 | style | candidate_reduce_motion | 0 | bool |  |
 | style | candidate_font_weight | 500 | integer |  |
 | style | candidate_selected_font_weight | 600 | integer |  |
@@ -135,6 +137,7 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | engine | incremental_cache_capacity | 48 | integer |  |
 | engine | user_hotword_boost | standard | string |  |
 | general | show_notifications | true | string |  |
+| general | remember_app_mode | 0 | bool |  |
 | input | cn_en_hotkey | none | string |  |
 | input | double_pinyin_mode | smart | string |  |
 | input | double_pinyin_display | both | string |  |
@@ -144,9 +147,11 @@ Edit `shared/config_schema.json`, then run `python scripts/generate_shared_contr
 | input | double_pinyin_correction | 1 | bool |  |
 | input | double_pinyin_preview | 1 | bool |  |
 | input | double_pinyin_schema | builtin | string |  |
+| input | undo_candidate | 1 | bool |  |
 | ocr | profile | balanced | string |  |
 | ocr | screenshot_name_pattern | ocr-{datetime} | string |  |
 | ocr | screenshot_save_dir |  | string |  |
+| ocr | prewarm | 0 | bool |  |
 | privacy | enabled | 0 | bool |  |
 | rank | lm_single_scale | 3.350 | string |  |
 | rank | w_phrase_path | 0.160 | string |  |

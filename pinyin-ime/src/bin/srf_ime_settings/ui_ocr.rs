@@ -76,6 +76,7 @@ pub(super) fn ocr_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 selectable_string(ui, &mut app.model.ocr_result_action, "paste", "自动粘贴");
             },
         );
+        catalog::OCR_PREWARM.draw(ui, &mut app.model);
         catalog::OCR_KEEP_ALIVE.draw(ui, &mut app.model);
         setting_combo_row(
             ui,

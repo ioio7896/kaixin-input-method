@@ -152,7 +152,11 @@ pub(super) fn switch(ui: &mut egui::Ui, label: &str, value: &mut bool) -> Respon
             } else if response.hovered() {
                 p.muted
             } else {
-                Color32::from_rgb(89, 89, 105)
+                if p.dark_mode {
+                    Color32::from_rgb(92, 92, 108)
+                } else {
+                    Color32::from_rgb(177, 180, 193)
+                }
             };
             painter.rect_filled(track, 11.0, fill);
             painter.circle_filled(knob_center(10.5), 8.0, Color32::WHITE);
@@ -225,6 +229,8 @@ pub(super) fn button(label: &str, kind: ButtonKind) -> impl egui::Widget + '_ {
             p.primary_text()
         } else if danger {
             p.danger
+        } else if p.style == LinearDark && selected {
+            p.accent
         } else {
             p.text
         };
@@ -380,25 +386,26 @@ fn button_face(
             rect
         }
         LinearDark => {
-            if !tab || selected || hover {
-                painter.rect(
-                    rect,
-                    p.control_radius,
-                    fill,
-                    Stroke::new(
-                        1.0_f32,
-                        if danger {
-                            p.danger
-                        } else if primary && !hover {
-                            p.primary_fill()
-                        } else if hover || selected {
-                            p.accent
-                        } else {
-                            p.border
-                        },
-                    ),
-                );
-                horizontal_line(painter, rect, rect.top() + 1.0, 4.0, p.bevel_highlight);
+            if tab {
+                if hover {
+                    painter.rect_filled(rect, p.control_radius, p.nav_hover);
+                }
+                if selected {
+                    underline(painter, rect, p.accent);
+                }
+            } else {
+                let edge = if primary {
+                    p.primary_fill()
+                } else if danger {
+                    p.danger
+                } else if hover {
+                    p.accent
+                } else if selected {
+                    p.accent_soft
+                } else {
+                    p.border
+                };
+                painter.rect(rect, p.control_radius, fill, Stroke::new(1.0_f32, edge));
             }
             rect
         }
@@ -443,7 +450,7 @@ pub(super) fn tabs_frame(p: FluentPalette) -> egui::Frame {
             .stroke(Stroke::new(1.0_f32, p.border))
             .rounding(3.0),
         MacosBento => frame.fill(p.surface_alt).rounding(16.0),
-        LinearDark => frame.fill(p.app_bg).rounding(4.0),
+        LinearDark => egui::Frame::none(),
         OrientalInk | Win11Mica => frame,
     }
 }
@@ -507,13 +514,10 @@ pub(super) fn panel(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&m
                 metrics.card_margin_x + 2.0,
                 metrics.card_margin_y + 2.0,
             )),
-        LinearDark => card
-            .rounding(p.card_radius)
-            .stroke(Stroke::new(1.0_f32, p.border))
-            .inner_margin(egui::Margin::symmetric(
-                (metrics.card_margin_x - 2.0).max(8.0),
-                (metrics.card_margin_y - 2.0).max(6.0),
-            )),
+        LinearDark => card.inner_margin(egui::Margin::symmetric(
+            0.0,
+            (metrics.card_margin_y * 0.45).max(3.0),
+        )),
         OrientalInk => card
             .rounding(p.card_radius)
             .stroke(Stroke::new(1.2_f32, p.border))
@@ -935,7 +939,9 @@ pub(super) fn menu_item_button(ui: &mut egui::Ui, label: &str, danger: bool) -> 
 pub(super) fn row_divider(ui: &egui::Ui, rect: Rect, p: FluentPalette) {
     let y = rect.bottom() + 1.0;
     match p.style {
-        TactileIndustrial => horizontal_line(ui.painter(), rect, y, 0.0, p.border_subtle),
+        TactileIndustrial | LinearDark => {
+            horizontal_line(ui.painter(), rect, y, 0.0, p.border_subtle)
+        }
         Win11Mica => horizontal_line(
             ui.painter(),
             rect.expand2(vec2(9.0, 0.0)),
@@ -1033,6 +1039,13 @@ pub(super) fn navigation(
                     },
                 );
             }
+            if selected {
+                let bar = Rect::from_center_size(
+                    pos2(rect.left() + 2.5, rect.center().y),
+                    vec2(3.0, (height * 0.62).min(22.0)),
+                );
+                painter.rect_filled(bar, 1.5, p.accent);
+            }
             if hover && rect.width() >= 160.0 {
                 for (index, key) in ["G", nav_key(section).name()].into_iter().enumerate() {
                     let badge = Rect::from_center_size(
@@ -1077,9 +1090,9 @@ pub(super) fn navigation(
     };
     let icon_color = if p.style == LinearDark {
         if selected {
-            Color32::WHITE
-        } else {
             p.accent
+        } else {
+            p.text
         }
     } else if selected && matches!(p.style, TactileIndustrial | MacosBento | OrientalInk) {
         p.accent
@@ -1098,7 +1111,7 @@ pub(super) fn navigation(
         section.label(),
         FontId::proportional(SETTINGS_FONT_NAV_TITLE),
         if p.style == LinearDark && selected {
-            p.primary_text()
+            p.accent
         } else {
             p.text
         },
@@ -1322,7 +1335,7 @@ pub(super) fn page_title(ui: &mut egui::Ui, section: SettingsSection, p: FluentP
     };
     let size = match p.style {
         MacosBento => 23.0,
-        LinearDark => 23.0,
+        LinearDark => 22.0,
         _ => SETTINGS_FONT_PAGE_TITLE,
     };
     ui.label(

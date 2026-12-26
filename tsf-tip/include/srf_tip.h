@@ -95,6 +95,15 @@ class CSrfTip : public ITfTextInputProcessorEx,
   };
 
   bool m_imeOpen = true;
+  struct RecentCandidate {
+    SrfFocusSnapshot focus;
+    std::wstring reading;
+    std::wstring text;
+    LONG caret = -1;
+    ULONGLONG tick = 0;
+  } m_recentCandidate;
+  bool CanReselect(UINT vk) const;
+  bool ReselectCandidate(TfEditCookie ec, ITfContext* pic);
   bool m_fullShape = false;
   bool m_cnPunct = true;
   bool m_fuzzyPinyin = false;
@@ -316,7 +325,7 @@ class CSrfTip : public ITfTextInputProcessorEx,
   void RedrawCandidateUiImmediate();
   void RedrawCandidateUiNow();
   void ClampReadingCursor();
-  HRESULT EnsureComposition(TfEditCookie ec, ITfContext* pic);
+  HRESULT EnsureComposition(TfEditCookie ec, ITfContext* pic, ITfRange* existing = nullptr);
   HRESULT SyncCompositionText(TfEditCookie ec, ITfContext* pic, bool refreshCandidates);
   HRESULT CommitDirectText(TfEditCookie ec, ITfContext* pic, const std::wstring& text);
   HRESULT CommitDirectTextWithCursor(TfEditCookie ec, ITfContext* pic, const std::wstring& text,
@@ -454,6 +463,8 @@ class CSrfTip : public ITfTextInputProcessorEx,
   void ShowNotification(SrfNotificationKind kind, const std::wstring& text);
   void MaybeNotifyEngineHealth();
   void MoveReadingCaretBySyllable(bool forward);
+  bool CanRememberAppMode() const;
+  bool RememberedImeOpen() const;
   bool LoadGlobalAsciiState() const;
   bool TryLoadGlobalAsciiState(bool* asciiMode) const;
   void SaveGlobalAsciiState(bool asciiMode) const;

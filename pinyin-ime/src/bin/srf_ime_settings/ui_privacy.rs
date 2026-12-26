@@ -81,7 +81,7 @@ pub(super) fn privacy_data_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
         setting_row(
             ui,
             "用户词库",
-            "清空本地学习词和上下文排序信号。",
+            "清空本地学习词、上下文排序信号、加密备份和本次输入统计。",
             |ui| {
                 if danger_button(ui, "清空").clicked() {
                     app.clear_user_dict();

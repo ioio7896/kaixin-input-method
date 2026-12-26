@@ -35,6 +35,16 @@ dz大家 mt明天 yq一起 w玩
 w我 mt明天 zb准备 qsk去上课
 n你 mt明天 yk有空 m吗
 n你 smsh什么时候 hl回来
+nm你们 smsh什么时候 hl回来
+tm他们 smsh什么时候 hl回来
+n你 smsh什么时候 df答复
+n你 smsh什么时候 cf出发
+wm我们 smsh什么时候 jm见面
+n你 jt今天 smsh什么时候 hl回来
+n你 mt明天 smsh什么时候 hl回来
+t他 smsh什么时候 hl回来
+w我 xz现在 j就 hl回来
+w我 ms马上 d到 j家
 t他 smsh什么时候 dd到达
 t她 smsh什么时候 hl回来
 t她 smsh什么时候 dh到家
@@ -633,8 +643,11 @@ impl PinyinEngine {
         };
         let single = self.syllables.contains(key);
         let direct = self.direct_words(raw, key);
+        // A spelling such as "sh" can be one initial or two consecutive
+        // initials. Keep paths that consume every key as an initial.
+        let initials_only = key.len() >= 5 && key.bytes().all(|c| !b"aeiouv".contains(&c));
         if direct.iter().any(|w| w.quality == 3)
-            || intent.is_some_and(|(kind, _)| kind == InputIntent::FullPinyin)
+            || (!initials_only && intent.is_some_and(|(kind, _)| kind == InputIntent::FullPinyin))
         {
             return;
         }
@@ -679,6 +692,38 @@ impl PinyinEngine {
             exact_count += 1;
             if exact_count >= size {
                 break;
+            }
+        }
+        // A duplicated boundary key in a mixed spelling (e.g. xian + g)
+        // is a correction, never an alternative exact reading.
+        let prefs = self.correction_settings();
+        if self.mixed_pinyin_enabled()
+            && !single
+            && key.len() >= 6
+            && exact_count == 0
+            && prefs.enabled
+            && prefs.level != CorrectionLevel::Light
+        {
+            for (i, pair) in key.as_bytes().windows(2).enumerate() {
+                if pair[0] != pair[1] {
+                    continue;
+                }
+                let mut fixed = key.to_owned();
+                fixed.remove(i);
+                if let Some(rows) = lex.lookup_mixed_hot(&fixed) {
+                    if let Some(entry) = rows.iter().find(|row| {
+                        row.freq >= 8000
+                            && row.phrase.chars().count() >= 3
+                            && !self.user_lexicon.phrase_is_blocked(&row.phrase)
+                    }) {
+                        offers.push(Offer {
+                            text: entry.phrase.clone(),
+                            score: 6.0,
+                            meta: CandidateMeta::legacy(format!("纠错\tcorrected_reading={fixed}")),
+                        });
+                        break;
+                    }
+                }
             }
         }
         let initial_shape = key.bytes().all(|b| !b"iuv".contains(&b))
@@ -764,11 +809,22 @@ impl PinyinEngine {
         }
         if self.jianpin_enabled() && !single && initial_shape && key.len() >= 3 {
             let mut sentence = false;
-            if key.len() >= 4 && exact_count < size {
+            if key.len() >= 4 && (initials_only || exact_count < size) {
                 for (i, path) in self.sentence_paths(key).into_iter().enumerate() {
                     offers.push(Offer {
                         text: path.text,
-                        score: 8.5 - i as f64 * 0.2,
+                        // Do not let a compressed spelling displace an attested
+                        // full sentence, an exact abbreviation or personal choices.
+                        score: if initials_only
+                            && i == 0
+                            && !direct
+                                .iter()
+                                .any(|w| w.meta == ABBREV_CANDIDATE_META || w.score > 12.0)
+                        {
+                            12.0
+                        } else {
+                            8.5 - i as f64 * 0.2
+                        },
                         meta: CandidateMeta::legacy("简拼组句"),
                     });
                     sentence = true;
@@ -823,6 +879,12 @@ impl PinyinEngine {
         let mut insert_at = if single { 2.min(ranked.len()) } else { 0 };
         let mut placed = 0;
         for offer in offers {
+            if !prefs.allow_first && offer.meta.source == CandidateSource::Correction {
+                if ranked.is_empty() {
+                    continue;
+                }
+                insert_at = insert_at.max(1);
+            }
             if placed >= size || insert_at >= size {
                 break;
             }

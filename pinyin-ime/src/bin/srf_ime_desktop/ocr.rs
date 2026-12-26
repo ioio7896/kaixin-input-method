@@ -3346,7 +3346,7 @@ pub(super) fn run() -> eframe::Result<()> {
     let target_hwnd = startup_request.target_hwnd;
     let translate_after_ocr = startup_request.translate;
     // Warm the active OCR profile while the user selects a screen region.
-    if startup_request.image.is_none() {
+    if startup_request.image.is_none() && tool_prefs::ocr_prewarm_enabled() {
         start_rapidocr_prewarm(
             OcrLanguageMode::from_config(&tool_prefs::ocr_language()),
             ocr_speed_profile(),
@@ -3384,7 +3384,7 @@ pub(super) fn run() -> eframe::Result<()> {
         pinyin_ime::ui_theme::window_placement_for_cursor(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE);
     let options = eframe::NativeOptions {
         viewport: pinyin_ime::ui_theme::apply_window_placement(
-            egui::ViewportBuilder::default()
+            pinyin_ime::ui_theme::tool_viewport()
                 .with_always_on_top()
                 .with_title(WINDOW_TITLE),
             placement,

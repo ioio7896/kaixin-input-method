@@ -19,9 +19,8 @@ use pinyin_ime::core::{
     MODE_SYMBOL_TOOLBOX, MODE_V_ASSIST,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::env;
-use std::fs::{self, File};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -278,7 +277,8 @@ fn print_latency_stats(stats: &LatencyStats) {
 }
 
 fn create_engine(lexicon_dir: &Path) -> PinyinEngine {
-    let mut engine = PinyinEngine::with_phrase_dir(Some(lexicon_dir));
+    let mut engine =
+        pinyin_ime::eval_profile::EvaluationProfile::default().create_engine(lexicon_dir);
     engine.set_mode_flags(
         MODE_V_ASSIST
             | MODE_SYMBOL_TOOLBOX
@@ -398,62 +398,31 @@ fn benchmark_cache_hit_rate(engine: &mut PinyinEngine, workload_size: usize) -> 
         "canting", "shangdi",
     ];
 
-    // First pass: cold cache
-    let mut cold_samples = Vec::new();
-    for i in 0..workload_size {
+    let mut hits = 0usize;
+    let mut hit_us = 0.0;
+    let mut miss_us = 0.0;
+    for i in 0..workload_size.saturating_mul(2) {
         let input = test_inputs[i % test_inputs.len()];
+        let before = pinyin_ime::core::lookup_cache_hits();
         let start = Instant::now();
         let _ = engine.lookup_full(input);
-        cold_samples.push(start.elapsed());
-
-        if (i + 1) % 1000 == 0 {
-            print!(".");
-            std::io::stdout().flush().ok();
+        let elapsed = start.elapsed().as_secs_f64() * 1e6;
+        if pinyin_ime::core::lookup_cache_hits() != before {
+            hits += 1;
+            hit_us += elapsed;
+        } else {
+            miss_us += elapsed;
         }
     }
-
-    // Second pass: warm cache (should hit cached results)
-    let mut warm_samples = Vec::new();
-    for i in 0..workload_size {
-        let input = test_inputs[i % test_inputs.len()];
-        let start = Instant::now();
-        let _ = engine.lookup_full(input);
-        warm_samples.push(start.elapsed());
-
-        if (i + 1) % 1000 == 0 {
-            print!(".");
-            std::io::stdout().flush().ok();
-        }
-    }
-    println!(" Done!");
-
-    let avg_cold_us: f64 = cold_samples
-        .iter()
-        .map(|d| d.as_micros() as f64)
-        .sum::<f64>()
-        / cold_samples.len() as f64;
-    let avg_warm_us: f64 = warm_samples
-        .iter()
-        .map(|d| d.as_micros() as f64)
-        .sum::<f64>()
-        / warm_samples.len() as f64;
-
-    // Estimate cache hits: significantly faster queries are likely cache hits
-    let threshold_us = avg_cold_us * 0.5;
-    let estimated_hits = warm_samples
-        .iter()
-        .filter(|d| (d.as_micros() as f64) < threshold_us)
-        .count();
-
-    let hit_rate = (estimated_hits as f64 / warm_samples.len() as f64) * 100.0;
-
+    let total = workload_size.saturating_mul(2);
+    let misses = total - hits;
     CacheStats {
-        total_lookups: workload_size * 2,
-        cache_hits: estimated_hits,
-        cache_misses: warm_samples.len() - estimated_hits,
-        hit_rate_percent: hit_rate,
-        avg_hit_latency_us: avg_warm_us,
-        avg_miss_latency_us: avg_cold_us,
+        total_lookups: total,
+        cache_hits: hits,
+        cache_misses: misses,
+        hit_rate_percent: 100.0 * hits as f64 / total.max(1) as f64,
+        avg_hit_latency_us: hit_us / hits.max(1) as f64,
+        avg_miss_latency_us: miss_us / misses.max(1) as f64,
     }
 }
 

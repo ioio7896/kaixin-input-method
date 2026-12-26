@@ -535,7 +535,7 @@ pub(super) fn run() -> eframe::Result<()> {
         pinyin_ime::ui_theme::window_placement_for_cursor(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE);
     let options = eframe::NativeOptions {
         viewport: pinyin_ime::ui_theme::apply_window_placement(
-            egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+            pinyin_ime::ui_theme::tool_viewport().with_title(WINDOW_TITLE),
             placement,
         ),
         ..Default::default()

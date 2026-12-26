@@ -549,9 +549,21 @@ bool PrimeCandidateRenderResources(HFONT titleFont, HFONT bodyFont, HFONT bodySt
 
 #include "candidate_window_parts/candidate_window_layout.ipp"
 
+bool CCandidateWindow::HasCandidateHeader() const {
+  if (m_style.candidateHorizontal) return !m_style.inlinePreedit;
+  return !m_title.empty() || !m_modeTags.empty() || m_pages.DisplayCount() > 1;
+}
+
+bool CCandidateWindow::UseMinimalControls() const {
+  return m_style.skinLoaded && !m_systemHighContrast &&
+         m_style.themeMode != SrfThemeMode::HighContrast &&
+         (m_style.candidateSkinFile == L"raycast" || m_style.candidateSkinFile == L"raycast-light");
+}
+
 CandidateShadowInsets CCandidateWindow::ComputeShadowInsets() const {
   const CandidateColors& colors = *m_colors;
-  if (!colors.shadowEnabled || colors.shadowOpacity <= 0.001f || colors.shadowSize <= 0 ||
+  if (m_gameOverlay || !m_style.skinShadowEnabled || !colors.shadowEnabled ||
+      colors.shadowOpacity <= 0.001f || colors.shadowSize <= 0 ||
       m_style.themeMode == SrfThemeMode::HighContrast || m_systemHighContrast) {
     return {};
   }
@@ -796,7 +808,8 @@ bool CandidateWindowStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) {
 }
 
 bool CandidateWindowLayoutStyleEquals(const SrfUIStyle& a, const SrfUIStyle& b) {
-  return a.candidateAbbreviateLength == b.candidateAbbreviateLength &&
+  return a.inlinePreedit == b.inlinePreedit &&
+         a.candidateAbbreviateLength == b.candidateAbbreviateLength &&
          a.candidateFontSize == b.candidateFontSize && a.candidateFontFile == b.candidateFontFile &&
          a.candidateFontWeight == b.candidateFontWeight &&
          a.candidateSelectedFontWeight == b.candidateSelectedFontWeight &&
@@ -963,7 +976,7 @@ void CCandidateWindow::SetGameOverlay(bool enabled, bool fullscreen, HWND target
     return;
   }
 
-  const bool placementChanged = m_fullscreenOverlayPlacement != fullscreen;
+  const bool placementChanged = m_fullscreenOverlayPlacement != fullscreen || m_gameOverlay != enabled;
   m_gameOverlay = enabled;
   m_fullscreenOverlayPlacement = fullscreen;
   m_overlayTargetHwnd = targetHwnd;
@@ -1482,7 +1495,7 @@ void CCandidateWindow::UpdateAccessibility() {
 }
 
 BYTE CCandidateWindow::CurrentWindowAlpha() const {
-  const UINT opacity = std::clamp(m_style.candidateOpacity, 70u, 100u);
+  const UINT opacity = m_gameOverlay ? 100u : std::clamp(m_style.candidateOpacity, 70u, 100u);
   float progress = 1.0f;
   if (m_showAnimationActive) {
     const float raw = EaseOutCubic(
@@ -1725,9 +1738,10 @@ SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* out
   const int headerHeight =
       std::max(Scale(m_style.candidateDensity == SrfCandidateDensity::Compact ? 30 : 34),
                static_cast<int>(titleSize.cy) + headerPadY * 2 + Scale(4));
-  const int headerRightExtras = modeChipWidth + (showPageBadge ? pageBadgeWidth + Scale(12) : 0);
+  const int headerRightExtras =
+      modeChipWidth + (!isHorizontal && showPageBadge ? pageBadgeWidth + Scale(12) : 0);
   const int headerMinWidth =
-      isHorizontal ? 0 : titleSize.cx + headerRightExtras + headerPadX * 2 + Scale(12);
+      !HasCandidateHeader() ? 0 : titleSize.cx + headerRightExtras + headerPadX * 2 + Scale(12);
   const int layoutWidthCap = m_style.candidateHorizontal ? maxWidth : maxPreferredWidth;
   const int usableMaxWidth = std::max(minWidth, std::min(maxWidth, layoutWidthCap));
   if (m_displayItems.size() != m_items.size()) RebuildDisplayItems();
@@ -1823,7 +1837,8 @@ SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* out
   const int areaWidth =
       std::max(Scale(100), cardWidth - (isHorizontal ? hOuterPadX : outerPadX) * 2 -
                                (isHorizontal ? horizontalTrailingReserve : 0));
-  int y = isHorizontal ? hOuterPadY : (headerHeight + std::max(Scale(4), headerGap));
+  int y = HasCandidateHeader() ? headerHeight + std::max(Scale(4), headerGap)
+                               : (isHorizontal ? hOuterPadY : outerPadY);
 
   if (!isHorizontal) {
     const int badgeHeight = Scale(22);
@@ -1913,15 +1928,18 @@ SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* out
       if (totalWidth > areaWidth) {
         const int availableItemsWidth =
             std::max(Scale(36), areaWidth - usedGap * std::max(0, chosenN - 1));
-        const int minItemWidth = std::max(Scale(56), minHorizontalCardWidth);
-        int currentItemsWidth = totalWidth - usedGap * std::max(0, chosenN - 1);
-        while (currentItemsWidth > availableItemsWidth) {
-          auto widest = std::max_element(itemWidths.begin(), itemWidths.end());
-          if (widest == itemWidths.end() || *widest <= minItemWidth) break;
-          const int delta =
-              std::min(*widest - minItemWidth, currentItemsWidth - availableItemsWidth);
-          *widest -= delta;
-          currentItemsWidth -= delta;
+        // Keep the selected phrase readable while other items can give up space.
+        const int minItemWidth = std::min(std::max(Scale(56), minHorizontalCardWidth),
+                                          availableItemsWidth / chosenN);
+        int excess = totalWidth - areaWidth;
+        for (int pass = 0; pass < 2 && excess > 0; ++pass) {
+          for (int idx = chosenN - 1; idx >= 0 && excess > 0; --idx) {
+            if ((static_cast<UINT>(idx) == m_selectedInPage) != (pass == 1)) continue;
+            int& width = itemWidths[static_cast<size_t>(idx)];
+            const int shrink = std::clamp(width - minItemWidth, 0, excess);
+            width -= shrink;
+            excess -= shrink;
+          }
         }
       }
 
@@ -1941,7 +1959,7 @@ SIZE CCandidateWindow::MeasureCardAndLayout(int maxWidth, std::vector<RECT>* out
       contentRight = std::max(contentRight, static_cast<int>(r.right));
     }
     cardWidth =
-        std::clamp(std::max({contentRight + hOuterPadX + horizontalTrailingReserve, minWidth}),
+        std::clamp(std::max({contentRight + hOuterPadX + horizontalTrailingReserve, minWidth, headerMinWidth}),
                    minWidth, usableMaxWidth);
   }
 
@@ -2196,7 +2214,7 @@ void CCandidateWindow::PaintPageControlsD2D(HDC measureDc, const RECT& areaRect,
   if (highContrast) {
     d2d.FillRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBg, alpha);
     d2d.DrawRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBorder, strokePx, alpha);
-  } else {
+  } else if (!UseMinimalControls()) {
     d2d.FillRoundedRectPx(pillRect, badgeRadiusPx, colors.badgeBg, alpha * 0.55f);
   }
 
@@ -2258,7 +2276,7 @@ void CCandidateWindow::PaintVerticalHeaderD2D(HDC measureDc, const RECT& cardRec
                  static_cast<float>(headerRect.bottom) - strokePx * 0.5f, headerDividerColor,
                  strokePx, headerDividerAlpha);
 
-  const bool showPageBadge = m_pages.DisplayCount() > 1;
+  const bool showPageBadge = !m_style.candidateHorizontal && m_pages.DisplayCount() > 1;
   int rightBound = headerRect.right - headerPadX;
   if (showPageBadge) {
     const std::wstring pageText = CandidatePageIndicatorText(m_pages);
@@ -2406,7 +2424,7 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
 
   const float strokePx = StrokeWidthPxForDpi(m_dpi);
   const float cardRadiusPx = static_cast<float>(Scale(
-      m_style.skinLoaded && m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
+      m_style.skinCornerRadius >= 0 ? m_style.skinCornerRadius
                                                           : spec.cornerRadius));
   const float itemRadiusPx = static_cast<float>(Scale(
       m_style.skinLoaded && m_style.skinRowCornerRadius >= 0 ? m_style.skinRowCornerRadius
@@ -2452,7 +2470,7 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
   }
 
   // --- Layer 2: Vertical full-bleed header + clipboard footer/section ---
-  if (!isHorizontal) {
+  if (HasCandidateHeader()) {
     PaintVerticalHeaderD2D(dibDc, m_cardRect, cardRadiusPx, strokePx, badgeRadiusPx);
 
     if (clipboardMode) {
@@ -2768,7 +2786,9 @@ bool CCandidateWindow::PaintD2DFrame(HDC dibDc, int w, int h) {
 
       COLORREF badgeTextCol = mutedColor;
       if (!labelText.empty()) {
-        if (selectionWeight > 0.5f) {
+        if (!clipboardMode && UseMinimalControls()) {
+          badgeTextCol = CandidateRowTextColor(mutedColor, colors, isSelected, effectiveFill, 4.5);
+        } else if (selectionWeight > 0.5f) {
           const COLORREF selBadgeBg =
               highContrast ? colors.selectedBg
                            : makeSelectedSubtlePillBg(effectiveFill, colors.selectedText);

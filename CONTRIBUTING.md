@@ -40,22 +40,16 @@ MSVC C++ 工具链、CMake 3.20+、Windows PowerShell 5.1 和 Inno Setup 6。OCR
 
 ## 验证
 
-提交前至少运行：
+在仓库根目录运行以下命令。检查矩阵由 `shared/verification.json` 维护。
 
 ```powershell
-python scripts/check_open_source_readiness.py
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-fast.ps1
+cargo xtask verify source
+cargo xtask verify rust
+cargo xtask verify native
+cargo xtask build --no-inno --perf-smoke
 ```
 
-修改 Rust 引擎时运行：
-
-```powershell
-cargo check --manifest-path pinyin-ime/Cargo.toml --lib --locked
-```
-
-开发检查和 CI 使用 `scripts/verify.py`，正式打包使用 `cargo xtask release`，Rust 检查矩阵由 `shared/verification.json` 维护：
-`source` 检查格式和契约，`rust` 对无界面/桌面两种配置执行工作区全部目标的 Clippy 与测试，
-`native` 构建 CMake 的 `kaixin_check_targets` 并运行 x64/x86 CTest。`verify-full.ps1` 另保留词库质量与性能评估。
+源码检查覆盖格式和共享配置。Rust 检查覆盖无界面与桌面两种配置。原生检查编译测试目标并对 x64 和 Win32 执行 CTest。候选质量门槛和输入延迟口径见[评测指南](docs/PERFORMANCE_GUIDE.md)。
 
 修改 C++/TSF 代码时运行相应构建和人工冒烟检查；修改安装或第三方组件时应运行完整
 验证和安装冒烟测试。需要交互桌面的测试若被跳过，请在 PR 中说明。

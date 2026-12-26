@@ -94,18 +94,18 @@ impl SettingsSection {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Input => "输入",
+            Self::Input => "常规输入",
             Self::DoublePinyin => "双拼设置",
-            Self::Appearance => "皮肤",
-            Self::Lexicon => "词库",
-            Self::Learning => "学习词",
+            Self::Appearance => "外观",
+            Self::Lexicon => "扩展词库",
+            Self::Learning => "个人词库",
             Self::Hotkeys => "快捷键",
             Self::Screenshot => "截图",
             Self::Ocr => "OCR",
             Self::Clipboard => "剪贴板",
             Self::Translation => "翻译",
             Self::Handwrite => "手写",
-            Self::Diagnostics => "性能日志",
+            Self::Diagnostics => "性能与日志",
             Self::Tools => "命令与符号",
             Self::Compatibility => "应用兼容",
             Self::System => "系统与维护",
@@ -154,19 +154,15 @@ impl SettingsSection {
 
     pub(crate) fn nav_group(self) -> &'static str {
         match self {
-            Self::Input
-            | Self::DoublePinyin
-            | Self::Appearance
-            | Self::Lexicon
-            | Self::Learning
-            | Self::Hotkeys => "输入法",
+            Self::Input | Self::DoublePinyin | Self::Appearance | Self::Hotkeys => "输入设置",
+            Self::Lexicon | Self::Learning => "词库管理",
             Self::Screenshot
             | Self::Ocr
             | Self::Clipboard
             | Self::Translation
             | Self::Handwrite
-            | Self::Tools => "工具",
-            Self::Compatibility | Self::Diagnostics | Self::System => "系统",
+            | Self::Tools => "实用工具",
+            Self::Compatibility | Self::Diagnostics | Self::System => "系统设置",
         }
     }
 }
@@ -189,6 +185,12 @@ pub(crate) struct SkinPreview {
     pub(crate) chip_bg: String,
     pub(crate) chip_border: String,
     pub(crate) chip_text: String,
+    pub(crate) corner_radius: Option<f32>,
+    pub(crate) row_corner_radius: Option<f32>,
+    pub(crate) shadow_enabled: bool,
+    pub(crate) outer_pad_x: Option<f32>,
+    pub(crate) item_pad_x: Option<f32>,
+    pub(crate) label_gap: Option<f32>,
     pub(crate) outer_pad_y: Option<f32>,
     pub(crate) header_pad_y: Option<f32>,
     pub(crate) header_gap: Option<f32>,
@@ -202,6 +204,8 @@ pub(crate) struct SkinPreview {
 pub(crate) struct SettingsModel {
     pub(crate) default_ascii: bool,
     pub(crate) global_ascii: bool,
+    pub(crate) remember_app_mode: bool,
+    pub(crate) undo_candidate: bool,
     pub(crate) default_full_shape: bool,
     pub(crate) default_chinese_punct: bool,
     pub(crate) curly_punct: bool,
@@ -254,6 +258,8 @@ pub(crate) struct SettingsModel {
     pub(crate) candidate_horizontal_compact: bool,
     pub(crate) candidate_font_size: usize,
     pub(crate) candidate_opacity: usize,
+    pub(crate) candidate_corner_radius: usize,
+    pub(crate) candidate_shadow: bool,
     pub(crate) candidate_reduce_motion: bool,
     pub(crate) candidate_font_weight: usize,
     pub(crate) candidate_selected_font_weight: usize,
@@ -310,6 +316,7 @@ pub(crate) struct SettingsModel {
     pub(crate) ocr_translate_hotkey: String,
     pub(crate) ocr_result_action: String,
     pub(crate) ocr_language: String,
+    pub(crate) ocr_prewarm: bool,
     pub(crate) ocr_keep_alive: bool,
     pub(crate) ocr_profile: String,
     pub(crate) ocr_translate_keep_window: bool,
@@ -646,6 +653,8 @@ impl Default for SettingsModel {
         Self {
             default_ascii: false,
             global_ascii: false,
+            remember_app_mode: false,
+            undo_candidate: true,
             default_full_shape: false,
             default_chinese_punct: true,
             curly_punct: true,
@@ -698,6 +707,8 @@ impl Default for SettingsModel {
             candidate_horizontal_compact: true,
             candidate_font_size: 16,
             candidate_opacity: 100,
+            candidate_corner_radius: 0,
+            candidate_shadow: true,
             candidate_reduce_motion: false,
             candidate_font_weight: 500,
             candidate_selected_font_weight: 600,
@@ -758,6 +769,7 @@ impl Default for SettingsModel {
             ocr_translate_hotkey: "off".to_string(),
             ocr_result_action: "show".to_string(),
             ocr_language: "zh".to_string(),
+            ocr_prewarm: false,
             ocr_keep_alive: true,
             ocr_profile: "balanced".to_string(),
             ocr_translate_keep_window: true,

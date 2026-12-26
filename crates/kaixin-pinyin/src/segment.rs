@@ -179,22 +179,24 @@ pub fn predict_syllable_completions_by_score<F>(
 where
     F: FnMut(&str) -> f64,
 {
-    if !prefix_is_valid_syllable(prefix, syllable_set) {
+    if prefix.is_empty() || limit == 0 {
         return Vec::new();
     }
-    let mut v: Vec<String> = syllable_set
+    let mut scores: Vec<_> = syllable_set
         .iter()
         .filter(|s| s.starts_with(prefix))
-        .cloned()
+        .map(|s| (s, score_fn(s)))
         .collect();
-    v.sort_by(|a, b| {
-        score_fn(b)
-            .partial_cmp(&score_fn(a))
+    scores.sort_unstable_by(|(a, x), (b, y)| {
+        y.partial_cmp(x)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.cmp(b))
     });
-    v.truncate(limit);
-    v
+    scores
+        .into_iter()
+        .take(limit)
+        .map(|(syllable, _)| syllable.clone())
+        .collect()
 }
 
 pub fn split_syllables_with_tail(
@@ -1803,41 +1805,50 @@ fn expand_mixed_partial_beam_until(
     } else {
         beam_width
     };
-    let mut next = Vec::new();
-    for base in partial.iter() {
-        if should_stop() {
-            return false;
-        }
-        let completions = predict_syllable_completions_by_score(
-            prefix,
-            syllable_set,
-            MIXED_PINYIN_INITIAL_CHOICES,
-            |syllable| score_fn(&base.key, syllable),
-        );
-        if completions.is_empty() {
-            continue;
-        }
-        for completion in &completions {
-            if should_stop() {
+    // One scan per segment. The old comparator repeatedly evaluated the
+    // lexicon-backed score and cloned every candidate before truncation.
+    let choices: Vec<&str> = syllable_set
+        .iter()
+        .filter(|s| s.starts_with(prefix))
+        .map(String::as_str)
+        .collect();
+    let mut scores = Vec::with_capacity(choices.len());
+    let mut next = Vec::with_capacity(partial.len() * MIXED_PINYIN_INITIAL_CHOICES);
+    for (index, base) in partial.iter().enumerate() {
+        scores.clear();
+        for (i, &completion) in choices.iter().enumerate() {
+            if i % 4 == 0 && should_stop() {
                 return false;
             }
-            let mut candidate = base.clone();
-            candidate.score = score_fn(&base.key, completion);
-            candidate.key.push_str(completion);
-            candidate.syllables.push(completion.clone());
-            next.push(candidate);
+            scores.push((completion, score_fn(&base.key, completion)));
+        }
+        scores.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.cmp(b)));
+        for &(completion, score) in scores.iter().take(MIXED_PINYIN_INITIAL_CHOICES) {
+            let mut key = String::with_capacity(base.key.len() + completion.len());
+            key.push_str(&base.key);
+            key.push_str(completion);
+            next.push((key, score, index, completion));
         }
     }
-    next.sort_by(|left, right| {
-        right
-            .score
-            .total_cmp(&left.score)
-            .then_with(|| left.key.cmp(&right.key))
-    });
-    let mut seen = BTreeSet::new();
-    next.retain(|item| seen.insert(item.key.clone()));
-    next.truncate(stage_beam);
-    *partial = next;
+    next.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut seen = std::collections::HashSet::with_capacity(stage_beam);
+    let mut kept = Vec::with_capacity(stage_beam.min(next.len()));
+    for (key, score, index, completion) in &next {
+        if !seen.insert(key.as_str()) {
+            continue;
+        }
+        let mut syllables = partial[*index].syllables.clone();
+        syllables.push((*completion).to_owned());
+        kept.push(MixedPinyinPartial {
+            key: key.clone(),
+            syllables,
+            score: *score,
+        });
+        if kept.len() == stage_beam {
+            break;
+        }
+    }
+    *partial = kept;
     true
 }
 
@@ -1851,6 +1862,18 @@ struct MixedPinyinPartial {
 #[cfg(test)]
 mod mixed_pruning_tests {
     use super::*;
+
+    #[test]
+    fn completion_scores_each_matching_syllable_once() {
+        let set = load_syllables("shi\nshan\nshu\nsi");
+        let mut calls = 0;
+        let got = predict_syllable_completions_by_score("sh", &set, 2, |_| {
+            calls += 1;
+            1.0
+        });
+        assert_eq!(calls, 3);
+        assert_eq!(got, ["shan", "shi"]);
+    }
 
     #[test]
     fn mixed_edits_match_exhaustive_search() {

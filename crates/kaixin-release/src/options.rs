@@ -15,7 +15,7 @@ cargo xtask check-sources [--utf8] [--shared-rules] [--architecture]
 cargo xtask verify [source|rust|native|all] [--architecture x64|Win32] [--build-dir <path>]
 cargo xtask stage [--output-root <path>] [--include-ocr 0|1] [--profile Release|Debug] [--zip]
 cargo xtask check-skins | collect-logs | set-version [--check | <version>]
-The default build publishes one timestamped administrator installer with OCR and a source ZIP.
+The default build publishes both IME and OCR administrator installers and one source ZIP.
 Debug, --no-inno, --quick, component skips, and single variants of the build command stage only.
 Quick staging reuses artifacts verified by a previous build at the same version.
 ";
@@ -70,7 +70,6 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
         ..Options::default()
     };
     let (mut stage_only, mut skip_tests, mut skip_runtime) = (false, false, false);
-    let mut explicit_variants = false;
     let (mut verify, mut smoke) = (None, None);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -115,7 +114,6 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
             "--collect-runtime-logs" => options.collect_logs = true,
             "--package-variants" => {
                 options.variants = variants(flag_value()?)?;
-                explicit_variants = true;
             }
             _ => return Err(format!("unknown option: {arg}").into()),
         }
@@ -126,9 +124,6 @@ pub fn parse(command: &str, args: &[String]) -> Result<Options> {
         && (command != "release" || options.variants[0] != Variant::Ocr);
     stage_only |= options.debug || options.skip_cargo || options.skip_cmake || staging_variant;
     options.release = !options.check && !stage_only;
-    if options.release && !explicit_variants {
-        options.variants = vec![Variant::Ocr];
-    }
     options.verify = options.check || (!skip_tests && verify.unwrap_or(options.release));
     options.smoke = !skip_tests && !skip_runtime && smoke.unwrap_or(options.release);
 
@@ -200,7 +195,7 @@ mod tests {
         for command in ["build", "release"] {
             let release = options(command, &[]).unwrap();
             assert!(release.release && release.verify && release.smoke);
-            assert!(release.variants == [Variant::Ocr]);
+            assert!(release.variants == [Variant::Ime, Variant::Ocr]);
         }
         let release = options("release", &["-SkipTests"]).unwrap();
         assert!(release.release && !release.verify && !release.smoke);

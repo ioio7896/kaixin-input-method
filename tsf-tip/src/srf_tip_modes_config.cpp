@@ -1112,7 +1112,16 @@ void CSrfTip::ToggleImeOpen() {
   if (!m_imeOpen) EndInputSession(L"english-mode");
   ApplyDefaultPunctuationForImeMode();
   // In-game language changes belong to this session only.
-  if (!IsGameHotkeyPassthroughActive()) SaveGlobalAsciiState(!m_imeOpen);
+  if (!IsGameHotkeyPassthroughActive()) {
+    if (CanRememberAppMode()) {
+      const DWORD open = m_imeOpen ? 1u : 0u;
+      const std::wstring path = std::wstring(kStateRegPath) + L"\\AppModes";
+      RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), m_activeAppName.c_str(),
+                      REG_DWORD, &open, sizeof(open));
+    } else if (!m_config.rememberAppMode || m_config.globalAscii) {
+      SaveGlobalAsciiState(!m_imeOpen);
+    }
+  }
   SyncCompartmentState();
   SyncStatusModel();
   if (wasRuntimeFallback) UpdatePreservedKeysForHotkeyScope();
@@ -1217,6 +1226,8 @@ void CSrfTip::RestoreImeModeFromCurrentAppOptions() {
     }
   } else if (m_config.globalAscii) {
     m_imeOpen = !LoadGlobalAsciiState();
+  } else if (CanRememberAppMode()) {
+    m_imeOpen = RememberedImeOpen();
   } else {
     m_imeOpen = true;
   }
@@ -2633,6 +2644,25 @@ void CSrfTip::MoveReadingCaretBySyllable(bool forward) {
   }
 }
 
+bool CSrfTip::CanRememberAppMode() const {
+  if (!m_config.rememberAppMode || m_config.globalAscii || m_activeAppName.empty() ||
+      m_sensitiveInputActive || ShouldSuppressLearningForPrivacy() ||
+      IsGameHotkeyPassthroughActive() || m_pureGameMode || m_manualCompatibilityBypass ||
+      m_manualAsciiModeActive || m_activeAppName.find_first_of(L"\\/") != std::wstring::npos)
+    return false;
+  const auto* app = FindAppOptions(m_config, m_activeAppName);
+  return !app || !app->hasAsciiMode;
+}
+
+bool CSrfTip::RememberedImeOpen() const {
+  const std::wstring path = std::wstring(kStateRegPath) + L"\\AppModes";
+  DWORD value = 0, bytes = sizeof(value);
+  if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), m_activeAppName.c_str(),
+                   RRF_RT_REG_DWORD, nullptr, &value, &bytes) == ERROR_SUCCESS && value <= 1)
+    return value != 0;
+  return !m_config.input.defaultAscii;
+}
+
 bool CSrfTip::LoadGlobalAsciiState() const {
   bool asciiMode = false;
   return TryLoadGlobalAsciiState(&asciiMode) && asciiMode;
@@ -2665,7 +2695,7 @@ void CSrfTip::SaveGlobalAsciiState(bool asciiMode) const {
 }
 
 void CSrfTip::ApplyGlobalAsciiStateFromRegistry() {
-  if (m_gameChat.chatActive) return;
+  if (m_gameChat.chatActive || (m_config.rememberAppMode && !m_config.globalAscii)) return;
   const SrfAppOptions* options = FindAppOptions(m_config, CompatibilityAppName());
   if (options && options->hasAsciiMode) return;
 

@@ -2148,7 +2148,7 @@ pub(super) fn run() -> eframe::Result<()> {
     #[cfg(not(windows))]
     let target_hwnd = 0;
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: pinyin_ime::ui_theme::tool_viewport()
             .with_title(WINDOW_TITLE)
             .with_inner_size(WINDOW_DEFAULT_SIZE.map(|value| value as f32))
             .with_min_inner_size(WINDOW_MIN_SIZE.map(|value| value as f32)),

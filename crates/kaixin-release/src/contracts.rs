@@ -335,7 +335,7 @@ pub fn render_all(repo: &Path) -> Result<Vec<(String, String)>> {
 
     // 7. docs/config_defaults.generated.md
     let mut docs = String::from(
-        "# Generated configuration defaults\n\nEdit `shared/config_schema.json`, then run `python scripts/generate_shared_contracts.py`. Existing user values are preserved. Unknown keys remain available for extensions.\n\n| Section | Key | Default | Type | Options |\n|---|---|---|---|---|\n",
+        "# Generated configuration defaults\n\nEdit `shared/config_schema.json`, then run `cargo xtask contracts`. Existing user values are preserved. Unknown keys remain available for extensions.\n\n| Section | Key | Default | Type | Options |\n|---|---|---|---|---|\n",
     );
     for entry in &schema.entries {
         let escaped_default = entry.default.replace('|', "\\|");

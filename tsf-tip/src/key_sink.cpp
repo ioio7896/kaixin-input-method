@@ -307,7 +307,11 @@ STDMETHODIMP CKeyEventSink::OnKeyTraceDown(WPARAM wParam, LPARAM lParam) {
   if (!m_pTip) return S_OK;
   const UINT vk = static_cast<UINT>(wParam);
   if (SrfIsInjectedTextEvent(vk, GetMessageExtraInfo())) return S_OK;
-  if (m_pTip->m_lastLearnedCommitTick && m_pTip->m_compositionState.reading.empty()) {
+  const bool reselect = m_pTip->CanReselect(vk);
+  if (!reselect && vk != VK_CONTROL && vk != VK_LCONTROL && vk != VK_RCONTROL &&
+      vk != VK_SHIFT && vk != VK_LSHIFT && vk != VK_RSHIFT)
+    m_pTip->m_recentCandidate = {};
+  if (!reselect && m_pTip->m_lastLearnedCommitTick && m_pTip->m_compositionState.reading.empty()) {
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool deletion = vk == VK_BACK || (ctrl && vk == 'Z');
     if (deletion || vk == VK_RETURN || vk == VK_TAB || vk == VK_DELETE ||

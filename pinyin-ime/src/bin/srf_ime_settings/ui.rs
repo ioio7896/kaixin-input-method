@@ -24,9 +24,9 @@ use lexicon_list::{
 mod layout_tests;
 
 const SETTINGS_FONT_HEADING: f32 = 20.0;
-const SETTINGS_FONT_PAGE_TITLE: f32 = 20.0;
-const SETTINGS_FONT_BRAND_TITLE: f32 = 15.0;
-const SETTINGS_FONT_SECTION_TITLE: f32 = 15.0;
+const SETTINGS_FONT_PAGE_TITLE: f32 = 22.0;
+const SETTINGS_FONT_BRAND_TITLE: f32 = 16.0;
+const SETTINGS_FONT_SECTION_TITLE: f32 = 16.0;
 const SETTINGS_FONT_SETTING_TITLE: f32 = 14.0;
 const SETTINGS_FONT_NAV_TITLE: f32 = 14.0;
 const SETTINGS_FONT_BODY: f32 = 14.0;
@@ -288,7 +288,11 @@ impl eframe::App for SettingsApp {
                     let metrics = pinyin_ime::ui_theme::active_layout_metrics();
                     ui.add_space(metrics.section_gap);
 
-                    let bottom_reserved = metrics.row_height * 3.0 + 36.0;
+                    let bottom_reserved = if palette.style == UiDesignStyle::LinearDark {
+                        metrics.row_height + 12.0
+                    } else {
+                        metrics.row_height * 3.0 + 36.0
+                    };
                     let nav_height = (ui.available_height() - bottom_reserved).max(80.0);
                     egui::ScrollArea::vertical()
                         .max_height(nav_height)
@@ -341,6 +345,9 @@ impl eframe::App for SettingsApp {
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                         let picker_width = ui.available_width();
                         settings_theme_picker(ui, self, picker_width);
+                        if palette.style == UiDesignStyle::LinearDark {
+                            return;
+                        }
                         ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             let gap = 4.0;
@@ -379,12 +386,18 @@ impl eframe::App for SettingsApp {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(palette.app_bg))
+            .frame(
+                egui::Frame::none().fill(if palette.style == UiDesignStyle::LinearDark {
+                    palette.surface
+                } else {
+                    palette.app_bg
+                }),
+            )
             .show(ctx, |ui| {
                 settings_content_ui(ui, self, &mut request_real_candidate_preview);
             });
         if request_real_candidate_preview {
-            self.status = match launch_real_candidate_preview(&self.model) {
+            self.status = match launch_real_candidate_preview(&self.model, preview_scene(ctx)) {
                 Ok(()) => "正在试用当前样式，10 秒后关闭。未保存设置。".to_string(),
                 Err(error) => format!("无法启动真实候选窗预览：{error}"),
             };
@@ -536,6 +549,8 @@ fn settings_content_ui(
     let metrics = pinyin_ime::ui_theme::active_layout_metrics();
     let base_margin_x = if ui.available_width() < 480.0 {
         metrics.content_margin_x.min(12.0)
+    } else if fluent_palette(ui).style == UiDesignStyle::LinearDark {
+        metrics.content_margin_x.max(22.0)
     } else {
         metrics.content_margin_x
     };
@@ -544,7 +559,11 @@ fn settings_content_ui(
     egui::Frame::none()
         .inner_margin(egui::Margin::symmetric(
             base_margin_x + extra_side_pad,
-            metrics.content_margin_y,
+            if fluent_palette(ui).style == UiDesignStyle::LinearDark {
+                metrics.content_margin_y.max(16.0)
+            } else {
+                metrics.content_margin_y
+            },
         ))
         .show(ui, |ui| {
             let content_width = ui.available_width().min(max_width);
@@ -557,7 +576,7 @@ fn settings_content_ui(
             {
                 app.lexicon_page = LexiconSettingsPage::Learning;
             }
-            section_header(ui, app);
+            *request_real_candidate_preview |= section_header(ui, app);
             if fluent_palette(ui).style == UiDesignStyle::LinearDark
                 && ui.ctx().screen_rect().width() >= SETTINGS_MIN_WINDOW_SIZE[0]
             {
@@ -584,6 +603,9 @@ fn settings_content_ui(
             }
             scroll_area.show(ui, |ui| {
                 ui.set_width(ui.available_width().min(content_width));
+                if app.active_section == SettingsSection::Input && app.settings_search.is_empty() {
+                    show_quick_start(ui, app);
+                }
                 match app.active_section {
                     SettingsSection::DoublePinyin => double_pinyin::page(ui, app),
                     SettingsSection::Input => input_page_ui(ui, app),
@@ -620,9 +642,20 @@ fn settings_action_buttons(ui: &mut egui::Ui, app: &mut SettingsApp, is_dirty: b
         controls::menu_button(
             ui,
             "settings_footer_more_menu",
-            "更多",
+            "恢复与更多",
             ButtonKind::Secondary,
             |ui, close| {
+                if controls::menu_item_button(ui, "快速入门", false).clicked() {
+                    app.settings_search.clear();
+                    app.active_section = SettingsSection::Input;
+                    app.reset_section_scroll = true;
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("show_input_quick_start"), true));
+                    *close = true;
+                }
+                if controls::menu_item_button(ui, "恢复本页推荐", false).clicked() {
+                    reset_active_page_defaults(app);
+                    *close = true;
+                }
                 if controls::menu_item_button(ui, OPEN_CFG_CN, false).clicked() {
                     app.open_config_dir();
                     *close = true;
@@ -644,14 +677,10 @@ fn settings_action_buttons(ui: &mut egui::Ui, app: &mut SettingsApp, is_dirty: b
                 }
             },
         );
-        if is_dirty {
-            if outline_button(ui, "放弃修改").clicked() {
+        if ui.add_enabled(is_dirty,button("放弃修改",ButtonKind::Secondary)).clicked() {
                 app.model = app.last_saved_model.clone();
                 app.status = "已撤销未保存更改。".to_string();
             }
-        } else {
-            ui.allocate_space(egui::vec2(SETTINGS_BUTTON_WIDTH, settings_row_height()));
-        }
         if ui.add_enabled(is_dirty, button(SAVE_CN, ButtonKind::Primary)).clicked() {
             let _ = app.save();
         }
@@ -727,7 +756,7 @@ fn settings_footer_ui(
     };
     let width = ui.available_width();
     let actions_width =
-        (2.0 * SETTINGS_BUTTON_WIDTH + 104.0 + 2.0 * ui.spacing().item_spacing.x + 4.0).min(width);
+        (2.0 * SETTINGS_BUTTON_WIDTH + 104.0 + 2.0 * ui.spacing().item_spacing.x + 20.0).min(width);
     let status_height = if palette.style == UiDesignStyle::TactileIndustrial {
         44.0
     } else {
@@ -776,68 +805,117 @@ fn settings_footer_ui(
     }
 }
 
-fn fluent_nav_header(ui: &mut egui::Ui) {
-    let palette = fluent_palette(ui);
-    ui.horizontal(|ui| {
-        let (mark, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-        ui.painter()
-            .rect_filled(mark, palette.control_radius, palette.accent);
-        if palette.style == pinyin_ime::ui_theme::UiDesignStyle::TactileIndustrial {
-            ui.painter().rect_stroke(
-                mark,
-                egui::Rounding::same(palette.control_radius),
-                Stroke::new(1.2_f32, palette.plate_border),
-            );
-        }
-        if palette.style == UiDesignStyle::LinearDark {
-            let painter = ui.painter();
-            painter.rect_filled(mark, 8.0, palette.primary_fill());
-            for dx in [-5.0, 5.0] {
-                painter.circle_filled(
-                    mark.center() + egui::vec2(dx, -3.0),
-                    1.6,
-                    palette.primary_text(),
+fn brand_mark(ui: &mut egui::Ui, size: f32) {
+    if let Some(icon) = pinyin_ime::ui_theme::brand_icon() {
+        let key = egui::Id::new("kaixin_brand_texture");
+        let texture = ui
+            .ctx()
+            .data(|store| store.get_temp::<egui::TextureHandle>(key))
+            .unwrap_or_else(|| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [icon.width as usize, icon.height as usize],
+                    &icon.rgba,
                 );
-            }
-            painter.add(egui::Shape::line(
-                (-6..=6)
-                    .map(|x| mark.center() + egui::vec2(x as f32, 6.0 - (x * x) as f32 * 0.08))
-                    .collect(),
-                Stroke::new(1.7_f32, palette.primary_text()),
-            ));
-        } else {
-            ui.painter().text(
-                mark.center(),
-                egui::Align2::CENTER_CENTER,
-                "开",
-                FontId::proportional(16.0),
-                palette.accent_text,
-            );
-        }
-        ui.vertical(|ui| {
-            ui.label(
-                RichText::new("开心输入法")
-                    .strong()
-                    .size(SETTINGS_FONT_BRAND_TITLE),
-            );
-            let sub = format!("v{}", env!("CARGO_PKG_VERSION"));
-            ui.label(RichText::new(sub).small().color(palette.muted));
-        });
+                let texture =
+                    ui.ctx()
+                        .load_texture("kaixin_brand", image, egui::TextureOptions::LINEAR);
+                ui.ctx()
+                    .data_mut(|store| store.insert_temp(key, texture.clone()));
+                texture
+            });
+        ui.image((texture.id(), egui::vec2(size, size)));
+    }
+}
+
+fn fluent_nav_header(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        brand_mark(ui, 30.0);
+        ui.label(
+            RichText::new("开心输入法")
+                .strong()
+                .size(SETTINGS_FONT_BRAND_TITLE),
+        )
+        .on_hover_text(format!("版本 {}", env!("CARGO_PKG_VERSION")));
     });
 }
 
-fn section_header(ui: &mut egui::Ui, app: &mut SettingsApp) {
+fn show_quick_start(ui: &mut egui::Ui, app: &mut SettingsApp) {
+    let key = egui::Id::new("show_input_quick_start");
+    if !ui.ctx().data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
+        return;
+    }
+    let p = fluent_palette(ui);
+    let mut finish = false;
+    egui::Frame::none()
+        .fill(p.surface_alt)
+        .rounding(p.card_radius)
+        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+        .inner_margin(14.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                brand_mark(ui, 32.0);
+                ui.label(RichText::new("欢迎使用开心输入法").strong().size(18.0));
+            });
+            ui.add_space(6.0);
+            ui.label("按 Win + 空格切换输入法。在编辑框中试试全拼和简拼。");
+            for (reading, phrase) in [("shurufa", "输入法"), ("nsmshhl", "你什么时候回来")]
+            {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(reading).monospace().color(p.accent));
+                    ui.label(phrase);
+                });
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.add(button("调整外观", ButtonKind::Primary)).clicked() {
+                    app.active_section = SettingsSection::Appearance;
+                    app.appearance_page = AppearanceSettingsPage::Layout;
+                    app.reset_section_scroll = true;
+                    finish = true;
+                }
+                if outline_button(ui, "查看快捷键").clicked() {
+                    app.active_section = SettingsSection::Hotkeys;
+                    app.reset_section_scroll = true;
+                    finish = true;
+                }
+                if outline_button(ui, "知道了").clicked() {
+                    finish = true;
+                }
+            });
+        });
+    if finish {
+        ui.ctx().data_mut(|d| d.insert_temp(key, false));
+        // A dismissed tip must not require saving or changing the user's settings.
+        if let Some(dir) = app.config_path.parent() {
+            let cache = dir.join("cache");
+            if std::fs::create_dir_all(&cache).is_ok() {
+                let _ = std::fs::File::create_new(cache.join("quick-start.seen"));
+            }
+        }
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(10.0);
+}
+
+fn section_header(ui: &mut egui::Ui, app: &mut SettingsApp) -> bool {
+    let mut trial = false;
     let palette = fluent_palette(ui);
     controls::header_frame(palette).show(ui, |ui| {
         ui.horizontal(|ui| {
             controls::page_title(ui, app.active_section, palette);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if outline_button(ui, "恢复本页推荐").clicked() {
+                if app.active_section == SettingsSection::Appearance {
+                    trial = outline_button(ui, "试用 10 秒")
+                        .on_hover_text("用真实候选窗口预览当前样式，不会保存设置。")
+                        .clicked();
+                } else if outline_button(ui, "恢复本页推荐").clicked() {
                     reset_active_page_defaults(app);
                 }
             });
         });
     });
+    trial
 }
 
 fn reset_active_page_defaults(app: &mut SettingsApp) {
@@ -869,13 +947,10 @@ fn reset_active_page_defaults(app: &mut SettingsApp) {
                 candidate_vertical_layout_variant,
                 candidate_horizontal_layout_variant
             ),
-            AppearanceSettingsPage::Theme => copy_fields!(
-                candidate_skin_file,
-                candidate_font_file,
-                candidate_material,
-                theme
-            ),
-            AppearanceSettingsPage::Advanced => {}
+            AppearanceSettingsPage::Theme => {
+                copy_fields!(candidate_skin_file, candidate_font_file, theme)
+            }
+            AppearanceSettingsPage::Advanced => copy_fields!(candidate_material),
         },
         SettingsSection::Lexicon => {
             for (tag, enabled) in &mut app.model.lexicon_tags {
@@ -1085,7 +1160,7 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry::new("输入模式","纯双拼、智能双拼与自由混输","双拼模式",SettingsSection::DoublePinyin),
     SettingsSearchEntry { tool_page:Some(ToolSettingsPage::Ocr), ..SettingsSearchEntry::new("识别语言","OCR 识别","繁体识别 英文识别 ocr.language",SettingsSection::Ocr) },
     SettingsSearchEntry { tool_page:Some(ToolSettingsPage::Screenshot), ..SettingsSearchEntry::new("截图方案","智能框选与当前窗口","截图预览 截图模式 jietu",SettingsSection::Screenshot) },
-    SettingsSearchEntry { lexicon_page:Some(LexiconSettingsPage::User), ..SettingsSearchEntry::new("自定义短语","快捷码","快捷短语 短语设置",SettingsSection::Learning) },
+    SettingsSearchEntry { lexicon_page:Some(LexiconSettingsPage::User), ..SettingsSearchEntry::new("自定义短语","快捷码","快捷短语 短语设置 导入 导出 备份 恢复 输入统计",SettingsSection::Learning) },
     SettingsSearchEntry { system_page:Some(SystemSettingsPage::Privacy), ..SettingsSearchEntry::new("永不学习","按应用停止学习","不想记住 不记录 关闭学习",SettingsSection::System) },
     SettingsSearchEntry {
         title: "手写查字",
@@ -2070,12 +2145,110 @@ pub(super) fn capsule_switch(ui: &mut egui::Ui, value: &mut bool) -> egui::Respo
     controls::switch(ui, "开关", value)
 }
 
+fn candidate_direction_control(
+    ui: &mut egui::Ui,
+    title: &str,
+    description: &str,
+    horizontal: &mut bool,
+) {
+    let mut spec = SettingSpec::new(title, description);
+    spec.control_width = 84.0 + pinyin_ime::ui_theme::active_layout_metrics().item_spacing_x;
+    setting_spec_row(ui, spec, |ui| {
+        for (value, label) in [(true, "横排"), (false, "竖排")] {
+            if ui
+                .add(compact_button(label, *horizontal == value))
+                .clicked()
+            {
+                *horizontal = value;
+            }
+        }
+    });
+}
+
+fn candidate_count_control(
+    ui: &mut egui::Ui,
+    title: &str,
+    description: &str,
+    value: &mut usize,
+    range: std::ops::RangeInclusive<usize>,
+) {
+    let mut spec = SettingSpec::new(title, description);
+    spec.control_width = 108.0 + 2.0 * pinyin_ime::ui_theme::active_layout_metrics().item_spacing_x;
+    setting_spec_row(ui, spec, |ui| {
+        let min = *range.start();
+        let max = *range.end();
+        if ui
+            .add_enabled(
+                *value > min,
+                egui::Button::new("−").min_size(egui::vec2(32.0, 28.0)),
+            )
+            .on_hover_text("减少一个候选")
+            .clicked()
+        {
+            *value = value.saturating_sub(1).max(min);
+        }
+        ui.add_sized(
+            [44.0, settings_row_height()],
+            egui::DragValue::new(value).range(range),
+        );
+        if ui
+            .add_enabled(
+                *value < max,
+                egui::Button::new("+").min_size(egui::vec2(32.0, 28.0)),
+            )
+            .on_hover_text("增加一个候选")
+            .clicked()
+        {
+            *value = (*value + 1).min(max);
+        }
+    });
+}
+
 fn setting_slider_usize(
     ui: &mut egui::Ui,
     title: &str,
     description: &str,
     value: &mut usize,
     range: std::ops::RangeInclusive<usize>,
+) {
+    setting_slider_with_format(ui, title, description, value, range, None);
+}
+
+fn candidate_radius_control(ui: &mut egui::Ui, title: &str, description: &str, value: &mut usize) {
+    setting_slider_with_format(
+        ui,
+        title,
+        description,
+        value,
+        0..=20,
+        Some(|number| {
+            if number == 0 {
+                "随皮肤".to_owned()
+            } else {
+                format!("{number} px")
+            }
+        }),
+    );
+}
+
+fn candidate_opacity_control(ui: &mut egui::Ui, title: &str, description: &str, value: &mut usize) {
+    setting_slider_with_format(
+        ui,
+        title,
+        description,
+        value,
+        90..=100,
+        Some(|number| format!("{number}%")),
+    );
+}
+
+fn setting_slider_with_format(
+    ui: &mut egui::Ui,
+    title: &str,
+    description: &str,
+    value: &mut usize,
+    range: std::ops::RangeInclusive<usize>,
+    format: Option<fn(usize) -> String>,
 ) {
     setting_row(ui, title, description, |ui| {
         let numeric_width = 80.0;
@@ -2084,10 +2257,25 @@ fn setting_slider_usize(
             - ui.spacing().item_spacing.x)
             .max(40.0);
         controls::slider(ui, value, range.clone(), track_width);
-        ui.add_sized(
-            [numeric_width, settings_row_height()],
-            egui::DragValue::new(value).range(range).speed(1.0),
-        );
+        let mut input = egui::DragValue::new(value).range(range).speed(1.0);
+        if let Some(format) = format {
+            input = input
+                .custom_formatter(move |number, _| format(number as usize))
+                .custom_parser(|input| {
+                    let input = input.trim();
+                    if input == "随皮肤" {
+                        Some(0.0)
+                    } else {
+                        input
+                            .trim_end_matches("px")
+                            .trim_end_matches('%')
+                            .trim()
+                            .parse()
+                            .ok()
+                    }
+                });
+        }
+        ui.add_sized([numeric_width, settings_row_height()], input);
     });
 }
 
@@ -2367,6 +2555,14 @@ fn sub_page_tabs<T: Copy + PartialEq>(
             controls::paint_segment(ui, slot, animation_id, rect, palette);
         }
     });
+    if palette.style == UiDesignStyle::LinearDark {
+        let y = ui.cursor().top() - 1.0;
+        ui.painter().hline(
+            ui.available_rect_before_wrap().x_range(),
+            y,
+            Stroke::new(1.0_f32, palette.border_subtle),
+        );
+    }
     *current != previous
 }
 
@@ -2375,9 +2571,9 @@ fn appearance_page_tabs(ui: &mut egui::Ui, app: &mut SettingsApp) {
         ui,
         &mut app.appearance_page,
         &[
-            (AppearanceSettingsPage::Layout, "布局与显示"),
+            (AppearanceSettingsPage::Layout, "候选栏"),
             (AppearanceSettingsPage::Theme, "字体与主题"),
-            (AppearanceSettingsPage::Advanced, "高级标记"),
+            (AppearanceSettingsPage::Advanced, "高级"),
         ],
     );
 }
@@ -2486,6 +2682,13 @@ fn input_experience_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 }
 
 fn candidate_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp, request_real_preview: &mut bool) {
+    if app.appearance_page == AppearanceSettingsPage::Theme {
+        ui.horizontal_wrapped(|ui| {
+            settings_density_picker(ui, app, 112.0);
+            settings_zoom_picker(ui, app, 100.0);
+            settings_theme_picker(ui, app, 144.0);
+        });
+    }
     if let Some(selected_style) = candidate_appearance_ui(
         ui,
         &mut app.model,
@@ -2518,6 +2721,7 @@ fn lexicon_page_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
                 user_lexicon_controls(ui, app)
             });
             custom_shortcuts_ui(ui, app);
+            lexicons::backup_statistics_ui(ui, app);
         }
         LexiconSettingsPage::Extensions => {
             section_panel(ui, "扩展词库", |ui| extension_lexicon_controls(ui, app))

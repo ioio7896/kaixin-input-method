@@ -28,17 +28,26 @@ constexpr UINT kOverlayApplySnapshotMessage = WM_APP + 0x31;
 constexpr UINT_PTR kCandidatePreviewTimerId = 0x4B585052u;  // "KXPR"
 constexpr UINT kCandidatePreviewDurationMs = 10000;
 
-bool CandidatePreviewRequested(bool* usePipe) {
+bool CandidatePreviewRequested(bool* usePipe, int* scene) {
   int count = 0;
   wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &count);
   if (!args) return false;
-  *usePipe = count == 2 && wcscmp(args[1], L"--candidate-preview-stdin") == 0;
+  if (count == 3 && wcscmp(args[1], L"--candidate-preview-stdin") == 0) {
+    if (wcscmp(args[2], L"--scene=0") == 0) *scene = 0;
+    else if (wcscmp(args[2], L"--scene=1") == 0) *scene = 1;
+    else if (wcscmp(args[2], L"--scene=2") == 0) *scene = 2;
+    else {
+      LocalFree(args);
+      return false;
+    }
+  }
+  *usePipe = (count == 2 || count == 3) && wcscmp(args[1], L"--candidate-preview-stdin") == 0;
   const bool requested = *usePipe || (count == 2 && wcscmp(args[1], L"--candidate-preview") == 0);
   LocalFree(args);
   return requested;
 }
 
-int RunCandidatePreview(bool usePipe) {
+int RunCandidatePreview(bool usePipe, int scene) {
   SrfUIStyle style = {};
   if (usePipe) {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
@@ -66,8 +75,16 @@ int RunCandidatePreview(bool usePipe) {
   POINT cursor = {};
   GetCursorPos(&cursor);
   RECT anchor = {cursor.x, cursor.y, cursor.x + 1, cursor.y + 24};
-  std::vector<std::wstring> items = {L"你好", L"拟好", L"你号", L"霓皓", L"尼浩",
-                                     L"你豪", L"逆号", L"泥淖", L"倪浩", L"妮好"};
+  const wchar_t* reading = scene == 1 ? L"nsmshhl" : scene == 2 ? L"hui'yi" : L"shi'jie";
+  std::vector<std::wstring> items;
+  if (scene == 1) {
+    items = {L"你什么时候回来", L"你什么时候", L"什么时候", L"你们", L"回来",
+             L"你是", L"那么", L"难受", L"女士", L"男生"};
+  } else if (scene == 2) {
+    items = {L"会议", L"回忆", L"汇亿", L"会意", L"回译", L"汇议", L"会医", L"惠宜", L"辉熠", L"慧怡"};
+  } else {
+    items = {L"世界", L"时节", L"视界", L"使节", L"十届", L"师姐", L"石阶", L"释解", L"诗界", L"拾阶"};
+  }
   items.resize(std::clamp(style.candidateHorizontal ? style.candidateHorizontalCount
                                                    : style.candidatePageSize, 3u, 10u));
   std::wstring selectedComment;
@@ -76,7 +93,7 @@ int RunCandidatePreview(bool usePipe) {
     if (!selectedComment.empty()) selectedComment += L"  ·  ";
     selectedComment += detail;
   };
-  if (style.showCandidateReading) appendSelectedDetail(L"ni hao");
+  if (style.showCandidateReading) appendSelectedDetail(reading);
   if (style.showCandidateSource) appendSelectedDetail(L"系统词");
   if (style.showCandidateScore) appendSelectedDetail(L"0.982");
   std::vector<std::wstring> comments(items.size());
@@ -91,7 +108,9 @@ int RunCandidatePreview(bool usePipe) {
   window.SetGameOverlay(false, false, nullptr);
   window.SetStyle(style);
   window.PrepareResources();
-  window.Show(L"ni hao", items, comments, labels, {}, {}, {0, 2}, 0, anchor, modeTags, false, false);
+  window.Show(style.inlinePreedit ? L"" : reading, items, comments, labels, {}, {},
+              {0, static_cast<UINT>((10 + items.size() - 1) / items.size())}, 0, anchor,
+              modeTags, false, false);
 
   const UINT_PTR timer =
       SetTimer(nullptr, kCandidatePreviewTimerId, kCandidatePreviewDurationMs, nullptr);
@@ -742,10 +761,11 @@ extern "C" void SrfTip_BackgroundWorkerRelease() {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   bool previewPipe = false;
-  if (CandidatePreviewRequested(&previewPipe)) {
+  int previewScene = 0;
+  if (CandidatePreviewRequested(&previewPipe, &previewScene)) {
     (void)SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const HRESULT previewCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const int previewResult = RunCandidatePreview(previewPipe);
+    const int previewResult = RunCandidatePreview(previewPipe, previewScene);
     ShutdownCandidateWindowRendering();
     if (SUCCEEDED(previewCom)) CoUninitialize();
     return previewResult;

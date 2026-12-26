@@ -2,6 +2,76 @@
 
 using namespace srf_tip_detail;
 
+namespace {
+// Fail closed in hosts without ACP coordinates. Never send simulated Backspace.
+LONG CollapsedCaret(TfEditCookie ec, ITfContext* context, ITfRange** out = nullptr) {
+  TF_SELECTION selection{};
+  ULONG fetched = 0;
+  if (!context || FAILED(context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) ||
+      fetched != 1 || !selection.range) return -1;
+  LONG start = -1, length = -1;
+  ITfRangeACP* acp = nullptr;
+  if (SUCCEEDED(selection.range->QueryInterface(IID_ITfRangeACP, reinterpret_cast<void**>(&acp))) && acp) {
+    if (FAILED(acp->GetExtent(&start, &length))) start = -1;
+    acp->Release();
+  }
+  if (length != 0) start = -1;
+  if (out && start >= 0) *out = selection.range;
+  else selection.range->Release();
+  return start;
+}
+}
+
+bool CSrfTip::CanReselect(UINT vk) const {
+  return vk == VK_BACK && m_config.undoCandidate && m_recentCandidate.tick &&
+      GetTickCount64() - m_recentCandidate.tick <= 3000 && (GetKeyState(VK_CONTROL) & 0x8000) &&
+      (GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+      !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+      m_imeOpen && !m_status.disabled && !m_compositionState.pComposition &&
+      m_compositionState.reading.empty() && !m_sensitiveInputActive &&
+      !ShouldSuppressLearningForPrivacy() && !IsGameHotkeyPassthroughActive() &&
+      FocusSnapshotMatches(m_recentCandidate.focus);
+}
+
+bool CSrfTip::ReselectCandidate(TfEditCookie ec, ITfContext* pic) {
+  RecentCandidate last = std::move(m_recentCandidate);
+  m_recentCandidate = {};
+  if (pic != m_pFocusContext || last.text.empty() || last.text.size() > 64) return false;
+  ITfRange* range = nullptr;
+  const LONG caret = CollapsedCaret(ec, pic, &range);
+  if (!range) return false;
+  const LONG length = static_cast<LONG>(last.text.size());
+  LONG moved = 0;
+  wchar_t text[64]{};
+  ULONG read = 0;
+  const bool matches = caret == last.caret &&
+      SUCCEEDED(range->ShiftStart(ec, -length, &moved, nullptr)) && moved == -length &&
+      SUCCEEDED(range->GetText(ec, 0, text, 64, &read)) && read == last.text.size() &&
+      last.text.compare(0, last.text.size(), text, read) == 0 && FocusSnapshotMatches(last.focus);
+  const HRESULT begin = matches ? EnsureComposition(ec, pic, range) : E_FAIL;
+  range->Release();
+  if (FAILED(begin)) return false;
+  m_compositionState.reading = std::move(last.reading);
+  m_compositionState.readingCursor = m_compositionState.reading.size();
+  // Never retry on a new range: the original committed text is still in place.
+  if (FAILED(SetCompositionDisplay(ec, m_compositionState.pComposition, BuildCompositionDisplay()))) {
+    FinishCompositionPreservingText(ec);
+    ReleaseCompositionState();
+    return false;
+  }
+  SrfTip_ResetLearningContext(m_lastLearnedCommitTick != 0);
+  m_lastLearnedCommitTick = 0;
+  m_shiftTapUsedWithOtherKey = true;
+  m_candidateView.candSel = 0;
+  m_candidateView.candPage = 0;
+  (void)ApplyCompositionDisplayAttribute(ec, pic);
+  (void)SetCompositionSelection(ec, pic);
+  RebuildContextModel();
+  SyncStatusModel();
+  if (RefreshCandidatesAsync()) UpdateCandidateWindow(ec);
+  return true;
+}
+
 CSrfTip::SrfPhraseComposeStateGuard::SrfPhraseComposeStateGuard(CSrfTip* tip)
     : tip_(tip),
       wasActive_(tip->m_compositionState.userPhraseComposeActive),
@@ -483,6 +553,18 @@ HRESULT CSrfTip::CommitCandidateResolved(TfEditCookie ec, ITfContext* requestCon
     hr = CommitDirectText(ec, m_compositionState.pCompositionContext, committed);
   } else if (m_pFocusContext) {
     hr = CommitDirectText(ec, m_pFocusContext, committed);
+  }
+  m_recentCandidate = {};
+  if (SUCCEEDED(hr) && pic && m_config.undoCandidate && transport == SrfCommitTransport::Tsf &&
+      !directNative && !translated && !commitReading && !finishUserPhraseByDirectInsert &&
+      !m_sensitiveInputActive && !ShouldSuppressLearningForPrivacy() &&
+      !IsGameHotkeyPassthroughActive() && !committedMeta.clipboardQuick &&
+      !reading.empty() && reading.size() <= 64 && !committed.empty() && committed.size() <= 64 &&
+      reading.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz'") == std::wstring::npos &&
+      !reading.starts_with(L"vv") && FocusSnapshotMatches(deliveryFocus)) {
+    const LONG caret = CollapsedCaret(ec, pic);
+    if (caret >= static_cast<LONG>(committed.size()))
+      m_recentCandidate = {deliveryFocus, reading, committed, caret, GetTickCount64()};
   }
   DebugLogPerfMs(L"CommitCandidate/text-write", textWriteStart);
 

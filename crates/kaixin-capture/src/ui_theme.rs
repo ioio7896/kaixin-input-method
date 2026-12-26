@@ -69,7 +69,7 @@ impl UiDesignStyle {
             Self::TactileIndustrial => "工业硬件风",
             Self::Win11Mica => "Win11 云母风",
             Self::MacosBento => "Apple Bento 便当盒",
-            Self::LinearDark => "Raycast 效率工具风（默认）",
+            Self::LinearDark => "极简紫白（默认）",
             Self::OrientalInk => "东方宣纸水墨",
         }
     }
@@ -79,7 +79,7 @@ impl UiDesignStyle {
             Self::TactileIndustrial => "工业硬件风",
             Self::Win11Mica => "Win11 云母",
             Self::MacosBento => "Apple Bento",
-            Self::LinearDark => "Raycast 紫",
+            Self::LinearDark => "紫白与石墨",
             Self::OrientalInk => "宣纸水墨",
         }
     }
@@ -89,7 +89,7 @@ impl UiDesignStyle {
             Self::TactileIndustrial => "Teenage Engineering 阳极铝面板 · 工业橙点缀 · 机械键帽质感",
             Self::Win11Mica => "Windows 11 云母暖灰侧栏 · 纯净分层卡片 · 胶囊高亮条",
             Self::MacosBento => "12px 大圆角便当盒网格 · 柔和高亮 · 苹果人机界面质感",
-            Self::LinearDark => "日夜双色 · 紫色高亮 · 紧凑工具布局",
+            Self::LinearDark => "日间紫白，夜间石墨，轻量分隔线",
             Self::OrientalInk => "温润宣纸米白 · 浓墨灰字 · 朱砂印章与玉石青东方美学",
         }
     }
@@ -108,7 +108,7 @@ impl UiDesignStyle {
         match self {
             Self::Win11Mica => 6.0,
             Self::MacosBento => 12.0,
-            Self::LinearDark => 9.0,
+            Self::LinearDark => 10.0,
             Self::OrientalInk => 4.0,
             Self::TactileIndustrial => 4.0,
         }
@@ -393,7 +393,11 @@ pub fn active_layout_density() -> UiLayoutDensity {
 }
 
 pub fn active_layout_metrics() -> UiLayoutMetrics {
-    active_layout_density().metrics()
+    let mut metrics = active_layout_density().metrics();
+    if active_design_style() == UiDesignStyle::LinearDark {
+        metrics.row_pad_y = (metrics.row_pad_y + 2.0).min(6.0);
+    }
+    metrics
 }
 
 pub fn set_active_layout_density(density: UiLayoutDensity) {
@@ -734,6 +738,32 @@ pub fn full_height_window_for_cursor(
     )
 }
 
+/// All companion windows share the same small brand mark. Decode once per process.
+pub fn brand_icon() -> Option<&'static egui::IconData> {
+    static ICON: std::sync::OnceLock<Option<egui::IconData>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        let image =
+            image::load_from_memory(include_bytes!("../../../assets/kaixin-input-icon.png"))
+                .ok()?
+                .resize_exact(80, 80, image::imageops::FilterType::Lanczos3)
+                .into_rgba8();
+        Some(egui::IconData {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        })
+    })
+    .as_ref()
+}
+
+pub fn tool_viewport() -> egui::ViewportBuilder {
+    let builder = egui::ViewportBuilder::default();
+    match brand_icon() {
+        Some(icon) => builder.with_icon(icon.clone()),
+        None => builder,
+    }
+}
+
 pub fn apply_window_placement(
     mut viewport: egui::ViewportBuilder,
     placement: WindowPlacement,
@@ -793,7 +823,11 @@ impl UiPalette {
     // Separate solid action fills from the brighter accent used for text and icons.
     pub fn primary_fill(&self) -> Color32 {
         if self.style == UiDesignStyle::LinearDark {
-            Color32::from_rgb(103, 65, 220)
+            if self.dark_mode {
+                Color32::from_rgb(110, 82, 214)
+            } else {
+                Color32::from_rgb(96, 70, 200)
+            }
         } else {
             self.accent
         }
@@ -994,23 +1028,23 @@ impl UiPalette {
                 card_radius,
                 badge_radius,
                 border_width,
-                app_bg: Color32::from_rgb(247, 247, 251),
-                nav_bg: Color32::from_rgb(239, 237, 246),
-                command_bar: Color32::from_rgb(247, 247, 251),
+                app_bg: Color32::from_rgb(246, 247, 251),
+                nav_bg: Color32::from_rgb(246, 247, 251),
+                command_bar: Color32::from_rgb(255, 255, 255),
                 surface: Color32::from_rgb(255, 255, 255),
-                surface_alt: Color32::from_rgb(246, 245, 251),
-                control_bg: Color32::from_rgb(250, 249, 254),
-                control_hover: Color32::from_rgb(237, 232, 255),
-                nav_hover: Color32::from_rgb(228, 223, 248),
-                nav_selected: Color32::from_rgb(96, 66, 203),
-                border: Color32::from_rgb(201, 198, 217),
-                border_subtle: Color32::from_rgb(225, 222, 234),
-                text: Color32::from_rgb(32, 30, 46),
-                muted: Color32::from_rgb(96, 94, 114),
-                accent: Color32::from_rgb(91, 54, 196),
-                accent_hover: Color32::from_rgb(72, 37, 171),
-                accent_pressed: Color32::from_rgb(56, 29, 139),
-                accent_soft: Color32::from_rgb(234, 228, 255),
+                surface_alt: Color32::from_rgb(245, 244, 252),
+                control_bg: Color32::from_rgb(255, 255, 255),
+                control_hover: Color32::from_rgb(241, 238, 255),
+                nav_hover: Color32::from_rgb(241, 238, 255),
+                nav_selected: Color32::from_rgb(234, 229, 255),
+                border: Color32::from_rgb(216, 217, 229),
+                border_subtle: Color32::from_rgb(230, 231, 237),
+                text: Color32::from_rgb(32, 33, 42),
+                muted: Color32::from_rgb(104, 107, 120),
+                accent: Color32::from_rgb(85, 56, 188),
+                accent_hover: Color32::from_rgb(80, 54, 181),
+                accent_pressed: Color32::from_rgb(65, 41, 149),
+                accent_soft: Color32::from_rgb(234, 229, 255),
                 accent_text: Color32::from_rgb(255, 255, 255),
                 warning: Color32::from_rgb(137, 84, 0),
                 warning_soft: Color32::from_rgb(255, 243, 216),
@@ -1018,11 +1052,11 @@ impl UiPalette {
                 danger_soft: Color32::from_rgb(255, 232, 238),
                 success: Color32::from_rgb(18, 103, 78),
                 success_soft: Color32::from_rgb(226, 247, 237),
-                info_soft: Color32::from_rgb(236, 233, 255),
-                row_hover: Color32::from_rgb(241, 238, 253),
-                plate_bg: Color32::from_rgb(246, 244, 251),
-                plate_text: Color32::from_rgb(32, 30, 46),
-                plate_border: Color32::from_rgb(201, 198, 217),
+                info_soft: Color32::from_rgb(241, 238, 255),
+                row_hover: Color32::from_rgb(247, 246, 253),
+                plate_bg: Color32::from_rgb(246, 247, 251),
+                plate_text: Color32::from_rgb(32, 33, 42),
+                plate_border: Color32::from_rgb(216, 217, 229),
                 bevel_highlight: Color32::from_white_alpha(36),
                 bevel_shadow: Color32::from_black_alpha(64),
                 shadow_color: Color32::from_black_alpha(24),
@@ -1034,35 +1068,35 @@ impl UiPalette {
                 card_radius,
                 badge_radius,
                 border_width,
-                app_bg: Color32::from_rgb(20, 20, 28),
-                nav_bg: Color32::from_rgb(28, 28, 39),
-                command_bar: Color32::from_rgb(25, 25, 34),
-                surface: Color32::from_rgb(31, 31, 41),
-                surface_alt: Color32::from_rgb(38, 38, 50),
-                control_bg: Color32::from_rgb(45, 45, 59),
-                control_hover: Color32::from_rgb(57, 56, 75),
-                nav_hover: Color32::from_rgb(48, 46, 66),
-                nav_selected: Color32::from_rgb(83, 57, 173),
-                border: Color32::from_rgb(81, 80, 97),
-                border_subtle: Color32::from_rgb(56, 56, 70),
-                text: Color32::from_rgb(245, 244, 251),
-                muted: Color32::from_rgb(182, 181, 199),
-                accent: Color32::from_rgb(197, 173, 255),
-                accent_hover: Color32::from_rgb(217, 201, 255),
-                accent_pressed: Color32::from_rgb(166, 138, 248),
-                accent_soft: Color32::from_rgb(59, 48, 92),
-                accent_text: Color32::from_rgb(25, 17, 43),
+                app_bg: Color32::from_rgb(23, 23, 28),
+                nav_bg: Color32::from_rgb(23, 23, 28),
+                command_bar: Color32::from_rgb(34, 34, 41),
+                surface: Color32::from_rgb(34, 34, 41),
+                surface_alt: Color32::from_rgb(43, 42, 52),
+                control_bg: Color32::from_rgb(41, 41, 48),
+                control_hover: Color32::from_rgb(52, 48, 71),
+                nav_hover: Color32::from_rgb(52, 48, 71),
+                nav_selected: Color32::from_rgb(65, 55, 102),
+                border: Color32::from_rgb(72, 72, 82),
+                border_subtle: Color32::from_rgb(55, 55, 64),
+                text: Color32::from_rgb(242, 242, 245),
+                muted: Color32::from_rgb(168, 169, 182),
+                accent: Color32::from_rgb(182, 168, 255),
+                accent_hover: Color32::from_rgb(202, 191, 255),
+                accent_pressed: Color32::from_rgb(163, 145, 255),
+                accent_soft: Color32::from_rgb(65, 55, 102),
+                accent_text: Color32::from_rgb(25, 19, 39),
                 warning: Color32::from_rgb(249, 194, 105),
                 warning_soft: Color32::from_rgb(72, 54, 34),
                 danger: Color32::from_rgb(255, 145, 158),
                 danger_soft: Color32::from_rgb(75, 37, 52),
                 success: Color32::from_rgb(100, 220, 178),
                 success_soft: Color32::from_rgb(23, 60, 54),
-                info_soft: Color32::from_rgb(50, 48, 82),
-                row_hover: Color32::from_rgb(43, 42, 60),
-                plate_bg: Color32::from_rgb(36, 36, 49),
-                plate_text: Color32::from_rgb(245, 244, 251),
-                plate_border: Color32::from_rgb(81, 80, 97),
+                info_soft: Color32::from_rgb(52, 48, 71),
+                row_hover: Color32::from_rgb(43, 41, 57),
+                plate_bg: Color32::from_rgb(34, 34, 41),
+                plate_text: Color32::from_rgb(242, 242, 245),
+                plate_border: Color32::from_rgb(72, 72, 82),
                 bevel_highlight: Color32::from_white_alpha(36),
                 bevel_shadow: Color32::from_black_alpha(64),
                 shadow_color: Color32::from_black_alpha(72),
@@ -1356,7 +1390,13 @@ pub fn apply_tool_style(ctx: &egui::Context) {
             style.spacing.interact_size.y = CONTROL_HEIGHT;
             style
                 .text_styles
-                .insert(TextStyle::Body, FontId::proportional(15.0));
+                .insert(TextStyle::Heading, FontId::proportional(22.0));
+            style
+                .text_styles
+                .insert(TextStyle::Small, FontId::proportional(13.0));
+            style
+                .text_styles
+                .insert(TextStyle::Body, FontId::proportional(14.0));
             style
                 .text_styles
                 .insert(TextStyle::Button, FontId::proportional(14.0));

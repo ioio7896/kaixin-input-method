@@ -50,7 +50,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
+            pinyin-ime/target
           key: ${{ runner.os }}-cargo-perf-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-perf-
@@ -63,7 +63,7 @@ jobs:
 
       - name: Build performance benchmark tool
         run: |
-          cargo build --release --bin performance_benchmark --features dev-tools
+          cargo build --locked --release -p pinyin-ime --bin performance_benchmark --features dev-tools
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         shell: pwsh
 
@@ -78,7 +78,7 @@ jobs:
           $jsonPath = "perf_results/benchmark_${timestamp}.json"
           $htmlPath = "perf_results/benchmark_${timestamp}.html"
 
-          & target\release\performance_benchmark.exe `
+          & .\pinyin-ime\target\release\performance_benchmark.exe `
             --mode $mode `
             --iterations 1000 `
             --threads 4 `
@@ -98,14 +98,25 @@ jobs:
           Write-Host "HTML report: $htmlPath"
         shell: pwsh
 
-      - name: Run existing input_perf benchmarks
-        run: |
-          cargo run --release --bin input_perf --features dev-tools -- `
-            --mode plain `
-            --iterations 3 `
-            --workload-size 500 `
-            --json perf_results/input_perf.json
+      - name: Check datasets, candidate quality and latency for every input
         shell: pwsh
+        run: |
+          python -B -m unittest discover -s scripts -p test_input_benchmark_report.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p pinyin-ime --features dev-tools --bin input_eval --bin input_perf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($kind in @("full","interactive")) {
+            $extra = @()
+            if ($kind -eq "interactive") { $extra = @("--interactive") }
+            & .\pinyin-ime\target\release\input_eval.exe --cases tests/guide_cases.sqlite --min-top1 100 @extra
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & .\pinyin-ime\target\release\input_eval.exe --cases tests/input_cases.sqlite --min-top1 98 --min-top3 99.5 --json "perf_results/quality_$kind.json" @extra
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $extra = @("--max-p99-us","40000")
+            if ($kind -eq "interactive") { $extra = @("--incremental","--max-p99-us","10000") }
+            & .\pinyin-ime\target\release\input_perf.exe --cases tests/input_cases.sqlite --all-cases --iterations 1 --warmup 0 --json "perf_results/$kind.jsonl" @extra
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Upload performance reports
         uses: actions/upload-artifact@v4
@@ -117,10 +128,9 @@ jobs:
 
       - name: Check performance regression
         run: |
-          $jsonFiles = Get-ChildItem -Path perf_results -Filter "*.json" | Sort-Object LastWriteTime -Descending
+          $jsonFiles = Get-ChildItem -Path perf_results -Filter "benchmark_*.json" | Sort-Object LastWriteTime -Descending
           if ($jsonFiles.Count -eq 0) {
-            Write-Warning "No performance results found"
-            exit 0
+            throw "No performance results found"
           }
 
           $latestJson = $jsonFiles[0].FullName
@@ -184,12 +194,12 @@ jobs:
 
       - name: Run lookup boundary condition tests
         run: |
-          cargo test --package kaixin-core --lib core::lookup_tests -- --nocapture
+          cargo test --locked --package kaixin-core --release --lib core::lookup::tests:: -- --nocapture --test-threads=1
         shell: pwsh
 
       - name: Run all core performance tests
         run: |
-          cargo test --package kaixin-core --release -- --nocapture --test-threads=1
+          cargo test --locked --package kaixin-core --package kaixin-pinyin --release -- --nocapture --test-threads=1
         shell: pwsh
 
   performance-comparison:
@@ -211,9 +221,9 @@ jobs:
 
       - name: Build and run PR benchmark
         run: |
-          cargo build --release --bin performance_benchmark --features dev-tools
+          cargo build --locked --release -p pinyin-ime --bin performance_benchmark --features dev-tools
           New-Item -ItemType Directory -Force -Path pr_perf | Out-Null
-          & target\release\performance_benchmark.exe `
+          & .\pinyin-ime\target\release\performance_benchmark.exe `
             --mode latency `
             --iterations 500 `
             --output-json pr_perf/pr_results.json
@@ -222,17 +232,21 @@ jobs:
       - name: Checkout base branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.base_ref }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base-source
 
       - name: Build and run base benchmark
+        working-directory: base-source
         run: |
-          cargo build --release --bin performance_benchmark --features dev-tools 2>$null
+          cargo run --locked --release -p kaixin-pinyin --bin bake_model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p pinyin-ime --bin performance_benchmark --features dev-tools 2>$null
           if ($LASTEXITCODE -eq 0) {
-            New-Item -ItemType Directory -Force -Path base_perf | Out-Null
-            & target\release\performance_benchmark.exe `
+            New-Item -ItemType Directory -Force -Path ../base_perf | Out-Null
+            & .\pinyin-ime\target\release\performance_benchmark.exe `
               --mode latency `
               --iterations 500 `
-              --output-json base_perf/base_results.json
+              --output-json ../base_perf/base_results.json
           } else {
             Write-Host "Base branch does not have performance_benchmark tool, skipping comparison"
           }

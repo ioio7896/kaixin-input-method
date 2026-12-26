@@ -110,6 +110,8 @@ struct SettingsApp {
     save_toast: Option<(String, Instant)>,
     last_saved_model: SettingsModel,
     confirm_close_with_unsaved_changes: bool,
+    dictionary_overview: Option<pinyin_ime::user_dict::DictionaryOverview>,
+    pending_restore: Option<pinyin_ime::user_dict::BackupEntry>,
     user_phrase_key: String,
     user_phrase_text: String,
     blocked_phrase_text: String,
@@ -206,6 +208,10 @@ impl Drop for SettingsApp {
 }
 
 enum UserDictTaskResult {
+    Overview(
+        &'static str,
+        Result<pinyin_ime::user_dict::DictionaryOverview, String>,
+    ),
     BlockPhrase {
         phrase: String,
         result: Result<bool, String>,
@@ -223,6 +229,13 @@ impl SettingsApp {
         let config_path = app_paths::config_ini_path()
             .unwrap_or_else(|| PathBuf::from(app_paths::CONFIG_FILE_NAME));
 
+        let show_intro = std::env::args().any(|a| a == "--welcome")
+            || (!std::env::args().any(|a| a == "--game-settings")
+                && config_path
+                    .parent()
+                    .is_some_and(|p| !p.join("cache/quick-start.seen").exists()));
+        cc.egui_ctx
+            .data_mut(|d| d.insert_temp(egui::Id::new("show_input_quick_start"), show_intro));
         let available_skins = discover_skin_previews();
         let available_chinese_fonts = fonts::installed_font_families();
         let recent_processes = recent_process_suggestions(32);
@@ -251,6 +264,8 @@ impl SettingsApp {
             save_toast: None,
             last_saved_model,
             confirm_close_with_unsaved_changes: false,
+            dictionary_overview: None,
+            pending_restore: None,
             user_phrase_key: String::new(),
             user_phrase_text: String::new(),
             blocked_phrase_text: String::new(),
@@ -741,11 +756,44 @@ impl SettingsApp {
         self.status = format!("正在加入永远不学：{phrase}");
     }
 
+    fn dictionary_action(
+        &mut self,
+        ctx: &egui::Context,
+        label: &'static str,
+        action: impl FnOnce() -> std::io::Result<pinyin_ime::user_dict::DictionaryOverview>
+            + Send
+            + 'static,
+    ) {
+        if self.user_dict_task_rx.is_some() {
+            return;
+        }
+        self.pending_restore = None;
+        let (sender, receiver) = mpsc::channel();
+        self.user_dict_task_rx = Some(receiver);
+        self.status = format!("正在{label}…");
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(UserDictTaskResult::Overview(
+                label,
+                action().map_err(|e| e.to_string()),
+            ));
+            ctx.request_repaint();
+        });
+    }
+
     fn poll_user_dict_task(&mut self) {
         let Some(rx) = self.user_dict_task_rx.take() else {
             return;
         };
         match rx.try_recv() {
+            Ok(UserDictTaskResult::Overview(label, result)) => match result {
+                Ok(data) => {
+                    self.dictionary_overview = Some(data);
+                    self.blocked_phrases_loaded = false;
+                    self.status = format!("{label}完成。");
+                }
+                Err(error) => self.status = format!("{label}失败，{error}"),
+            },
             Ok(UserDictTaskResult::BlockPhrase { phrase, result }) => match result {
                 Ok(true) => {
                     self.load_blocked_phrases(false);
@@ -806,6 +854,8 @@ impl SettingsApp {
             Ok(()) => {
                 self.blocked_phrases.clear();
                 self.blocked_phrases_loaded = true;
+                self.dictionary_overview = None;
+                self.pending_restore = None;
                 self.status = format!("已清空用户词库。{USER_DICT_RELOAD_HINT}");
             }
             Err(err) => self.status = format!("清空用户词库失败: {err}"),
@@ -1338,7 +1388,7 @@ fn candidate_preview_ini(model: &SettingsModel) -> String {
     snapshot.render()
 }
 
-fn launch_real_candidate_preview(model: &SettingsModel) -> Result<(), String> {
+fn launch_real_candidate_preview(model: &SettingsModel, scene: usize) -> Result<(), String> {
     let style = candidate_preview_ini(model);
     if style.len() > 65536 {
         return Err("预览样式数据过长".into());
@@ -1348,6 +1398,7 @@ fn launch_real_candidate_preview(model: &SettingsModel) -> Result<(), String> {
     let mut command = Command::new(&path);
     command
         .arg("--candidate-preview-stdin")
+        .arg(format!("--scene={scene}"))
         .stdin(std::process::Stdio::piped());
     if let Some(parent) = path.parent() {
         command.current_dir(parent);
@@ -2299,6 +2350,8 @@ fn candidate_settings_changed(before: &SettingsModel, after: &SettingsModel) -> 
         || before.candidate_horizontal_compact != after.candidate_horizontal_compact
         || before.candidate_font_size != after.candidate_font_size
         || before.candidate_opacity != after.candidate_opacity
+        || before.candidate_corner_radius != after.candidate_corner_radius
+        || before.candidate_shadow != after.candidate_shadow
         || before.candidate_reduce_motion != after.candidate_reduce_motion
         || before.candidate_font_weight != after.candidate_font_weight
         || before.candidate_selected_font_weight != after.candidate_selected_font_weight
@@ -2848,7 +2901,7 @@ pub(super) fn run() -> eframe::Result<()> {
     );
     let options = eframe::NativeOptions {
         viewport: pinyin_ime::ui_theme::apply_window_placement(
-            egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+            pinyin_ime::ui_theme::tool_viewport().with_title(WINDOW_TITLE),
             placement,
         ),
         centered: outer_bounds.is_none(),

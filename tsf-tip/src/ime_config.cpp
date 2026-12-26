@@ -729,7 +729,19 @@ void LoadStyle(const std::filesystem::path& path, SrfConfig& config) {
       config.style.candidateHorizontal ? explicitHorizontalLayout : explicitVerticalLayout;
   const UINT configuredFontSize = config.style.candidateFontSize;
   const std::wstring configuredFontFile = config.style.candidateFontFile;
+  const auto configuredMaterial = config.style.candidateMaterial;
   LoadSkinFileFromConfigDir(config, path.parent_path());
+  if (configuredMaterial != SrfCandidateMaterial::Auto) {
+    config.style.candidateMaterial = configuredMaterial;
+    config.style.skinWindowBgTo = CLR_INVALID;
+    config.style.skinHeaderBgTo = CLR_INVALID;
+  }
+  const UINT radius = std::min(
+      ParseUInt(ReadIniString(path, L"style", L"candidate_corner_radius", L"0"), 0u), 20u);
+  if (radius != 0) config.style.skinCornerRadius = static_cast<int>(radius);
+  if (!ParseBool(ReadIniString(path, L"style", L"candidate_shadow", L"1"), true)) {
+    config.style.skinShadowEnabled = false;
+  }
   // Candidate font controls are explicit user preferences; skins must not
   // override values saved by settings.
   config.style.candidateFontSize = configuredFontSize;
@@ -999,6 +1011,8 @@ void LoadCompatibility(const std::filesystem::path& path, SrfConfig& config) {
 }
 
 void LoadGeneral(const std::filesystem::path& path, SrfConfig& config) {
+  config.rememberAppMode = ParseBool(ReadIniString(path, L"general", L"remember_app_mode", L"0"), false);
+  config.undoCandidate = ParseBool(ReadIniString(path, L"input", L"undo_candidate", L"1"), true);
   config.globalAscii =
       ParseBool(ReadIniString(path, L"general", L"global_ascii", config.globalAscii ? L"1" : L"0"),
                 config.globalAscii);

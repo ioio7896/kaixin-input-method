@@ -38,6 +38,7 @@
   ],
   "directories": [
     "cache",
+    "user_dict.kxj.backups",
     "logs"
   ],
   "registry_subkeys": [

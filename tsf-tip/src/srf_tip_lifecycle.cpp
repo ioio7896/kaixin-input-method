@@ -271,6 +271,7 @@ STDMETHODIMP CSrfTip::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, DWORD dwFla
 void CSrfTip::EndInputSession(const wchar_t* reason, TfEditCookie ec, bool cancelComposition) {
   if (m_endingInputSession) return;
   m_endingInputSession = true;
+  m_recentCandidate = {};
   if (m_lastLearnedCommitTick) {
     m_lastLearnedCommitTick = 0;
     SrfTip_ResetLearningContext();
@@ -494,8 +495,11 @@ void CSrfTip::ApplyAppOptionsForFocusedContext(bool showNotification) {
       m_imeOpen = !options->asciiMode;
       usedAppOptions = true;
     }
-  } else if (m_config.globalAscii) {
+  }
+  if (!usedAppOptions && m_config.globalAscii) {
     m_imeOpen = !LoadGlobalAsciiState();
+  } else if (!usedAppOptions && CanRememberAppMode()) {
+    m_imeOpen = RememberedImeOpen();
   }
   if (prevImeOpen != m_imeOpen) {
     ApplyDefaultPunctuationForImeMode();

@@ -372,6 +372,9 @@ enum DictionaryWrite<'a> {
 
 struct UserDictPersistence {
     journal: Journal,
+    backups: PathBuf,
+    next_backup_check: std::time::Instant,
+    backup_failed: bool,
     updates: Vec<String>,
     checkpoint: bool,
 }
@@ -465,6 +468,9 @@ impl UserLexicon {
         lex.prune_for_memory();
         lex.persistence = Some(UserDictPersistence {
             journal,
+            backups: path.with_added_extension("backups"),
+            next_backup_check: std::time::Instant::now(),
+            backup_failed: false,
             updates: Vec::new(),
             checkpoint: false,
         });
@@ -2136,6 +2142,7 @@ impl UserLexicon {
         let Some(mut state) = self.persistence.take() else {
             return Ok(());
         };
+        let changed = state.checkpoint || !state.updates.is_empty();
         let result = if state.checkpoint || state.journal.needs_compaction() {
             state
                 .journal
@@ -2152,6 +2159,12 @@ impl UserLexicon {
         };
         if result.is_ok() {
             state.updates.clear();
+            if changed && std::time::Instant::now() >= state.next_backup_check {
+                // Never turn a backup failure into a failed learning transaction.
+                state.backup_failed = state.checkpoint_if_due(self).is_err();
+                state.next_backup_check = std::time::Instant::now()
+                    + std::time::Duration::from_secs(if state.backup_failed { 600 } else { 3600 });
+            }
         }
         self.persistence = Some(state);
         result
@@ -2473,6 +2486,10 @@ pub(crate) enum DictionaryRequest {
     Export,
     Preview(String),
     Import(String, UserDictImportMode),
+    Overview,
+    Backup,
+    Restore(BackupEntry),
+    ResetCounters,
 }
 
 impl DictionaryRequest {
@@ -2485,6 +2502,9 @@ impl DictionaryRequest {
                 | Self::ListBlocked(_)
                 | Self::Export
                 | Self::Preview(_)
+                | Self::Overview
+                | Self::Backup
+                | Self::ResetCounters
         )
     }
 }
@@ -2822,8 +2842,51 @@ impl UserLexicon {
                 }
                 bincode::serialize(&removed)
             }
+            Overview => bincode::serialize(&self.overview()?),
+            Backup => {
+                let state = self.backup_state()?;
+                state.save_backup(self, None)?;
+                bincode::serialize(&self.overview()?)
+            }
+            ResetCounters => {
+                reset_input_counts();
+                bincode::serialize(&self.overview()?)
+            }
+            Restore(entry) => {
+                let state = self.backup_state()?;
+                if !state.backup_list()?.contains(&entry) {
+                    return Err(io::Error::other("备份已变动，请刷新列表后重试"));
+                }
+                let path = state.backup_file(entry.slot);
+                let mut snapshot = None;
+                let mut count = 0;
+                let journal = Journal::open(&path, USER_JOURNAL_MAGIC, |record| {
+                    count += 1;
+                    if let DictionaryRecord::Checkpoint(data) = record {
+                        snapshot = Some(data);
+                    }
+                })?;
+                drop(journal);
+                let mut next = snapshot
+                    .filter(|_| count == 1)
+                    .ok_or_else(|| io::Error::other("备份不完整，未覆盖现有词库"))?;
+                rebuild_approx_index(&mut next);
+                next.prune_for_memory();
+                state.save_backup(self, Some(entry.slot))?;
+                self.replace_state(*next)?;
+                bincode::serialize(&self.overview()?)
+            }
             Clear => {
+                if let Some(state) = &self.persistence {
+                    for slot in 0..BACKUP_SLOTS {
+                        let path = state.backup_file(slot);
+                        if path.try_exists()? {
+                            std::fs::remove_file(path)?;
+                        }
+                    }
+                }
                 self.replace_state(UserLexicon::default())?;
+                reset_input_counts();
                 bincode::serialize(&())
             }
             Export => bincode::serialize(&self.serialize_snapshot()),
@@ -3913,3 +3976,5 @@ mod persistence_tests {
         fs::remove_file(path).unwrap();
     }
 }
+
+include!("user_dictionary_backup.rs");

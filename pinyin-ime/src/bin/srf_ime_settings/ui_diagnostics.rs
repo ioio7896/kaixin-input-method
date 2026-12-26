@@ -300,6 +300,11 @@ fn collect_latency_line(series: &mut BTreeMap<&'static str, Vec<f64>>, line: &st
         }
         if let Some(total_us) = metric_number_after(line, "total=") {
             push_latency_sample(series, "IPC 查询总计", total_us / 1000.0);
+            if line.contains(" batch=initial ") {
+                push_latency_sample(series, "首批候选返回", total_us / 1000.0);
+            } else if line.contains(" batch=full ") {
+                push_latency_sample(series, "完整候选返回", total_us / 1000.0);
+            }
         }
         if let Some(engine_us) = metric_number_after(line, "engine=") {
             push_latency_sample(series, "IPC 引擎内部", engine_us / 1000.0);

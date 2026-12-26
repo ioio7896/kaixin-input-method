@@ -14,8 +14,9 @@ struct Case {
 }
 
 fn parse_cases(path: &PathBuf) -> Vec<Case> {
-    let conn = rusqlite::Connection::open(path)
-        .unwrap_or_else(|err| panic!("open smoke cases {}: {err}", path.display()));
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap_or_else(|err| panic!("open smoke cases {}: {err}", path.display()));
     let mut stmt = conn
         .prepare(
             "SELECT case_id, input, expected
@@ -65,7 +66,7 @@ fn main() {
     let cases_path = env::args()
         .nth(1)
         .map(PathBuf::from)
-        .unwrap_or_else(|| repo.join("tests").join("input_cases.sqlite"));
+        .unwrap_or_else(|| repo.join("tests").join("guide_cases.sqlite"));
     let lexicon_dir = repo.join("lexicon");
     let mut engine = PinyinEngine::with_phrase_dir(Some(&lexicon_dir));
     engine.clear_user_lexicon_for_eval();

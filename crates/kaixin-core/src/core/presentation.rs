@@ -24,6 +24,35 @@ static REVIEWED_MISSPELLINGS: std::sync::LazyLock<HashSet<String>> =
 const UNSUPPORTED_SHORT_COMBINATION_PENALTY: f64 = 180.0;
 const FOUR_CHAR_ABBREV_PAGE_MIN_FREQ: u64 = MAX_LEXICON_FREQ * 40 / 100;
 
+// Move rows without cloning their strings. Leave fixed slots untouched.
+fn stable_partition_positions(
+    rows: &mut [RankedCandidate],
+    positions: &[usize],
+    tail: impl Fn(&RankedCandidate) -> bool,
+) {
+    let mut order = Vec::with_capacity(positions.len());
+    let mut back = Vec::new();
+    for (i, &pos) in positions.iter().enumerate() {
+        if tail(&rows[pos]) {
+            back.push(i)
+        } else {
+            order.push(i)
+        }
+    }
+    order.extend(back);
+    for start in 0..order.len() {
+        let mut current = start;
+        loop {
+            let from = std::mem::replace(&mut order[current], current);
+            if from == start {
+                break;
+            }
+            rows.swap(positions[current], positions[from]);
+            current = from;
+        }
+    }
+}
+
 impl PinyinEngine {
     // Decoder output is useful for composing new text, but matching three to
     // five syllables alone is not evidence that the result is a whole word.
@@ -89,14 +118,9 @@ impl PinyinEngine {
         }) {
             return;
         }
-        let mut rows = positions
-            .iter()
-            .map(|&index| ranked[index].clone())
-            .collect::<Vec<_>>();
-        rows.sort_by_key(|item| self.is_unsupported_short_combination(&item.phrase, &item.meta));
-        for (index, item) in positions.into_iter().zip(rows) {
-            ranked[index] = item;
-        }
+        stable_partition_positions(ranked, &positions, |item| {
+            self.is_unsupported_short_combination(&item.phrase, &item.meta)
+        });
     }
 
     fn prefer_complete_two_syllable_words(&self, key: &str, ranked: &mut [RankedCandidate]) {
@@ -136,14 +160,7 @@ impl PinyinEngine {
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        let mut rows = positions
-            .iter()
-            .map(|&index| ranked[index].clone())
-            .collect::<Vec<_>>();
-        rows.sort_by_key(|item| !exact.contains(&item.phrase));
-        for (index, row) in positions.into_iter().zip(rows) {
-            ranked[index] = row;
-        }
+        stable_partition_positions(ranked, &positions, |item| !exact.contains(&item.phrase));
     }
 
     // This is the only presentation exit for live and cached lookup routes.

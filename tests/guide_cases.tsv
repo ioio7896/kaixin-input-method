@@ -1,0 +1,9 @@
+# README demonstrations and related regressions
+doc-abbr	guide	shrf	输入法
+doc-sentence	guide	nsmshhl	你什么时候回来
+doc-tomorrow	guide	vv rq mingtian	@REGEX:^\d{4}年\d{1,2}月\d{1,2}日
+doc-hex	guide	vv hex 255	0xFF
+short-sentence	guide	nsmshl	你什么时候来
+plural-sentence	guide	nmsmshhl	你们什么时候回来
+time-sentence	guide	njtsmshhl	你今天什么时候回来
+mixed-company	guide	youxiangs	有限公司

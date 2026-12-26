@@ -784,7 +784,7 @@ HRESULT CSrfTip::SyncCompositionText(TfEditCookie ec, ITfContext* pic, bool refr
   return S_OK;
 }
 
-HRESULT CSrfTip::EnsureComposition(TfEditCookie ec, ITfContext* pic) {
+HRESULT CSrfTip::EnsureComposition(TfEditCookie ec, ITfContext* pic, ITfRange* existing) {
   if (!pic) return E_INVALIDARG;
 
   if (m_compositionState.pComposition) return S_OK;
@@ -808,7 +808,7 @@ HRESULT CSrfTip::EnsureComposition(TfEditCookie ec, ITfContext* pic) {
   }
 
   ITfRange* insertion = nullptr;
-  hr = GetInsertionRange(ec, pic, &insertion);
+  hr = existing ? existing->Clone(&insertion) : GetInsertionRange(ec, pic, &insertion);
   if (SUCCEEDED(hr) && insertion) {
     hr = contextComposition->StartComposition(ec, insertion,
                                               static_cast<ITfCompositionSink*>(m_pCompSink),

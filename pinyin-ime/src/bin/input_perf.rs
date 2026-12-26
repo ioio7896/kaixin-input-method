@@ -20,12 +20,14 @@ struct PerfArgs {
     cases_paths: Vec<PathBuf>,
     inline_inputs: Vec<String>,
     workload_size: usize,
+    all_cases: bool,
     warmup_rounds: usize,
     iterations: usize,
     max_p95_us: Option<u128>,
     max_p99_us: Option<u128>,
     slow_limit: usize,
     startup_warmup: bool,
+    stages: bool,
     incremental: bool,
     mode: BenchMode,
     threads: usize,
@@ -51,8 +53,9 @@ enum BenchMode {
 }
 
 fn parse_case_inputs(path: &Path) -> Vec<String> {
-    let conn = rusqlite::Connection::open(path)
-        .unwrap_or_else(|err| panic!("open perf cases {}: {err}", path.display()));
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap_or_else(|err| panic!("open perf cases {}: {err}", path.display()));
     let mut stmt = conn
         .prepare(
             "SELECT input
@@ -68,10 +71,21 @@ fn parse_case_inputs(path: &Path) -> Vec<String> {
 }
 
 fn default_inline_inputs() -> Vec<String> {
-    ["shuru", "nihao", "zhongguo", "bj", "ygd"]
-        .into_iter()
-        .map(str::to_string)
-        .collect()
+    [
+        "shuru",
+        "nihao",
+        "zhongguo",
+        "bj",
+        "ygd",
+        "nsmshhl",
+        "shrf",
+        "jiqixx",
+        "youxiangs",
+        "woxiangjintianwanshangqukandianying",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
 }
 
 fn parse_args() -> PerfArgs {
@@ -79,12 +93,14 @@ fn parse_args() -> PerfArgs {
     let mut cases_paths: Vec<PathBuf> = Vec::new();
     let mut inline_inputs = Vec::new();
     let mut workload_size = 300usize;
+    let mut all_cases = false;
     let mut warmup_rounds = 2usize;
     let mut iterations = 3usize;
     let mut max_p95_us = None;
     let mut max_p99_us = None;
     let mut slow_limit = 0usize;
     let mut startup_warmup = false;
+    let mut stages = false;
     let mut incremental = false;
     let mut mode = BenchMode::Plain;
     let mut threads = 4usize;
@@ -112,6 +128,7 @@ fn parse_args() -> PerfArgs {
                     }
                 }
             }
+            "--all-cases" => all_cases = true,
             "--workload-size" => {
                 workload_size = args
                     .next()
@@ -144,6 +161,7 @@ fn parse_args() -> PerfArgs {
                     .min(100);
             }
             "--startup-warmup" => startup_warmup = true,
+            "--stages" => stages = true,
             "--incremental" => incremental = true,
             "--mode" => {
                 mode = match args.next().as_deref() {
@@ -171,10 +189,10 @@ fn parse_args() -> PerfArgs {
             "--help" | "-h" => {
                 eprintln!(
                     "usage: input_perf [--cases cases.sqlite] [--input PINYIN]\n\
-                     options: --workload-size N --warmup N --iterations N --incremental\n\
+                     options: --all-cases (one pass per case in source order) --workload-size N --warmup N --iterations N --incremental\n\
                      modes: --mode cold-start|plain|post-feedback|post-commit|concurrent|e2e-pipe|e2e-direct\n\
                      concurrent: --threads N\n\
-                     diagnostics: --slow N --startup-warmup\n\
+                     diagnostics: --slow N --startup-warmup --stages (plain only)\n\
                      engine: --engine-profile runtime-hot-cold|full --lexicon DIR\n\
                      output: --json PATH (newline-delimited JSON metrics)\n\
                      optional gates: --max-p95-us US --max-p99-us US"
@@ -198,12 +216,14 @@ fn parse_args() -> PerfArgs {
         cases_paths,
         inline_inputs,
         workload_size,
+        all_cases,
         warmup_rounds,
         iterations,
         max_p95_us,
         max_p99_us,
         slow_limit,
         startup_warmup,
+        stages,
         incremental,
         mode,
         threads,
@@ -271,6 +291,9 @@ fn run_plain(args: &PerfArgs, workload: &[String], engine: &mut PinyinEngine) {
 
     let mut samples = Vec::with_capacity(workload.len() * args.iterations);
     let mut slow_samples: Vec<(Duration, String)> = Vec::new();
+    if args.stages {
+        pinyin_ime::core::begin_stage_timings();
+    }
     let run_started = Instant::now();
     let mut total_candidates = 0usize;
     for _ in 0..args.iterations {
@@ -305,6 +328,12 @@ fn run_plain(args: &PerfArgs, workload: &[String], engine: &mut PinyinEngine) {
         total_candidates,
         run_started.elapsed().as_millis()
     );
+    if args.stages {
+        for (stage, times) in pinyin_ime::core::take_stage_timings() {
+            let durations: Vec<_> = times.into_iter().map(Duration::from_micros).collect();
+            print_stats(None, stage, &durations);
+        }
+    }
     let (p95, p99) = print_stats(args.json_path.as_deref(), "plain", &samples);
     print_slow_samples(args, &slow_samples);
     gate_p95_p99(args, p95, p99);
@@ -781,10 +810,17 @@ fn main() {
     for path in &args.cases_paths {
         inputs.extend(parse_case_inputs(path));
     }
-    inputs.sort();
-    inputs.dedup();
-
-    let workload = build_workload(&inputs, args.workload_size, args.incremental);
+    let workload = if args.all_cases {
+        if args.incremental {
+            inputs.iter().flat_map(|key| input_prefixes(key)).collect()
+        } else {
+            inputs
+        }
+    } else {
+        inputs.sort();
+        inputs.dedup();
+        build_workload(&inputs, args.workload_size, args.incremental)
+    };
     if workload.is_empty() {
         eprintln!("no perf inputs found");
         std::process::exit(1);

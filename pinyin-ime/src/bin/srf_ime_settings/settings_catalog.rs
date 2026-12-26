@@ -161,11 +161,11 @@ settings! {
     LONG_LOOKUP_MIN_FIRST_BATCH_CANDIDATES: Tuning, long_lookup_min_first_batch_candidates, "engine.long_lookup_min_first_batch_candidates", "首批候选下限",
         "达到这个数量后才触发首屏截止；速度优先可设为 6。", "", setting_slider_usize, 1..=128;
     CANDIDATE_PAGE_SIZE: Layout, candidate_page_size, "style.candidate_page_size", "每页候选数",
-        "候选窗口单页显示的候选数量。", "候选数量 houxuan", setting_slider_usize, 3..=9;
-    CANDIDATE_HORIZONTAL: Layout, candidate_horizontal, "style.candidate_horizontal", "横向候选栏",
-        "开启后以横排卡片显示候选。", "hengpai shupai 横排 竖排", setting_toggle;
+        "候选窗口单页显示的候选数量。", "候选数量 houxuan", candidate_count_control, 3..=9;
+    CANDIDATE_HORIZONTAL: Layout, candidate_horizontal, "style.candidate_horizontal", "排列方式",
+        "选择候选词的排列方向。", "hengpai shupai 横排 竖排 横向候选栏", candidate_direction_control;
     CANDIDATE_HORIZONTAL_COUNT: Layout, candidate_horizontal_count, "style.candidate_horizontal_count", "横向候选数",
-        "横排模式下每页显示的候选数量。", "", setting_slider_usize, 3..=9;
+        "横排模式下每页显示的候选数量。", "每行候选数", candidate_count_control, 3..=9;
     CANDIDATE_HORIZONTAL_COMPACT: Layout, candidate_horizontal_compact, "style.candidate_horizontal_compact", "横排紧凑",
         "减少横排候选卡片间距。", "", setting_toggle;
     CANDIDATE_TOPMOST: Layout, candidate_topmost, "style.candidate_topmost", "候选窗置顶",
@@ -180,12 +180,16 @@ settings! {
         "拼音串显示在宿主输入框内部。", "", setting_toggle;
     ENHANCED_POSITION: Layout, enhanced_position, "style.enhanced_position", "增强候选窗定位",
         "优先跟随光标和编辑区域定位候选窗。", "", setting_toggle;
-    CANDIDATE_REDUCE_MOTION: Layout, candidate_reduce_motion, "style.candidate_reduce_motion", "减少动态效果",
+    CANDIDATE_CORNER_RADIUS: Layout, candidate_corner_radius, "style.candidate_corner_radius", "窗口圆角",
+        "设为 0 时跟随皮肤。", "圆角半径", candidate_radius_control;
+    CANDIDATE_SHADOW: Advanced, candidate_shadow, "style.candidate_shadow", "窗口阴影",
+        "沿用皮肤的阴影效果，游戏覆盖模式下自动关闭。", "投影", setting_toggle;
+    CANDIDATE_REDUCE_MOTION: Advanced, candidate_reduce_motion, "style.candidate_reduce_motion", "减少动态效果",
         "关闭候选窗出现、切换、悬停和翻页动画；系统关闭动画或启用高对比度时也会自动生效。", "", setting_toggle;
     CANDIDATE_FONT_SIZE: Theme, candidate_font_size, "style.candidate_font_size", "候选字号",
         "候选正文的显示字号。", "字太小 字太大 字体大小 字号 ziti zihao zitidaxiao", setting_slider_usize, 14..=28;
-    CANDIDATE_OPACITY: Theme, candidate_opacity, "style.candidate_opacity", "透明度",
-        "候选窗整体透明度。", "", setting_slider_usize, 90..=100;
+    CANDIDATE_OPACITY: Layout, candidate_opacity, "style.candidate_opacity", "透明度",
+        "数值越低，候选窗越透明。", "", candidate_opacity_control;
     CANDIDATE_FONT_WEIGHT: Theme, candidate_font_weight, "style.candidate_font_weight", "普通",
         "未选中候选的字重。", "", setting_slider_usize, 300..=700;
     CANDIDATE_SELECTED_FONT_WEIGHT: Theme, candidate_selected_font_weight, "style.candidate_selected_font_weight", "当前",
@@ -252,6 +256,10 @@ settings! {
         "开启后，按天数清理时也会处理置顶记录；清理天数为 0 时不按天数清理。", "", setting_toggle;
     DEFAULT_ASCII: Input, default_ascii, "input.default_ascii", "默认英文模式",
         "打开输入法时默认进入英文直输。", "默认英文 yingwen", setting_toggle;
+    REMEMBER_APP_MODE: Input, remember_app_mode, "general.remember_app_mode", "按应用记住中英文",
+        "仅在本机保存程序名和手动切换的模式。应用强制规则及全局英文模式优先，隐私和游戏模式除外。", "应用记忆 切换", setting_toggle;
+    UNDO_CANDIDATE: Input, undo_candidate, "input.undo_candidate", "撤销选词",
+        "上屏后 3 秒内按 Ctrl+Shift+退格，恢复刚才的拼音重新选词。仅支持可核对原文的普通编辑框。", "重选 撤销 纠错", setting_toggle;
     GLOBAL_ASCII: Input, global_ascii, "general.global_ascii", "全局英文模式",
         "中英状态在所有应用之间共享。", "", setting_toggle;
     CHINESE_HALFWIDTH: Input, chinese_halfwidth, "input.chinese_halfwidth", "中文拼音模式采用半角字符",
@@ -308,6 +316,8 @@ settings! {
         "关闭后优先显示普通候选或原始输入。", "首选纠错", setting_toggle;
     CORRECTION_PROTECT_ENGLISH: Input, correction.protect_english, "correction.protect_english", "英文及程序代码保护",
         "对已知英文单词、标识符和含特殊符号的输入抑制拼写纠错。", "代码保护", setting_toggle;
+    OCR_PREWARM: Ocr, ocr_prewarm, "ocr.prewarm", "框选时预热识别模型",
+        "默认等到开始识别才加载模型。开启后框选时提前加载，减少第一次识别的等待。", "模型 按需加载", setting_toggle;
     OCR_KEEP_ALIVE: Ocr, ocr_keep_alive, "ocr.keep_alive", "OCR 模型常驻",
         "开启后关闭 OCR 窗口会保留模型，后台空闲 5 分钟后自动退出。", "", setting_toggle;
     OCR_TRANSLATE_KEEP_WINDOW: Ocr, ocr_translate_keep_window, "tools.ocr_translate_keep_window", "截图翻译后保留 OCR 窗口",

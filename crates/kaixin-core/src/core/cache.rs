@@ -144,60 +144,11 @@ const DEFAULT_MEMORY_PRESSURE_THRESHOLD: usize = 80;
 const CACHE_TIER_HOT_ACCESS_THRESHOLD: u32 = 10;
 const CACHE_TIER_WARM_ACCESS_THRESHOLD: u32 = 3;
 
-struct UnifiedMemoryBudget {
-    total_budget_bytes: AtomicU64,
-    current_usage_bytes: AtomicU64,
-    last_adjustment: Mutex<Instant>,
-}
-
-impl UnifiedMemoryBudget {
-    fn new(budget_mb: usize) -> Self {
-        Self {
-            total_budget_bytes: AtomicU64::new((budget_mb * 1024 * 1024) as u64),
-            current_usage_bytes: AtomicU64::new(0),
-            last_adjustment: Mutex::new(Instant::now()),
-        }
-    }
-
-    fn total_budget(&self) -> usize {
-        self.total_budget_bytes.load(Ordering::Relaxed) as usize
-    }
-
-    fn current_usage(&self) -> usize {
-        self.current_usage_bytes.load(Ordering::Relaxed) as usize
-    }
-
-    fn add_usage(&self, bytes: usize) {
-        self.current_usage_bytes
-            .fetch_add(bytes as u64, Ordering::Relaxed);
-    }
-
-    fn sub_usage(&self, bytes: usize) {
-        self.current_usage_bytes
-            .fetch_sub(bytes as u64, Ordering::Relaxed);
-    }
-
-    fn adjust_budget(&self, new_budget_mb: usize) {
-        self.total_budget_bytes
-            .store((new_budget_mb * 1024 * 1024) as u64, Ordering::Relaxed);
-    }
-
-    fn usage_percent(&self) -> usize {
-        let total = self.total_budget();
-        if total == 0 {
-            return 0;
-        }
-        (self.current_usage() * 100) / total
-    }
-
-    fn should_reduce(&self, threshold_percent: usize) -> bool {
-        self.usage_percent() > threshold_percent
-    }
-}
+use crate::memory_budget::MemoryBudgetManager as UnifiedMemoryBudget;
 
 static UNIFIED_MEMORY_BUDGET: OnceLock<UnifiedMemoryBudget> = OnceLock::new();
 
-fn unified_memory_budget() -> &'static UnifiedMemoryBudget {
+pub(super) fn unified_memory_budget() -> &'static UnifiedMemoryBudget {
     UNIFIED_MEMORY_BUDGET.get_or_init(|| {
         let tuning = engine_tuning();
         UnifiedMemoryBudget::new(tuning.unified_memory_budget_mb)
@@ -1018,9 +969,10 @@ pub(super) fn adjust_cache_capacities_for_system_memory() {
 
                 let budget = unified_memory_budget();
                 if memory_load > tuning.memory_pressure_threshold_percent && available_mb < 1024 {
-                    budget.adjust_budget(adjusted_budget / 2);
+                    budget
+                        .adjust_budget((adjusted_budget / 2).min(tuning.unified_memory_budget_mb));
                 } else {
-                    budget.adjust_budget(adjusted_budget);
+                    budget.adjust_budget(adjusted_budget.min(tuning.unified_memory_budget_mb));
                 }
             }
         }
@@ -1129,6 +1081,7 @@ impl<K: LookupKey + Eq + std::hash::Hash + Clone> LookupCache<K> {
             return;
         }
         if pressure {
+            budget.record_shrink();
             let cold: Vec<_> = self
                 .map
                 .iter()
@@ -1276,6 +1229,19 @@ impl Default for RerankScoreCache {
     fn default() -> Self {
         Self::new(RERANK_SCORE_CACHE_CAPACITY)
     }
+}
+
+// Benchmarks collect only numeric stage times on their own caller thread.
+// Normal lookups use the existing diagnostic switch and never retain samples.
+type StageSamples = std::collections::BTreeMap<&'static str, Vec<u64>>;
+std::thread_local! {
+    static STAGE_TIMINGS: std::cell::RefCell<Option<StageSamples>> = const { std::cell::RefCell::new(None) };
+}
+pub fn begin_stage_timings() {
+    STAGE_TIMINGS.with(|slot| *slot.borrow_mut() = Some(StageSamples::default()));
+}
+pub fn take_stage_timings() -> std::collections::BTreeMap<&'static str, Vec<u64>> {
+    STAGE_TIMINGS.with(|slot| slot.borrow_mut().take().unwrap_or_default())
 }
 
 pub(super) struct LookupProfiler {
@@ -1550,12 +1516,17 @@ pub(super) fn is_final_lookup_cacheable(raw: &str, direct_input_shortcut: bool) 
 
 impl LookupProfiler {
     pub(super) fn maybe_start_with_request_id(input: &str, request_id: u64) -> Option<Self> {
-        if !perf_log_enabled() {
+        let collecting = STAGE_TIMINGS.with(|slot| slot.borrow().is_some());
+        if !collecting && !perf_log_enabled() {
             return None;
         }
         let now = Instant::now();
         Some(Self {
-            input: input.to_string(),
+            input: if collecting {
+                String::new()
+            } else {
+                input.to_string()
+            },
             request_id,
             started: now,
             last_mark: now,
@@ -1573,7 +1544,17 @@ impl LookupProfiler {
     pub(super) fn finish(mut self, candidate_count: usize) {
         self.mark("finish");
         let total = self.started.elapsed().as_micros();
-        if !should_log_lookup_profile(total, &self.marks) {
+        if STAGE_TIMINGS.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some(samples) = slot.as_mut() {
+                for &(stage, micros) in &self.marks {
+                    samples.entry(stage).or_default().push(micros as u64);
+                }
+                return true;
+            }
+            false
+        }) || !should_log_lookup_profile(total, &self.marks)
+        {
             return;
         }
         let stages = self

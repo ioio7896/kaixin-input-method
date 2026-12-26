@@ -1,5 +1,15 @@
 # 开心输入法配置文件示例
-# 本文件展示所有可配置的缓存优化选项
+# 以下为可选设置。备份沿用系统账户加密。
+
+[general]
+remember_app_mode=0
+
+[input]
+undo_candidate=1
+
+[ocr]
+prewarm=0
+keep_alive=1
 
 [engine]
 # 统一内存预算（MB）

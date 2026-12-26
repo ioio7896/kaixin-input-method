@@ -29,7 +29,7 @@ TSF/辅助组件，以适配不同位数的宿主程序。
 
 ### 拼音输入
 
-在设置的「输入 → 拼写与纠错」中可选择关闭、轻度、标准或强力纠错。输入拼音或点选示例即可比较各档候选，试输入不会写入个人学习记录。设置搜索支持中文、拼音和首字母。可在「皮肤」中试用真实候选窗 10 秒，试用不会保存其他修改。
+在设置的「输入 → 拼写与纠错」中可选择关闭、轻度、标准或强力纠错。输入拼音或点选示例即可比较各档候选，试输入不会写入个人学习记录。设置搜索支持中文、拼音和首字母。可在「外观」中预览日常、长句、办公三种场景，点击「试用 10 秒」查看真实候选窗，试用不会保存其他修改。
 
 - 2026-10-07：同步安卓扩充的 78 个分类词库，为 Windows 新增 38,491 个词语/读音。覆盖购物物流、办公政务、社保法律、医疗育儿、教育出行、数码软件、制造能源、成语和长短语等。新增分类默认开启，可在词库设置中按中文名称独立开关；低频语料保留低权重。来源及各分类数量见 [分类扩充说明](../lexicon/windows-category-import-notice.md)。
 
@@ -130,6 +130,17 @@ kaixin-setup-ocr-<version>-<timestamp>.exe
 
 ## 基本使用
 
+- 输入 nsmshhl 可尝试连续简拼“你什么时候回来”。拼音中可以混用全拼和首字母。
+- 打开“按应用记住中英文”后，按程序名在本机记住切换结果。此选项默认关闭，显式应用规则优先。开启全局中英文同步后，按应用记忆暂停。不同目录下的同名程序会共用状态。
+- 选词后 3 秒内按 Ctrl+Shift+Backspace，可将刚上屏的候选恢复为待编辑拼音。如果焦点、光标或原文已变化，或应用不支持核对文本位置，就放弃撤销。设置中可以关闭此快捷键。
+- 自定义短语可从文本文件合并到编辑区。重复项自动去重，格式错误时保留原内容。检查后保存设置。导出文件是明文，请妥善保管。
+
+### 个人词库与统计
+
+个人词库有变更并落盘时会定期检查备份，首次创建后距上次备份至少 24 小时才再次自动保存。可在词库页手动备份，最多保留 3 份。恢复时先保存当前内容。备份依赖本机 Windows 账户，在其他电脑或账户上可能无法读取。清空个人词库时会一起清除备份。
+
+词库页的输入统计来自当前引擎进程中已处理的学习提交，计数器不记录原文。未触发学习的输入不计入，可手动清零，重启引擎后重新计数。
+
 | 操作 | 默认按键 |
 | --- | --- |
 | 输入拼音 | `a-z` |
@@ -217,6 +228,8 @@ kaixin-setup-ocr-<version>-<timestamp>.exe
 
 ## OCR 与截图
 
+OCR 版默认在需要识别文字时加载模型。可开启“框选时预热识别模型”以提前加载，模型常驻由另一开关控制。
+
 拖动框选时按住空格再松开鼠标，即使启用了松手立即完成也能临时进入标注。
 选区停留时点击“标注”或按 Ctrl+A 可绘制矩形、椭圆、直线、箭头、画笔、编号、文字和纯黑遮挡。
 点击色点或粗细按钮循环切换样式。文字工具先点击画面再输入，按 Enter 结束本段。
@@ -286,6 +299,7 @@ log_level=error
 | --- | --- | --- |
 | 配置 | `%LOCALAPPDATA%\kaixin\kaixin.ini` | 当前用户目录 ACL；内容为明文 |
 | IPC capability | `%LOCALAPPDATA%\kaixin\engine_capability.dat` | DPAPI + 文件 ACL |
+| 本地加密备份 | %LOCALAPPDATA%\kaixin\user_dict.kxj.backups | 滚动保留三份，清空词库时删除 |
 | 用户词库 | `%LOCALAPPDATA%\kaixin\user_dict.kxj` | AES-256-GCM 增量日志，密钥由 DPAPI 保护 |
 | 剪贴板历史 | `%LOCALAPPDATA%\kaixin\clipboard_store.kxj` | AES-256-GCM 增量日志，密钥由 DPAPI 保护 |
 | OCR 历史 | `%LOCALAPPDATA%\kaixin\ocr_history.sqlite` | 整库 DPAPI |
@@ -359,13 +373,13 @@ log_level=error
 - Inno Setup 6（生成安装包时）
 - 本地 RapidOCRLite 原生库及模型
 
-按项目约定跳过代码测试并生成正式发布包，运行以下命令。
+发布两个安装器时，默认执行代码测试和冒烟检查。
 
 ```powershell
-cargo xtask release --package-variants all --skip-tests
+cargo xtask release
 ```
 
-也可运行 `build_latest_installers.cmd --package-variants all --skip-tests`。发布入口使用上海时间生成版本号，
+也可运行 `build_latest_installers.cmd`。发布入口使用上海时间生成版本号，
 在 `dist/` 输出带 OCR 和不带 OCR 的管理员安装器和记录文件大小、SHA-256 的 `release-<版本>.json`，
 并将 `kaixin-source-<版本>.zip` 源码备份写入项目根目录。
 自动化调用前设置 `KX_BUILD_NO_PAUSE=1` 可关闭结束暂停。
@@ -402,7 +416,7 @@ cargo xtask build --dry-run
 
 ```powershell
 $env:KX_SIGN_CERT_SHA1 = '<certificate thumbprint>'
-cargo xtask release --skip-tests --sign-required
+cargo xtask release --sign-required
 ```
 
 也可通过 `KX_SIGN_PFX` 和相关密码环境变量使用 PFX；执行
@@ -420,34 +434,7 @@ dist/kaixin-package-ocr/
 
 ## 验证
 
-项目级验证：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-fast.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-full.ps1
-```
-
-Rust：
-
-```powershell
-cd pinyin-ime
-cargo check --all-targets
-cargo build --bin srf_ime_engine
-target\debug\srf_ime_engine.exe --install-health-check --probe nihao
-```
-
-性能与运行时检查：
-
-```powershell
-cd pinyin-ime
-cargo run --bin phrase_len_eval -- --limit 500
-```
-
-性能检查：
-
-```powershell
-cargo xtask build --no-inno --perf-smoke
-```
+在仓库根目录执行 cargo xtask verify all。只检查性能和候选排序可运行 cargo xtask build --no-inno --perf-smoke，详见[性能与质量指南](PERFORMANCE_GUIDE.md)。
 
 需要交互桌面的截图/WGC 测试在无桌面环境中会跳过。
 

@@ -23,6 +23,7 @@ struct EvalArgs {
     explain_case_id: Option<String>,
     explain_limit: usize,
     explain_all: bool,
+    interactive: bool,
     min_top1: Option<f64>,
     min_top3: Option<f64>,
     min_top9: Option<f64>,
@@ -30,8 +31,9 @@ struct EvalArgs {
 }
 
 fn parse_cases(path: &Path) -> Vec<Case> {
-    let conn = rusqlite::Connection::open(path)
-        .unwrap_or_else(|err| panic!("open eval cases {}: {err}", path.display()));
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap_or_else(|err| panic!("open eval cases {}: {err}", path.display()));
     let mut stmt = conn
         .prepare(
             "SELECT case_id, category, input, expected
@@ -80,6 +82,7 @@ fn parse_args(repo: &Path) -> EvalArgs {
     let mut explain_case_id = None;
     let mut explain_limit = 20usize;
     let mut explain_all = false;
+    let mut interactive = false;
     let mut min_top1 = None;
     let mut min_top3 = None;
     let mut min_top9 = None;
@@ -88,6 +91,7 @@ fn parse_args(repo: &Path) -> EvalArgs {
     let mut lexicon_dir = repo.join("lexicon");
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--interactive" => interactive = true,
             "--json" => json_path = args.next().map(PathBuf::from),
             "--engine-profile" => {
                 engine_profile =
@@ -99,7 +103,7 @@ fn parse_args(repo: &Path) -> EvalArgs {
                 cases_path = Some(repo.join("tests").join("mixed_pinyin_cases.sqlite"));
             }
             "--quality" => {
-                cases_path = Some(repo.join("tests").join("candidate_quality_cases.sqlite"));
+                cases_path = Some(repo.join("tests").join("input_cases.sqlite"));
             }
             "--cases" => {
                 if let Some(path) = args.next() {
@@ -129,7 +133,7 @@ fn parse_args(repo: &Path) -> EvalArgs {
             }
             "--help" | "-h" => {
                 eprintln!(
-                    "usage: input_eval [cases.sqlite] [--cases cases.sqlite] [--mixed] [--quality] [--explain case_id] [--explain-limit N] [--explain-all]\n\
+                    "usage: input_eval [cases.sqlite] [--cases cases.sqlite] [--mixed] [--quality] [--interactive] [--explain case_id] [--explain-limit N] [--explain-all]\n\
                      output: --json PATH\n\
                      optional gates: --min-top1 PCT --min-top3 PCT --min-top9 PCT\n\
                      engine: --engine-profile runtime-hot-cold|full --lexicon DIR\n\
@@ -150,6 +154,7 @@ fn parse_args(repo: &Path) -> EvalArgs {
         explain_case_id,
         explain_limit,
         explain_all,
+        interactive,
         min_top1,
         min_top3,
         min_top9,
@@ -341,8 +346,19 @@ fn main() {
     let mut category_stats = std::collections::BTreeMap::<String, CategoryStats>::new();
     let mut case_results = Vec::new();
     println!("case_id\tcategory\tinput\texpected\ttop1\ttop3_hit\ttop9_hit\tpreview");
+    let mut sequence = 0u64;
     for case in &cases {
-        let (candidates, _err) = engine.lookup_full(&case.input);
+        let (candidates, _err) = if args.interactive {
+            let mut answer = (Vec::new(), None);
+            for (i, c) in case.input.char_indices() {
+                sequence += 1;
+                answer =
+                    engine.lookup_full_with_request_id(&case.input[..i + c.len_utf8()], sequence);
+            }
+            answer
+        } else {
+            engine.lookup_full(&case.input)
+        };
         let top1 = candidates.first().map(|c| c.0.as_str()).unwrap_or("");
         let top1_hit = expected_matches(&case.expected, top1);
         let top3_hit = candidates
@@ -414,7 +430,7 @@ fn main() {
     }
 
     if let Some(path) = &args.json_path {
-        let report = serde_json::json!({ "schema_version": 1, "cases": cases.len(),
+        let report = serde_json::json!({ "schema_version": 1, "interactive":args.interactive, "cases": cases.len(),
             "top1_pct": top1_pct, "top3_pct": top3_pct, "top9_pct": top9_pct,
             "categories": category_stats, "results": case_results });
         std::fs::write(

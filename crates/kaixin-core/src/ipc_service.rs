@@ -800,6 +800,15 @@ fn process_async_learning_request(
 
     engine.set_input_client(client);
     engine.set_learning_mode(crate::runtime_config::snapshot().learning_mode);
+    let counts = match &request {
+        AsyncLearningRequest::Commit {
+            reading, committed, ..
+        } => Some((reading.chars().count(), committed.chars().count(), false)),
+        AsyncLearningRequest::Correction { raw, committed, .. } => {
+            Some((raw.chars().count(), committed.chars().count(), true))
+        }
+        AsyncLearningRequest::SelectionFeedback { .. } => None,
+    };
     let result = match request {
         AsyncLearningRequest::Commit {
             reading,
@@ -859,7 +868,11 @@ fn process_async_learning_request(
     result?;
     state
         .commit_learning()
-        .map_err(|error| ("srf_async_learning_failed", error))
+        .map_err(|error| ("srf_async_learning_failed", error))?;
+    if let Some((keys, len, correction)) = counts {
+        crate::user_dict::count_input(keys, len, correction);
+    }
+    Ok(())
 }
 
 fn shared_engine() -> &'static Mutex<SharedEngine> {
@@ -2811,12 +2824,13 @@ fn handle_lookup(
                 RuntimeLogLevel::Perf,
                 "srf_ipc_lookup",
                 format!(
-                    "request_id={} lookup_generation={} {} candidates={} first={} response_format={} response_bytes={} lexicon_state={} full_in_flight={} queue_wait={}us queue_p50={}us queue_p95={}us queue_p99={}us admitted={} coalesced={} superseded={} busy={} background_yields={} active_workers={} engine={}us lock_wait={}us init={}us serialize={}us total={}us session_id={} status=ok",
+                    "request_id={} lookup_generation={} {} candidates={} first={} batch={} response_format={} response_bytes={} lexicon_state={} full_in_flight={} queue_wait={}us queue_p50={}us queue_p95={}us queue_p99={}us admitted={} coalesced={} superseded={} busy={} background_yields={} active_workers={} engine={}us lock_wait={}us init={}us serialize={}us total={}us session_id={} status=ok",
                     request_id,
                     lookup_generation,
                     runtime_log::input_fingerprint(&reading),
                     count,
                     if first { 1 } else { 0 },
+                    if full_result { "full" } else { "initial" },
                     "compact",
                     payload.len(),
                     lexicon_state,

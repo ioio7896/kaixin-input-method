@@ -69,6 +69,9 @@ new setting is added or a default changes.
 | `ocr` | `profile` | `balanced` | `fast`, `balanced`, `accurate`; controls maximum OCR image edge | OCR window, prewarm |
 | `ocr` | `language` | `zh` | `zh`, `en`, `mixed`/`auto`; last OCR language, used for prewarm | OCR window, prewarm |
 | `ocr` | `provider` | `auto` | CPU only; legacy provider settings are ignored | OCR window, RapidOCRLite |
+| general | remember_app_mode | 0 | Remember Chinese or English mode per executable name | TSF |
+| input | undo_candidate | 1 | Allow verified candidate undo within three seconds | TSF |
+| ocr | prewarm | 0 | Start the OCR model when region selection begins | OCR |
 | `ocr` | `keep_alive` | `1` | boolean; keep the native RapidOCRLite worker resident while the OCR process runs | OCR |
 | `tools` | `settings_hotkey` | `off` | Windows hotkey or `off` | settings, tray |
 | `tools` | `handwrite_hotkey` | `off` | Windows hotkey or `off` | settings, tray |

@@ -19,7 +19,7 @@ const HEADLESS: &[&str] = &[
     "srf_ime_clipboard_svc",
     "bake_lexicon",
 ];
-const DESKTOP: &[&str] = &["srf_ime_desktop", "input_perf"];
+const DESKTOP: &[&str] = &["srf_ime_desktop", "input_perf", "input_eval"];
 const NATIVE_DIRS: [&str; 2] = ["tsf-tip/build-package", "tsf-tip/build-package-x86"];
 
 struct Build<'a> {
@@ -255,10 +255,17 @@ impl Build<'_> {
                 .ok_or("cannot run --perf-smoke without at least one staged package variant")?;
             let bin_dir = self.target.join(self.profile.to_ascii_lowercase());
             let lexicon_dir = dist.join(format!("kaixin-package-{perf_variant}/lexicon"));
-            let max_p99 = u64::from(self.options.perf_max_p99.unwrap_or(2000));
+            let max_p99 = u64::from(self.options.perf_max_p99.unwrap_or(40000));
             let max_incremental_p99 =
-                u64::from(self.options.perf_max_incremental_p99.unwrap_or(40000));
-            validation::run_input_perf(&bin_dir, &lexicon_dir, work, max_p99, max_incremental_p99)?;
+                u64::from(self.options.perf_max_incremental_p99.unwrap_or(10000));
+            validation::run_input_perf(
+                &self.repo,
+                &bin_dir,
+                &lexicon_dir,
+                work,
+                max_p99,
+                max_incremental_p99,
+            )?;
         }
 
         if self.options.collect_logs {

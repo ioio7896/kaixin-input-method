@@ -285,7 +285,8 @@ fn publish_release_files(
 
 fn is_source_backup_name(relative: &str) -> bool {
     let lower = relative.to_ascii_lowercase();
-    lower.starts_with("kaixin-source-") && lower.ends_with(".zip")
+    !lower.contains(['/', '\\'])
+        && (lower.ends_with(".zip") || lower.ends_with(".bundle") || lower.ends_with(".exe"))
 }
 
 #[cfg(test)]
@@ -356,5 +357,10 @@ mod tests {
         assert!(is_source_backup_name("KAIXIN-SOURCE-test.ZIP"));
         assert!(!is_source_backup_name("docs/kaixin-source-2026.zip"));
         assert!(!is_source_backup_name("VERSION"));
+        assert!(is_source_backup_name(
+            "kaixin-public-source-2026.1222.2133.zip"
+        ));
+        assert!(is_source_backup_name("kaixin-public.bundle"));
+        assert!(is_source_backup_name("kaixin-setup-ime.exe"));
     }
 }

@@ -670,43 +670,62 @@ pub fn test_staged_ocr(repo: &Path, stage: &Path, version: &str, work: &Path) ->
 }
 
 pub fn run_input_perf(
+    repo: &Path,
     bin_dir: &Path,
     lexicon_dir: &Path,
     work_dir: &Path,
     max_p99: u64,
     max_incremental_p99: u64,
 ) -> Result<()> {
-    let perf = bin_dir.join("input_perf.exe");
     let isolated = work_dir.join("input-perf-user");
-
-    let args_full = vec![
-        OsString::from("--lexicon"),
-        lexicon_dir.as_os_str().to_os_string(),
-        OsString::from("--workload-size"),
-        OsString::from("500"),
-        OsString::from("--warmup"),
-        OsString::from("2"),
-        OsString::from("--iterations"),
-        OsString::from("2"),
-        OsString::from("--max-p99-us"),
-        OsString::from(max_p99.to_string()),
-    ];
-    tools::run_command_checked(&perf, &args_full, bin_dir, Some(&isolated))?;
-
-    let args_inc = vec![
-        OsString::from("--lexicon"),
-        lexicon_dir.as_os_str().to_os_string(),
-        OsString::from("--workload-size"),
-        OsString::from("500"),
-        OsString::from("--incremental"),
-        OsString::from("--warmup"),
-        OsString::from("0"),
-        OsString::from("--iterations"),
-        OsString::from("1"),
-        OsString::from("--max-p99-us"),
-        OsString::from(max_incremental_p99.to_string()),
-    ];
-    tools::run_command_checked(&perf, &args_inc, bin_dir, Some(&isolated))
+    for (name, first, third) in [
+        ("guide_cases.sqlite", "100", "100"),
+        ("input_cases.sqlite", "98", "99.5"),
+    ] {
+        let cases = repo.join("tests").join(name);
+        if fs::metadata(&cases)?.len() == 0 {
+            return Err(format!("empty corpus: {name}").into());
+        }
+        let mut args = vec![
+            "--lexicon".into(),
+            lexicon_dir.as_os_str().to_os_string(),
+            "--cases".into(),
+            cases.into_os_string(),
+            "--min-top1".into(),
+            first.into(),
+            "--min-top3".into(),
+            third.into(),
+        ];
+        let eval = bin_dir.join("input_eval.exe");
+        tools::run_command_checked(&eval, &args, bin_dir, Some(&isolated))?;
+        args.push("--interactive".into());
+        tools::run_command_checked(&eval, &args, bin_dir, Some(&isolated))?;
+    }
+    for (incremental, limit) in [(false, max_p99), (true, max_incremental_p99)] {
+        let mut args = vec![
+            "--lexicon".into(),
+            lexicon_dir.as_os_str().to_os_string(),
+            "--cases".into(),
+            repo.join("tests/input_cases.sqlite").into_os_string(),
+            "--all-cases".into(),
+            "--warmup".into(),
+            "0".into(),
+            "--iterations".into(),
+            "1".into(),
+            "--max-p99-us".into(),
+            limit.to_string().into(),
+        ];
+        if incremental {
+            args.push("--incremental".into());
+        }
+        tools::run_command_checked(
+            &bin_dir.join("input_perf.exe"),
+            &args,
+            bin_dir,
+            Some(&isolated),
+        )?;
+    }
+    Ok(())
 }
 
 pub fn run_runtime_hot_cold_perf(

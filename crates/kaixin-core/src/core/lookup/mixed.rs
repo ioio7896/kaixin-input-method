@@ -68,67 +68,49 @@ impl PinyinEngine {
         // whole-key prefix score cannot see that compositional boundary and
         // used to prune the correct final syllable before word-graph decode.
         // Reward the strongest bounded suffix that is itself a lexicon key.
-        let lex_suffix_score = if !compositional_suffix || full_key.len() < 10 {
-            0.0
-        } else {
-            self.phrase_lexicon
-                .as_deref()
-                .map(|lex| {
-                    let min_start = full_key.len().saturating_sub(12);
-                    (min_start..full_key.len())
-                        .filter(|start| full_key.is_char_boundary(*start))
-                        .filter_map(|start| {
-                            let suffix = &full_key[start..];
-                            (suffix.len() >= 4 && suffix.len() < full_key.len())
-                                .then(|| lex.lookup_pinyin_hot(suffix))
-                                .flatten()
-                        })
-                        .map(|entries| {
-                            entries
+        // A suffix participates in both features. Read it once and only
+        // probe the left partition if the right side is a known word.
+        let mut lex_suffix_score = 0.0_f64;
+        let mut lex_partition_score = 0.0_f64;
+        if compositional_suffix && full_key.len() >= 10 {
+            if let Some(lex) = self.phrase_lexicon.as_deref() {
+                let min_start = full_key.len().saturating_sub(12);
+                for split in 1..=full_key.len() - 4 {
+                    if (split < 4 && split < min_start) || !full_key.is_char_boundary(split) {
+                        continue;
+                    }
+                    let Some(entries) = lex.lookup_pinyin_hot(&full_key[split..]) else {
+                        continue;
+                    };
+                    let mut right = 0.0_f64;
+                    for (rank, entry) in entries
+                        .iter()
+                        .filter(|entry| phrase_char_count(&entry.phrase) >= 2)
+                        .take(6)
+                        .enumerate()
+                    {
+                        let score = (entry.freq as f64 + 1.0).ln();
+                        right = right.max(score);
+                        if split >= min_start && rank < 4 {
+                            lex_suffix_score = lex_suffix_score.max(score);
+                        }
+                    }
+                    if split >= 4 && right > 0.0 {
+                        if let Some(left_entries) = lex.lookup_pinyin_hot(&full_key[..split]) {
+                            let left = left_entries
                                 .iter()
                                 .filter(|entry| phrase_char_count(&entry.phrase) >= 2)
-                                .take(4)
+                                .take(6)
                                 .map(|entry| (entry.freq as f64 + 1.0).ln())
-                                .fold(0.0_f64, f64::max)
-                        })
-                        .fold(0.0_f64, f64::max)
-                })
-                .unwrap_or(0.0)
-        };
-
-        // Prefer completions that turn the expanded key into two known words,
-        // such as `jisuanji` + `wangluo`. Looking only at the last word makes
-        // unrelated but frequent tails (`wuli`, `liang`, ...) dominate the
-        // global mixed beam.
-        let lex_partition_score = if !compositional_suffix || full_key.len() < 10 {
-            0.0
-        } else {
-            self.phrase_lexicon
-                .as_deref()
-                .map(|lex| {
-                    let phrase_key_score = |key: &str| {
-                        lex.lookup_pinyin_hot(key)
-                            .map(|entries| {
-                                entries
-                                    .iter()
-                                    .filter(|entry| phrase_char_count(&entry.phrase) >= 2)
-                                    .take(6)
-                                    .map(|entry| (entry.freq as f64 + 1.0).ln())
-                                    .fold(0.0_f64, f64::max)
-                            })
-                            .unwrap_or(0.0)
-                    };
-                    (4..full_key.len().saturating_sub(3))
-                        .filter(|split| full_key.is_char_boundary(*split))
-                        .filter_map(|split| {
-                            let left = phrase_key_score(&full_key[..split]);
-                            let right = phrase_key_score(&full_key[split..]);
-                            (left > 0.0 && right > 0.0).then_some(left + right)
-                        })
-                        .fold(0.0_f64, f64::max)
-                })
-                .unwrap_or(0.0)
-        };
+                                .fold(0.0_f64, f64::max);
+                            if left > 0.0 {
+                                lex_partition_score = lex_partition_score.max(left + right);
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         let dict_prior_score = self
             .dict
@@ -301,7 +283,9 @@ impl PinyinEngine {
         // One mixed beam asks for the same completed key from multiple parser
         // patterns and once again while materializing the next stage. Keep the
         // lexicon-heavy composition score local to this expansion.
-        let mut score_cache = HashMap::<String, f64>::new();
+        let mut score_cache = HashMap::<String, f64>::with_capacity(limit.min(64));
+        // Expansion runs on one decoder. Avoid taking its score lock twice per syllable.
+        let mut shared_scores = self.mixed_completion_score_cache.lock().ok();
         let mut completion_score = |leading: &str, syllable: &str| {
             let mut full_key = String::with_capacity(leading.len() + syllable.len());
             full_key.push_str(leading);
@@ -315,7 +299,7 @@ impl PinyinEngine {
                 now,
                 self.cache_epoch,
             );
-            if let Ok(mut cache) = self.mixed_completion_score_cache.lock() {
+            if let Some(cache) = shared_scores.as_mut() {
                 if let Some(score) = cache.get(&shared_cache_key) {
                     score_cache.insert(full_key, score);
                     return score;
@@ -327,7 +311,7 @@ impl PinyinEngine {
                 now,
                 compositional_suffix,
             );
-            if let Ok(mut cache) = self.mixed_completion_score_cache.lock() {
+            if let Some(cache) = shared_scores.as_mut() {
                 cache.insert(shared_cache_key, score);
             }
             score_cache.insert(full_key, score);

@@ -6,6 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const OCR_KEEP_ALIVE_ENV: &str = "KAIXIN_OCR_KEEP_ALIVE";
 
+pub fn ocr_prewarm_enabled() -> bool {
+    config_bool("ocr", "prewarm", false)
+}
+
 pub fn ocr_keep_alive_enabled() -> bool {
     env_bool(OCR_KEEP_ALIVE_ENV).unwrap_or_else(|| config_bool("ocr", "keep_alive", true))
 }

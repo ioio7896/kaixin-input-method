@@ -155,6 +155,23 @@ impl Journal {
         Ok(())
     }
 
+    /// Write a separate encrypted journal with a fresh key, atomically.
+    pub fn checkpoint_copy<T: Serialize>(
+        &self,
+        destination: &Path,
+        checkpoint: &T,
+    ) -> io::Result<()> {
+        if destination == self.path {
+            return Err(invalid("backup cannot replace the active journal"));
+        }
+        let (temp, _, _) = prepare_file(
+            destination,
+            self.magic,
+            Some(&|key| encode(key, self.magic, 0, checkpoint)),
+        )?;
+        publish_file(&temp, destination)
+    }
+
     pub fn replace<T: Serialize>(&mut self, checkpoint: &T) -> io::Result<()> {
         let (temp, key, end) = prepare_file(
             &self.path,

@@ -410,3 +410,57 @@ pub(super) fn extension_lexicon_controls(ui: &mut egui::Ui, app: &mut SettingsAp
         );
     });
 }
+
+pub(super) fn backup_statistics_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
+    use pinyin_ime::user_dict::{
+        backup_dictionary, clear_input_counts, dictionary_overview, restore_dictionary,
+    };
+    section_panel(ui, "词库备份与本地输入统计", |ui| {
+        ui.weak("词库变更时定期自动备份，保留最近 3 份。请在当前 Windows 账户下恢复。清空词库时会一起删除备份。");
+        if app.model.privacy_enabled {
+            ui.label("隐私模式下隐藏统计和备份操作。");
+            return;
+        }
+        ui.add_enabled_ui(app.user_dict_task_rx.is_none(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if outline_button(ui, "查看 / 刷新").clicked() { app.dictionary_action(ui.ctx(),"读取词库信息",dictionary_overview); }
+                if outline_button(ui, "立即备份").clicked() { app.dictionary_action(ui.ctx(),"备份词库",backup_dictionary); }
+                if outline_button(ui, "重置统计").clicked() { app.dictionary_action(ui.ctx(),"重置统计",clear_input_counts); }
+            });
+            if let Some(data) = &app.dictionary_overview {
+                let ratio = data.keys as f64 / data.characters.max(1) as f64;
+                ui.label(format!("已学词语 {} 个    本次提交 {} 次    上屏 {} 字    每字平均 {:.2} 个编码字符    纠错 {} 次",
+                    data.phrases,data.commits,data.characters,ratio,data.corrections));
+                ui.weak("只统计本次引擎收到的学习提交，计数不含输入原文，重启引擎后归零。");
+                if data.backup_failed { ui.colored_label(egui::Color32::from_rgb(206,116,43),"自动备份未完成，请检查磁盘空间和 Windows 账户权限后重试。"); }
+                if data.backups.is_empty() {ui.label("暂无备份。");}
+                for entry in &data.backups {
+                    let time = backup_time(entry.modified_ms);
+                    ui.horizontal_wrapped(|ui|{
+                        ui.label(format!("{}    {} KB",time,entry.bytes.div_ceil(1024)));
+                        if outline_button(ui,"恢复此版本").clicked() {app.pending_restore=Some(entry.clone());}
+                    });
+                }
+            }
+            if let Some(entry) = app.pending_restore.clone() {
+                ui.label(format!("确定恢复 {} 的备份吗？将先备份当前词库，备份失败时停止恢复。", backup_time(entry.modified_ms)));
+                ui.horizontal(|ui|{
+                    if danger_button(ui,"确认恢复").clicked() {
+                        app.dictionary_action(ui.ctx(),"恢复词库",move||restore_dictionary(entry));
+                    }
+                    if outline_button(ui,"取消").clicked() {app.pending_restore=None;}
+                });
+            }
+        });
+    });
+}
+
+fn backup_time(millis: u64) -> String {
+    chrono::DateTime::from_timestamp_millis(millis as i64)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|| "未知时间".to_string())
+}

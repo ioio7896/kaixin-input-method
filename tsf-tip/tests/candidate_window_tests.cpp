@@ -124,6 +124,27 @@ std::filesystem::path SkinsRoot() {
   return std::filesystem::path(u8"" __FILE__).parent_path().parent_path().parent_path() / "skins";
 }
 
+void TestCandidateAppearanceOverrides() {
+  SrfUIStyle style = {};
+  Check(LoadCandidatePreviewStyle(
+            "[style]\ncandidate_corner_radius=12\ncandidate_shadow=0\ncandidate_material=solid\n",
+            &style), "load appearance options from preview");
+  Check(style.skinCornerRadius == 12 && !style.skinShadowEnabled &&
+            style.candidateMaterial == SrfCandidateMaterial::Solid,
+        "explicit radius, material and disabled shadow survive loading the skin");
+  Check(LoadCandidatePreviewStyle("[style]\ncandidate_corner_radius=99\n", &style) &&
+            style.skinCornerRadius == 20,
+        "limit manually edited corner radius");
+  SrfUIStyle popup = style;
+  popup.inlinePreedit = !style.inlinePreedit;
+  Check(!CandidateWindowLayoutStyleEquals(style, popup), "inline preedit changes header geometry");
+  style.skinLoaded = true;
+  style.skinWindowBg = RGB(55, 66, 77);
+  style.themeMode = SrfThemeMode::Light;
+  Check(ResolveColors(style, SrfThemeMode::HighContrast).windowBg != style.skinWindowBg,
+        "system high contrast overrides skin and explicit theme");
+}
+
 void TestSkinContrast() {
   unsigned count = 0;
   Check(std::filesystem::is_directory(SkinsRoot()), "source skin directory exists");
@@ -712,7 +733,8 @@ int main(int argc, char** argv) {
   TestShadowHitTestAndPageNav();
   std::cout << "test: bundled skin contrast\n";
   try {
-    TestSkinContrast();
+    TestCandidateAppearanceOverrides();
+  TestSkinContrast();
   } catch (const std::exception& error) {
     std::cerr << "skin test exception: " << error.what() << '\n';
     return 1;

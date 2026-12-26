@@ -33,9 +33,7 @@ GDI+ 字体读取在普通调用中完成启动和关闭。候选窗共享的文
 
 `input_eval`、`phrase_len_eval`、`learning_replay_eval` 和 `input_perf` 默认使用 `--engine-profile runtime-hot-cold`，与服务共用热词库加冷词库的构造路径。完整词库对照使用 `--engine-profile full`。用 `--lexicon <目录>` 指定数据；评测开头打印配置、应用版本、冷词库状态和词库 SHA-256，便于比较相同数据的结果。
 
-`scripts/verify.ps1 -EvalLexiconDir <安装包词库目录>` 执行质量与性能门禁，并使用隔离的用户数据目录。未指定目录时使用项目词库，缺少预烘焙数据会先生成。评测程序按需启用 `dev-tools`，原生检查先构建所有测试目标，再分别执行 x64/x86 的 CTest。
-
-性能门禁默认 P99 不超过 40,000 微秒，可通过 `-PerfMaxP99Us` 调整。普通查询、候选反馈后的相同输入和下一个输入、提交后的下一个输入分别检查预算；旧学习方式的耗时只作为对照。学习回放的缺失候选只计一次，标志支持命名值和数值位掩码，未知标志会报错。
+使用 cargo xtask build --no-inno --perf-smoke 验证暂存包。完整查询 P99 门槛为 40 毫秒，逐键查询为 10 毫秒。两种模式使用同一份分类样例。详见[性能与质量指南](PERFORMANCE_GUIDE.md)。
 
 ## 引擎健康与恢复
 

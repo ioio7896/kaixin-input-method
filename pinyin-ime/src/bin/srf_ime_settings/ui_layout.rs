@@ -79,10 +79,18 @@ pub(super) fn responsive_settings_columns<T>(
 ) {
     let threshold = pinyin_ime::ui_theme::active_layout_metrics().two_column_threshold;
     if ui.available_width() >= threshold {
+        let spacing = ui.spacing().item_spacing.x;
+        if fluent_palette(ui).style == UiDesignStyle::LinearDark {
+            ui.spacing_mut().item_spacing.x = spacing.max(28.0);
+        }
         ui.columns(2, |columns| {
+            for column in columns.iter_mut() {
+                column.spacing_mut().item_spacing.x = spacing;
+            }
             columns[0].push_id((id, 0), |ui| first(ui, state));
             columns[1].push_id((id, 1), |ui| second(ui, state));
         });
+        ui.spacing_mut().item_spacing.x = spacing;
     } else {
         ui.push_id((id, 0), |ui| first(ui, state));
         ui.push_id((id, 1), |ui| second(ui, state));

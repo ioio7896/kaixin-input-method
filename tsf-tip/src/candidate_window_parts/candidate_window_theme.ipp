@@ -1,35 +1,35 @@
 // Candidate-window theme colors and contrast helpers.
 
 struct CandidateColors {
-  COLORREF windowBg = RGB(252, 250, 247);
+  COLORREF windowBg = RGB(255, 255, 255);
   COLORREF windowBgTo = CLR_INVALID;  // Gradient end color
-  COLORREF headerBg = RGB(243, 240, 235);
+  COLORREF headerBg = RGB(245, 244, 252);
   COLORREF headerBgTo = CLR_INVALID;  // Gradient end color
-  COLORREF border = RGB(214, 209, 201);
+  COLORREF border = RGB(216, 217, 229);
   COLORREF divider = CLR_INVALID;  // Divider line color
-  COLORREF itemBg = RGB(252, 250, 247);
-  COLORREF itemBorder = RGB(242, 239, 234);
-  COLORREF hoverBg = RGB(255, 241, 232);
+  COLORREF itemBg = RGB(255, 255, 255);
+  COLORREF itemBorder = RGB(255, 255, 255);
+  COLORREF hoverBg = RGB(241, 238, 255);
   COLORREF hoverText = CLR_INVALID;
-  COLORREF hoverBorder = RGB(233, 190, 167);
-  COLORREF selectedBg = RGB(255, 226, 208);
-  COLORREF selectedBorder = RGB(196, 58, 0);
-  COLORREF pressedBg = RGB(255, 212, 186);
-  COLORREF pressedBorder = RGB(219, 188, 169);
-  COLORREF text = RGB(24, 25, 26);
-  COLORREF mutedText = RGB(98, 95, 89);
-  COLORREF selectedText = RGB(24, 25, 26);
-  COLORREF selectedMutedText = RGB(85, 73, 65);
-  COLORREF selectedOutline = RGB(196, 58, 0);
-  COLORREF badgeBg = RGB(252, 250, 247);
-  COLORREF badgeBorder = RGB(242, 239, 234);
-  COLORREF badgeText = RGB(80, 74, 69);
-  COLORREF chipBg = RGB(252, 250, 247);
-  COLORREF chipBorder = RGB(229, 224, 216);
-  COLORREF chipText = RGB(98, 95, 89);
-  COLORREF chipActiveBg = RGB(255, 226, 208);
-  COLORREF chipActiveBorder = RGB(230, 201, 185);
-  COLORREF chipActiveText = RGB(85, 73, 65);
+  COLORREF hoverBorder = RGB(241, 238, 255);
+  COLORREF selectedBg = RGB(96, 70, 200);
+  COLORREF selectedBorder = RGB(96, 70, 200);
+  COLORREF pressedBg = RGB(81, 54, 174);
+  COLORREF pressedBorder = RGB(81, 54, 174);
+  COLORREF text = RGB(32, 33, 42);
+  COLORREF mutedText = RGB(104, 107, 120);
+  COLORREF selectedText = RGB(255, 255, 255);
+  COLORREF selectedMutedText = RGB(244, 241, 255);
+  COLORREF selectedOutline = RGB(96, 70, 200);
+  COLORREF badgeBg = RGB(255, 255, 255);
+  COLORREF badgeBorder = RGB(255, 255, 255);
+  COLORREF badgeText = RGB(104, 107, 120);
+  COLORREF chipBg = RGB(234, 229, 255);
+  COLORREF chipBorder = RGB(234, 229, 255);
+  COLORREF chipText = RGB(85, 56, 188);
+  COLORREF chipActiveBg = RGB(96, 70, 200);
+  COLORREF chipActiveBorder = RGB(96, 70, 200);
+  COLORREF chipActiveText = RGB(255, 255, 255);
   float borderOpacity = 0.86f;
   float dividerOpacity = 0.48f;
   float shadowOpacity = 0.08f;
@@ -124,36 +124,39 @@ COLORREF CandidateRowTextColor(COLORREF preferred, const CandidateColors& colors
 
 CandidateColors ResolveColors(const SrfUIStyle& style,
                               SrfThemeMode systemTheme = SrfThemeMode::Light) {
-  const auto theme = style.themeMode == SrfThemeMode::Auto ? systemTheme : style.themeMode;
+  const auto theme = style.themeMode == SrfThemeMode::Auto ||
+                             systemTheme == SrfThemeMode::HighContrast
+                         ? systemTheme
+                         : style.themeMode;
   CandidateColors colors = {};
   // Set divider defaults based on theme
   if (theme == SrfThemeMode::Dark) {
-    colors.windowBg = RGB(32, 34, 36);
-    colors.headerBg = RGB(43, 45, 48);
-    colors.border = RGB(87, 91, 96);
-    colors.divider = RGB(71, 74, 78);
-    colors.itemBg = RGB(41, 43, 45);
-    colors.itemBorder = RGB(71, 74, 78);
-    colors.hoverBg = RGB(57, 50, 47);
-    colors.hoverBorder = RGB(134, 103, 79);
-    colors.selectedBg = RGB(82, 42, 22);
-    colors.selectedBorder = RGB(255, 112, 38);
-    colors.pressedBg = RGB(105, 55, 29);
-    colors.pressedBorder = RGB(255, 166, 117);
-    colors.text = RGB(242, 240, 234);
-    colors.mutedText = RGB(193, 189, 181);
-    colors.selectedText = RGB(242, 240, 234);
-    colors.selectedMutedText = RGB(234, 213, 200);
-    colors.badgeBg = RGB(57, 59, 61);
-    colors.badgeBorder = RGB(98, 100, 103);
-    colors.badgeText = RGB(235, 231, 223);
-    colors.chipBg = RGB(57, 59, 61);
-    colors.chipBorder = RGB(98, 100, 103);
-    colors.chipText = RGB(235, 231, 223);
-    colors.chipActiveBg = RGB(82, 42, 22);
-    colors.chipActiveBorder = RGB(255, 112, 38);
-    colors.chipActiveText = RGB(255, 206, 174);
-    colors.selectedOutline = RGB(255, 112, 38);
+    colors.windowBg = RGB(34, 34, 41);
+    colors.headerBg = RGB(43, 42, 52);
+    colors.border = RGB(72, 72, 82);
+    colors.divider = RGB(55, 55, 64);
+    colors.itemBg = RGB(34, 34, 41);
+    colors.itemBorder = RGB(34, 34, 41);
+    colors.hoverBg = RGB(52, 48, 71);
+    colors.hoverBorder = RGB(52, 48, 71);
+    colors.selectedBg = RGB(110, 82, 214);
+    colors.selectedBorder = RGB(110, 82, 214);
+    colors.pressedBg = RGB(81, 54, 174);
+    colors.pressedBorder = RGB(81, 54, 174);
+    colors.text = RGB(242, 242, 245);
+    colors.mutedText = RGB(168, 169, 182);
+    colors.selectedText = RGB(255, 255, 255);
+    colors.selectedMutedText = RGB(244, 241, 255);
+    colors.badgeBg = RGB(34, 34, 41);
+    colors.badgeBorder = RGB(34, 34, 41);
+    colors.badgeText = RGB(168, 169, 182);
+    colors.chipBg = RGB(65, 55, 102);
+    colors.chipBorder = RGB(65, 55, 102);
+    colors.chipText = RGB(182, 168, 255);
+    colors.chipActiveBg = RGB(110, 82, 214);
+    colors.chipActiveBorder = RGB(110, 82, 214);
+    colors.chipActiveText = RGB(255, 255, 255);
+    colors.selectedOutline = RGB(110, 82, 214);
   } else if (theme == SrfThemeMode::HighContrast) {
     const COLORREF highlight = GetSysColor(COLOR_HIGHLIGHT);
     const COLORREF highlightText = GetSysColor(COLOR_HIGHLIGHTTEXT);
@@ -186,20 +189,21 @@ CandidateColors ResolveColors(const SrfUIStyle& style,
     colors.selectedOutline = RGB(255, 255, 255);
   } else {
     // Light: divider defaults
-    colors.divider = RGB(229, 224, 216);
+    colors.divider = RGB(230, 231, 237);
     colors.dividerOpacity = 0.20f;
-    colors.selectedOutline = RGB(196, 58, 0);
+    colors.selectedOutline = RGB(96, 70, 200);
   }
 
   // Apply material effects
+  if (theme == SrfThemeMode::HighContrast) return colors;
   const SrfCandidateMaterial material = style.candidateMaterial;
   if (material == SrfCandidateMaterial::Gradient) {
     if (theme == SrfThemeMode::Dark) {
       colors.windowBgTo = RGB(37, 39, 45);
       colors.headerBgTo = RGB(50, 54, 62);
     } else if (theme != SrfThemeMode::HighContrast) {
-      colors.windowBgTo = RGB(243, 240, 235);
-      colors.headerBgTo = RGB(229, 224, 216);
+      colors.windowBgTo = RGB(245, 244, 252);
+      colors.headerBgTo = RGB(234, 229, 255);
     }
   } else if (material == SrfCandidateMaterial::Mist) {
     colors.isMist = true;
@@ -211,10 +215,10 @@ CandidateColors ResolveColors(const SrfUIStyle& style,
       colors.headerBg = RGB(42, 45, 52);
       colors.headerBgTo = RGB(38, 40, 47);
     } else if (theme != SrfThemeMode::HighContrast) {
-      colors.windowBg = RGB(252, 250, 247);
-      colors.windowBgTo = RGB(243, 240, 235);
-      colors.headerBg = RGB(243, 240, 235);
-      colors.headerBgTo = RGB(229, 224, 216);
+      colors.windowBg = RGB(255, 255, 255);
+      colors.windowBgTo = RGB(245, 244, 252);
+      colors.headerBg = RGB(245, 244, 252);
+      colors.headerBgTo = RGB(234, 229, 255);
     }
   }
 

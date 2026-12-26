@@ -20,5 +20,23 @@ class BenchmarkContractTests(unittest.TestCase):
         self.assertTrue(all(sum(row[1] == group for row in rows) >= 50 for group in groups))
 
 
+    def test_published_case_databases_match_tsv(self):
+        import sqlite3
+        tests = Path(__file__).resolve().parents[1] / "tests"
+        for db, source, group in (
+            ("input_cases", "category_ranking_cases", None),
+            ("mixed_pinyin_cases", "category_ranking_cases", "mixed"),
+            ("guide_cases", "guide_cases", None),
+        ):
+            rows = read_rows(tests / (source + ".tsv"))
+            expected = [r for r in rows if not group or r[1] == group]
+            path = tests / (db + ".sqlite")
+            self.assertGreater(path.stat().st_size, 0)
+            conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            try:
+                self.assertEqual(conn.execute("SELECT case_id, category, input, expected FROM cases ORDER BY sort_order").fetchall(), expected)
+            finally:
+                conn.close()
+
 if __name__ == "__main__":
     unittest.main()

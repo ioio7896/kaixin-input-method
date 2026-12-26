@@ -422,7 +422,7 @@
     },
     "defaults": {
       "kTheme": "auto",
-      "kCandidateSkinFile": "raycast",
+      "kCandidateSkinFile": "raycast-light",
       "kCandidateMaterial": "auto",
       "kCandidateDensity": "standard",
       "kCandidateLayoutVariant": "compact",
@@ -1113,6 +1113,20 @@
     },
     {
       "section": "style",
+      "key": "candidate_corner_radius",
+      "default": "0",
+      "type": "integer",
+      "aliases": []
+    },
+    {
+      "section": "style",
+      "key": "candidate_shadow",
+      "default": "1",
+      "type": "bool",
+      "aliases": []
+    },
+    {
+      "section": "style",
       "key": "candidate_reduce_motion",
       "default": "0",
       "type": "bool",
@@ -1390,6 +1404,13 @@
       "default": "true"
     },
     {
+      "section": "general",
+      "key": "remember_app_mode",
+      "default": "0",
+      "type": "bool",
+      "aliases": []
+    },
+    {
       "section": "input",
       "key": "cn_en_hotkey",
       "type": "string",
@@ -1453,6 +1474,13 @@
       "default": "builtin"
     },
     {
+      "section": "input",
+      "key": "undo_candidate",
+      "default": "1",
+      "type": "bool",
+      "aliases": []
+    },
+    {
       "section": "ocr",
       "key": "profile",
       "type": "string",
@@ -1472,6 +1500,13 @@
       "type": "string",
       "aliases": [],
       "default": ""
+    },
+    {
+      "section": "ocr",
+      "key": "prewarm",
+      "default": "0",
+      "type": "bool",
+      "aliases": []
     },
     {
       "section": "privacy",

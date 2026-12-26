@@ -56,6 +56,13 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
     let config_version = read_config_version(config);
     let mut model = SettingsModel {
         default_ascii: read_bool(config, "input", "default_ascii", defaults.default_ascii),
+        remember_app_mode: read_bool(
+            config,
+            "general",
+            "remember_app_mode",
+            defaults.remember_app_mode,
+        ),
+        undo_candidate: read_bool(config, "input", "undo_candidate", defaults.undo_candidate),
         global_ascii: read_bool(config, "general", "global_ascii", defaults.global_ascii),
         default_full_shape: read_bool(
             config,
@@ -301,6 +308,19 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             defaults.candidate_opacity,
         )
         .clamp(90, 100),
+        candidate_corner_radius: read_usize(
+            config,
+            "style",
+            "candidate_corner_radius",
+            defaults.candidate_corner_radius,
+        )
+        .min(20),
+        candidate_shadow: read_bool(
+            config,
+            "style",
+            "candidate_shadow",
+            defaults.candidate_shadow,
+        ),
         candidate_reduce_motion: read_bool(
             config,
             "style",
@@ -593,6 +613,7 @@ fn model_from_canonical_config(config: &IniDoc) -> SettingsModel {
             &defaults.ocr_result_action,
         ),
         ocr_language: read_string(config, "ocr", "language", &defaults.ocr_language),
+        ocr_prewarm: read_bool(config, "ocr", "prewarm", defaults.ocr_prewarm),
         ocr_keep_alive: read_bool(config, "ocr", "keep_alive", defaults.ocr_keep_alive),
         ocr_profile: read_string(config, "ocr", "profile", &defaults.ocr_profile),
         ocr_translate_keep_window: read_bool(
@@ -880,6 +901,12 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
         "config_version",
         CURRENT_CONFIG_VERSION.to_string(),
     );
+    config.set(
+        "general",
+        "remember_app_mode",
+        bool_text(model.remember_app_mode),
+    );
+    config.set("input", "undo_candidate", bool_text(model.undo_candidate));
     config.set("general", "global_ascii", bool_text(model.global_ascii));
     config.set(
         "general",
@@ -1160,6 +1187,16 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
     );
     config.set(
         "style",
+        "candidate_corner_radius",
+        model.candidate_corner_radius.to_string(),
+    );
+    config.set(
+        "style",
+        "candidate_shadow",
+        bool_text(model.candidate_shadow),
+    );
+    config.set(
+        "style",
         "candidate_reduce_motion",
         bool_text(model.candidate_reduce_motion),
     );
@@ -1351,6 +1388,7 @@ pub(crate) fn apply_model_to_config(config: &mut IniDoc, model: &SettingsModel) 
     );
     config.set("tools", "ocr_result_action", model.ocr_result_action.trim());
     config.set("ocr", "language", model.ocr_language.trim());
+    config.set("ocr", "prewarm", bool_text(model.ocr_prewarm));
     config.set("ocr", "keep_alive", bool_text(model.ocr_keep_alive));
     config.set("ocr", "profile", model.ocr_profile.trim());
     config.set(
@@ -2002,6 +2040,15 @@ pub(crate) fn discover_skin_previews() -> Vec<SkinPreview> {
                 chip_bg: field("chip_bg", "#F1F5F9"),
                 chip_border: field("chip_border", "#E2E8F0"),
                 chip_text: field("chip_text", "#334155"),
+                corner_radius: number("corner_radius"),
+                row_corner_radius: number("row_corner_radius"),
+                shadow_enabled: value
+                    .get("shadow_enabled")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true),
+                outer_pad_x: number("outer_pad_x"),
+                item_pad_x: number("item_pad_x"),
+                label_gap: number("label_gap"),
                 outer_pad_y: number("outer_pad_y"),
                 header_pad_y: number("header_pad_y"),
                 header_gap: number("header_gap"),
@@ -3022,6 +3069,30 @@ mod halfwidth_tests {
                     && reloaded.symbol_fullwidth
                     && reloaded.number_fullwidth
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod input_preference_tests {
+    use super::*;
+
+    #[test]
+    fn app_mode_undo_and_ocr_prewarm_have_independent_roundtrips() {
+        let mut doc = parse_ini("");
+        let mut model = model_from_config(&doc);
+        assert!(!model.remember_app_mode);
+        assert!(model.undo_candidate);
+        assert!(!model.ocr_prewarm);
+        for (remember, undo, prewarm) in [(true, false, false), (false, true, true)] {
+            model.remember_app_mode = remember;
+            model.undo_candidate = undo;
+            model.ocr_prewarm = prewarm;
+            apply_model_to_config(&mut doc, &model);
+            let reloaded = model_from_config(&parse_ini(&rendered_config_for_model(&doc, &model)));
+            assert_eq!(reloaded.remember_app_mode, remember);
+            assert_eq!(reloaded.undo_candidate, undo);
+            assert_eq!(reloaded.ocr_prewarm, prewarm);
         }
     }
 }

@@ -439,6 +439,8 @@ struct SrfConfig {
   SrfScreenshotOptions screenshot = {};
   SrfCompatibilityOptions compatibility = {};
   bool globalAscii = false;
+  bool rememberAppMode = false;
+  bool undoCandidate = true;
   bool showNotifications = true;
   UINT showNotificationsTimeMs = 1200;
   std::vector<std::wstring> notificationKinds;

@@ -46,7 +46,7 @@ fn candidate_preview_colors(
 ) -> CandidatePreviewColors {
     let palette = fluent_palette(ui);
     let selected = selected_skin(model, skins);
-    if selected.is_some() {
+    if selected.is_some() && model.theme != "high_contrast" {
         return preview_colors_for_skin(palette, selected);
     }
     if model.theme == "high_contrast" {
@@ -80,35 +80,35 @@ fn candidate_preview_colors(
 pub(super) fn default_candidate_colors(dark: bool) -> CandidatePreviewColors {
     if dark {
         CandidatePreviewColors {
-            window: Color32::from_rgb(32, 34, 36),
-            header: Color32::from_rgb(43, 45, 48),
-            border: Color32::from_rgb(87, 91, 96),
-            divider: Color32::from_rgb(71, 74, 78),
-            selected: Color32::from_rgb(82, 42, 22),
-            selected_border: Color32::from_rgb(255, 112, 38),
-            text: Color32::from_rgb(242, 240, 234),
-            muted: Color32::from_rgb(193, 189, 181),
-            selected_text: Color32::from_rgb(242, 240, 234),
-            selected_muted: Color32::from_rgb(234, 213, 200),
-            chip: Color32::from_rgb(57, 59, 61),
-            chip_border: Color32::from_rgb(98, 100, 103),
-            chip_text: Color32::from_rgb(235, 231, 223),
+            window: Color32::from_rgb(34, 34, 41),
+            header: Color32::from_rgb(43, 42, 52),
+            border: Color32::from_rgb(72, 72, 82),
+            divider: Color32::from_rgb(55, 55, 64),
+            selected: Color32::from_rgb(110, 82, 214),
+            selected_border: Color32::from_rgb(110, 82, 214),
+            text: Color32::from_rgb(242, 242, 245),
+            muted: Color32::from_rgb(168, 169, 182),
+            selected_text: Color32::from_rgb(255, 255, 255),
+            selected_muted: Color32::from_rgb(244, 241, 255),
+            chip: Color32::from_rgb(65, 55, 102),
+            chip_border: Color32::from_rgb(65, 55, 102),
+            chip_text: Color32::from_rgb(182, 168, 255),
         }
     } else {
         CandidatePreviewColors {
-            window: Color32::from_rgb(252, 250, 247),
-            header: Color32::from_rgb(243, 240, 235),
-            border: Color32::from_rgb(214, 209, 201),
-            divider: Color32::from_rgb(229, 224, 216),
-            selected: Color32::from_rgb(255, 226, 208),
-            selected_border: Color32::from_rgb(196, 58, 0),
-            text: Color32::from_rgb(24, 25, 26),
-            muted: Color32::from_rgb(98, 95, 89),
-            selected_text: Color32::from_rgb(24, 25, 26),
-            selected_muted: Color32::from_rgb(85, 73, 65),
-            chip: Color32::from_rgb(252, 250, 247),
-            chip_border: Color32::from_rgb(229, 224, 216),
-            chip_text: Color32::from_rgb(98, 95, 89),
+            window: Color32::from_rgb(255, 255, 255),
+            header: Color32::from_rgb(245, 244, 252),
+            border: Color32::from_rgb(216, 217, 229),
+            divider: Color32::from_rgb(230, 231, 237),
+            selected: Color32::from_rgb(96, 70, 200),
+            selected_border: Color32::from_rgb(96, 70, 200),
+            text: Color32::from_rgb(32, 33, 42),
+            muted: Color32::from_rgb(104, 107, 120),
+            selected_text: Color32::from_rgb(255, 255, 255),
+            selected_muted: Color32::from_rgb(244, 241, 255),
+            chip: Color32::from_rgb(234, 229, 255),
+            chip_border: Color32::from_rgb(234, 229, 255),
+            chip_text: Color32::from_rgb(85, 56, 188),
         }
     }
 }
@@ -137,7 +137,6 @@ struct CandidatePreviewLayoutSpec {
     min_width: f32,
     preferred_width: f32,
     max_width: f32,
-    min_horizontal_card_width: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -176,7 +175,6 @@ fn candidate_preview_layout_spec(
             min_width: 180.0,
             preferred_width: 270.0,
             max_width: 460.0,
-            min_horizontal_card_width: 72.0,
         },
         ("compact", false) => CandidatePreviewLayoutSpec {
             outer_pad_x: 10.0,
@@ -192,7 +190,6 @@ fn candidate_preview_layout_spec(
             min_width: 230.0,
             preferred_width: 350.0,
             max_width: 580.0,
-            min_horizontal_card_width: 80.0,
         },
         ("card", _) => CandidatePreviewLayoutSpec {
             outer_pad_x: 10.0,
@@ -208,7 +205,6 @@ fn candidate_preview_layout_spec(
             min_width: 240.0,
             preferred_width: 360.0,
             max_width: 600.0,
-            min_horizontal_card_width: 92.0,
         },
         _ => CandidatePreviewLayoutSpec {
             outer_pad_x: 8.0,
@@ -224,11 +220,13 @@ fn candidate_preview_layout_spec(
             min_width: 220.0,
             preferred_width: 330.0,
             max_width: 560.0,
-            min_horizontal_card_width: 80.0,
         },
     };
 
     if let Some(skin) = selected_skin(model, skins) {
+        spec.outer_pad_x = skin.outer_pad_x.unwrap_or(spec.outer_pad_x);
+        spec.item_pad_x = skin.item_pad_x.unwrap_or(spec.item_pad_x);
+        spec.label_gap = skin.label_gap.unwrap_or(spec.label_gap);
         if let Some(value) = skin.outer_pad_y {
             spec.outer_pad_y = value;
         }
@@ -250,15 +248,6 @@ fn candidate_preview_layout_spec(
         if let Some(value) = skin.comment_gap {
             spec.comment_gap = value;
         }
-        // The C++ renderer gives themed windows a roomier baseline than the
-        // generic layout. Keep the mock preview close to that sizing even
-        // though not every theme's private layout overrides are exposed here.
-        spec.outer_pad_x = spec.outer_pad_x.max(8.0);
-        spec.item_pad_x = spec.item_pad_x.max(8.0);
-        spec.min_width = spec.min_width.max(225.0);
-        spec.preferred_width = spec.preferred_width.max(350.0);
-        spec.max_width = spec.max_width.max(600.0);
-        spec.min_horizontal_card_width = spec.min_horizontal_card_width.max(112.0);
     }
 
     match model.candidate_density.as_str() {
@@ -275,7 +264,6 @@ fn candidate_preview_layout_spec(
             spec.comment_gap = (spec.comment_gap - 2.0).max(1.0);
             spec.preferred_width = (spec.preferred_width - 40.0).max(spec.min_width);
             spec.max_width = (spec.max_width - 64.0).max(spec.preferred_width);
-            spec.min_horizontal_card_width = (spec.min_horizontal_card_width - 12.0).max(56.0);
         }
         "comfortable" => {
             spec.outer_pad_x += 4.0;
@@ -290,7 +278,6 @@ fn candidate_preview_layout_spec(
             spec.comment_gap += 2.0;
             spec.preferred_width += 30.0;
             spec.max_width += 48.0;
-            spec.min_horizontal_card_width += 12.0;
         }
         _ => {}
     }
@@ -354,7 +341,9 @@ fn candidate_preview_metrics(
     } else {
         model.candidate_page_size.clamp(3, 10)
     };
-    let header_height = if horizontal {
+    let header_height = if model.inline_preedit
+        && (horizontal || (count == 10 && !model.show_mode_in_candidate_header))
+    {
         0.0
     } else {
         ((model.candidate_font_size + 1) as f32 * 1.25 + spec.header_pad_y * 2.0).max(
@@ -365,7 +354,11 @@ fn candidate_preview_metrics(
             },
         )
     };
-    let header_gap = if horizontal { 0.0 } else { spec.header_gap };
+    let header_gap = if header_height == 0.0 {
+        0.0
+    } else {
+        spec.header_gap
+    };
     let rows_height = if horizontal {
         item_height
     } else {
@@ -383,96 +376,135 @@ fn candidate_preview_metrics(
     }
 }
 
+const PREVIEW_SCENES: [(&str, &str, [&str; 10]); 3] = [
+    (
+        "去看看更大的",
+        "shi'jie",
+        [
+            "世界", "时节", "视界", "使节", "十届", "师姐", "石阶", "释解", "诗界", "拾阶",
+        ],
+    ),
+    (
+        "想问问",
+        "nsmshhl",
+        [
+            "你什么时候回来",
+            "你什么时候",
+            "什么时候",
+            "你们",
+            "回来",
+            "你是",
+            "那么",
+            "难受",
+            "女士",
+            "男生",
+        ],
+    ),
+    (
+        "请查收",
+        "hui'yi",
+        [
+            "会议", "回忆", "汇亿", "会意", "回译", "汇议", "会医", "惠宜", "辉熠", "慧怡",
+        ],
+    ),
+];
+
+pub(super) fn preview_scene(ctx: &egui::Context) -> usize {
+    ctx.data(|d| d.get_temp::<usize>(egui::Id::new("ime_preview_scene")))
+        .unwrap_or(0)
+        .min(PREVIEW_SCENES.len() - 1)
+}
+
 fn candidate_live_preview(ui: &mut egui::Ui, model: &SettingsModel, skins: &[SkinPreview]) {
-    let skin_name = selected_skin(model, skins)
-        .map(|skin| localized_skin_name(&skin.key, &skin.display_name))
-        .unwrap_or(if model.candidate_skin_file.trim().is_empty() {
-            "跟随主题"
-        } else {
-            "未找到所选皮肤，预览使用主题颜色"
-        });
-    ui.horizontal_wrapped(|ui| {
-        ui.strong(skin_name);
-        ui.weak(format!(
-            "{} · {} 磅 · {}%",
-            model.candidate_font_file, model.candidate_font_size, model.candidate_opacity
-        ));
-    });
-    let scale_id = ui.make_persistent_id("candidate_preview_display_scale");
-    let mut display_scale = ui
-        .data_mut(|data| data.get_temp::<u32>(scale_id))
-        .unwrap_or(100);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("模拟显示缩放");
-        for percent in [100, 125, 150, 200] {
-            ui.selectable_value(&mut display_scale, percent, format!("{percent}%"));
-        }
-    });
-    ui.data_mut(|data| data.insert_temp(scale_id, display_scale));
     let palette = fluent_palette(ui);
+    let scale_id = ui.make_persistent_id("candidate_preview_display_scale");
+    let mut display_scale = ui.data_mut(|d| d.get_temp::<u32>(scale_id)).unwrap_or(100);
+    let mut scenario = preview_scene(ui.ctx());
     egui::Frame::none()
         .fill(palette.surface_alt)
-        .stroke(Stroke::new(1.0_f32, palette.border))
+        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
         .rounding(palette.card_radius)
-        .inner_margin(egui::Margin::same(8.0))
+        .inner_margin(egui::Margin::symmetric(14.0, 10.0))
         .show(ui, |ui| {
-            ui.set_width((ui.available_width()).max(1.0));
+            ui.set_width(ui.available_width().max(1.0));
             ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("输入示例：ni hao")
-                        .small()
-                        .color(palette.muted),
-                );
-                status_badge(
-                    ui,
-                    StatusTone::Info,
-                    if model.candidate_horizontal {
-                        "横排"
-                    } else {
-                        "竖排"
-                    },
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        density_label(&model.candidate_density),
-                        if model.candidate_horizontal {
-                            horizontal_layout_label(&model.candidate_horizontal_layout_variant)
-                        } else {
-                            vertical_layout_label(&model.candidate_vertical_layout_variant)
+                ui.label(RichText::new("输入预览").size(13.0).color(palette.muted));
+                for (idx, title) in ["日常", "长句", "办公"].into_iter().enumerate() {
+                    if ui.selectable_label(scenario == idx, title).clicked() {
+                        scenario = idx;
+                    }
+                }
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::new("ime_preview_scene"), scenario));
+                ComboBox::from_id_salt("ime_preview_dpi")
+                    .width(86.0)
+                    .selected_text(format!("{}%", display_scale))
+                    .show_settings(ui, |ui| {
+                        for percent in [100, 125, 150, 200] {
+                            ui.selectable_value(&mut display_scale, percent, format!("{percent}%"));
                         }
-                    ))
-                    .small()
-                    .color(palette.muted),
-                );
+                    });
             });
+            ui.data_mut(|data| data.insert_temp(scale_id, display_scale));
             ui.add_space(6.0);
+            let (sentence, reading, _) = PREVIEW_SCENES[scenario];
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(sentence).size(18.0).color(palette.text));
+                if model.inline_preedit {
+                    let r = ui
+                        .label(RichText::new(reading).size(18.0).color(palette.text))
+                        .rect;
+                    ui.painter().hline(
+                        r.x_range(),
+                        r.bottom(),
+                        Stroke::new(1.5_f32, palette.accent),
+                    );
+                    ui.painter().vline(
+                        r.right() + 1.0,
+                        r.y_range(),
+                        Stroke::new(1.5_f32, palette.accent),
+                    );
+                }
+            });
+            ui.add_space(7.0);
             egui::ScrollArea::both()
                 .id_salt((
                     "candidate_preview_canvas",
                     model.candidate_horizontal,
                     display_scale,
+                    scenario,
                 ))
                 .max_height(if model.candidate_horizontal {
                     160.0
                 } else {
-                    320.0
+                    264.0
                 })
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    candidate_live_preview_contents(ui, model, skins, display_scale as f32 / 100.0)
+                    ui.add_space(2.0);
+                    candidate_live_preview_contents(ui, model, skins, display_scale as f32 / 100.0);
+                    ui.add_space(8.0);
                 });
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(if model.candidate_horizontal {
-                    "候选较多时可横向滚动查看；实际显示以真实候选窗为准。"
+            let skin_name = selected_skin(model, skins)
+                .map(|skin| localized_skin_name(&skin.key, &skin.display_name))
+                .unwrap_or(if model.candidate_skin_file.trim().is_empty() {
+                    "跟随主题"
                 } else {
-                    "字体、间距与皮肤随设置实时更新。"
-                })
-                .small()
+                    "未找到皮肤，使用主题颜色"
+                });
+            ui.label(
+                RichText::new(format!(
+                    "{}  ·  {}  ·  {} 磅  ·  {}%",
+                    skin_name,
+                    model.candidate_font_file,
+                    model.candidate_font_size,
+                    model.candidate_opacity
+                ))
+                .size(12.0)
                 .color(palette.muted),
             );
         });
+    ui.add_space(8.0);
 }
 
 fn candidate_live_preview_contents(
@@ -514,13 +546,13 @@ fn candidate_live_preview_contents(
         &mut spec.min_width,
         &mut spec.preferred_width,
         &mut spec.max_width,
-        &mut spec.min_horizontal_card_width,
     ] {
         *value *= display_scale;
     }
+    let (_, reading, words) = PREVIEW_SCENES[preview_scene(ui.ctx())];
     let mut details = Vec::new();
     if model.show_candidate_reading {
-        details.push("ni hao");
+        details.push(reading);
     }
     if model.show_candidate_source {
         details.push("系统词");
@@ -529,18 +561,8 @@ fn candidate_live_preview_contents(
         details.push("0.982");
     }
     let comment = details.join(" · ");
-    let candidates = [
-        ("你好", comment.as_str()),
-        ("拟好", ""),
-        ("你号", ""),
-        ("霓皓", ""),
-        ("尼浩", ""),
-        ("你豪", ""),
-        ("逆号", ""),
-        ("泥淖", ""),
-        ("倪浩", ""),
-        ("妮好", ""),
-    ];
+    let candidates: [(&str, &str); 10] =
+        std::array::from_fn(|i| (words[i], if i == 0 { comment.as_str() } else { "" }));
     let font_size = (body_size * 4.0 / 3.0 * display_scale).clamp(12.0, 76.0);
     let meta_font_size = ((body_size - 3.0).max(9.0) * 4.0 / 3.0 * display_scale).clamp(9.0, 72.0);
     let preview_font = |size| {
@@ -572,7 +594,13 @@ fn candidate_live_preview_contents(
     };
     let compact_delta = compact_delta * display_scale;
     let horizontal_gap = strip_base_gap * display_scale + (spec.item_gap - compact_delta).max(0.0);
-    let label_leading = (spec.label_width + spec.label_gap).max(28.0 * display_scale);
+    let label_leading = (spec.item_pad_x - compact_delta).max(0.0)
+        + spec.label_gap
+        + if horizontal {
+            (meta_font_size * 0.6).max(10.0 * display_scale)
+        } else {
+            spec.label_width
+        };
     let horizontal_card_widths = if horizontal {
         candidates
             .iter()
@@ -602,12 +630,9 @@ fn candidate_live_preview_contents(
                 };
                 (label_leading
                     + body_width.max(meta_width)
-                    + (spec.item_pad_x - compact_delta).max(0.0) * 2.0
+                    + (spec.item_pad_x - compact_delta).max(0.0)
                     + 4.0 * display_scale)
-                    .max(
-                        (spec.min_horizontal_card_width - compact_delta * 4.0)
-                            .max(56.0 * display_scale),
-                    )
+                    .max(36.0 * display_scale)
             })
             .collect::<Vec<_>>()
     } else {
@@ -650,8 +675,11 @@ fn candidate_live_preview_contents(
             + spec.item_pad_x * 2.0
             + 20.0 * display_scale
     };
+    let pages = candidates.len().div_ceil(count);
+    let nav_width = if pages > 1 { 70.0 * display_scale } else { 0.0 };
     let natural_width = if horizontal {
-        (spec.outer_pad_x - compact_delta).max(0.0) * 2.0
+        nav_width
+            + (spec.outer_pad_x - compact_delta).max(0.0) * 2.0
             + horizontal_card_widths.iter().sum::<f32>()
             + horizontal_gap * count.saturating_sub(1) as f32
     } else {
@@ -665,10 +693,28 @@ fn candidate_live_preview_contents(
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let apply_opacity = |color| with_preview_opacity(color, model.candidate_opacity);
     let painter = ui.painter_at(rect);
+    let skin = selected_skin(model, skins);
+    let radius = if model.candidate_corner_radius == 0 {
+        skin.and_then(|s| s.corner_radius).unwrap_or(10.0)
+    } else {
+        model.candidate_corner_radius as f32
+    } * display_scale;
+    if model.theme != "high_contrast"
+        && model.candidate_shadow
+        && skin.is_none_or(|s| s.shadow_enabled)
+    {
+        let shadow = egui::epaint::Shadow {
+            offset: egui::vec2(0.0, 2.0),
+            blur: 8.0,
+            spread: 0.0,
+            color: fluent_palette(ui).shadow_color,
+        };
+        ui.painter().add(shadow.as_shape(rect, radius));
+    }
     let window = apply_opacity(colors.window);
     painter.rect(
         rect,
-        9.0,
+        radius,
         window,
         Stroke::new(1.0_f32, apply_opacity(colors.border)),
     );
@@ -677,7 +723,7 @@ fn candidate_live_preview_contents(
         (spec.outer_pad_x - compact_delta).max(0.0),
         metrics.outer_pad_y,
     ));
-    let body_top = if horizontal {
+    let body_top = if metrics.header_height == 0.0 {
         content.top()
     } else {
         let header = egui::Rect::from_min_size(
@@ -693,14 +739,16 @@ fn candidate_live_preview_contents(
         painter.text(
             egui::pos2(header.left() + 4.0, header.center().y),
             egui::Align2::LEFT_CENTER,
-            "ni hao",
+            if model.inline_preedit { "" } else { reading },
             preview_font(SETTINGS_FONT_SMALL * display_scale),
             apply_opacity(readable_candidate_text(colors.muted, colors.header)),
         );
         if model.show_mode_in_candidate_header {
             let chip = egui::Rect::from_min_size(
                 egui::pos2(
-                    header.right() - 40.0 * display_scale,
+                    header.right()
+                        - 40.0 * display_scale
+                        - if horizontal { 0.0 } else { nav_width },
                     header.center().y - 11.0 * display_scale,
                 ),
                 egui::vec2(36.0, 22.0) * display_scale,
@@ -725,6 +773,41 @@ fn candidate_live_preview_contents(
     let body =
         egui::Rect::from_min_max(egui::pos2(content.left(), body_top), content.right_bottom());
 
+    if pages > 1 {
+        let cy = if horizontal {
+            body.center().y
+        } else {
+            content.top() + metrics.header_height * 0.5
+        };
+        let center = egui::pos2(content.right() - nav_width * 0.5, cy);
+        let fg = apply_opacity(colors.muted);
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            format!("1/{pages}"),
+            preview_font(13.0 * display_scale),
+            fg,
+        );
+        for dir in [-1.0, 1.0] {
+            let at = center + egui::vec2(dir * 24.0 * display_scale, 0.0);
+            let tip = at + egui::vec2(dir * 1.8 * display_scale, 0.0);
+            let stroke = Stroke::new(
+                1.5_f32 * display_scale,
+                if dir < 0.0 {
+                    fg.gamma_multiply(0.4)
+                } else {
+                    fg
+                },
+            );
+            for dy in [-3.6, 3.6] {
+                painter.line_segment(
+                    [tip, at + egui::vec2(-dir * 1.8, dy) * display_scale],
+                    stroke,
+                );
+            }
+        }
+    }
+
     let paint_row = |painter: &egui::Painter,
                      idx: usize,
                      candidate: &str,
@@ -740,11 +823,7 @@ fn candidate_live_preview_contents(
         let stroke = Stroke::NONE;
         painter.rect(
             row,
-            if model.candidate_horizontal_layout_variant == "card" {
-                10.0
-            } else {
-                6.0
-            },
+            skin.and_then(|s| s.row_corner_radius).unwrap_or(6.0) * display_scale,
             fill,
             stroke,
         );
@@ -760,9 +839,7 @@ fn candidate_live_preview_contents(
         }
         painter.text(
             egui::pos2(
-                row.left()
-                    + (spec.item_pad_x - compact_delta).max(2.0 * display_scale)
-                    + 2.0 * display_scale,
+                row.left() + (spec.item_pad_x - compact_delta).max(0.0),
                 row.center().y,
             ),
             egui::Align2::LEFT_CENTER,
@@ -983,8 +1060,8 @@ fn skin_preview_card(
 
 fn localized_skin_name<'a>(key: &str, fallback: &'a str) -> &'a str {
     match key {
-        "raycast-light" => "Raycast 日间",
-        "raycast" => "Raycast 深紫",
+        "raycast-light" => "极简紫白",
+        "raycast" => "石墨夜色",
         "light" => "日常浅色",
         "dark" => "夜间深色",
         "mint-glass" => "薄荷玻璃",
@@ -1254,21 +1331,10 @@ pub(super) fn candidate_appearance_ui(
     status: &mut String,
     skins: &[SkinPreview],
     chinese_fonts: &[String],
-    request_real_preview: &mut bool,
+    _request_real_preview: &mut bool,
     page: AppearanceSettingsPage,
 ) -> Option<pinyin_ime::ui_theme::UiDesignStyle> {
-    section_panel(ui, "候选栏实时预览", |ui| {
-        candidate_live_preview(ui, model, skins);
-        ui.horizontal_wrapped(|ui| {
-            if outline_button(ui, "试用真实候选窗（10 秒）")
-                .on_hover_text("使用当前外观临时预览，不会保存设置。")
-                .clicked()
-            {
-                *request_real_preview = true;
-            }
-        });
-    });
-
+    candidate_live_preview(ui, model, skins);
     let mut picked_style = None;
     match page {
         AppearanceSettingsPage::Layout => candidate_layout_controls(ui, model),
@@ -1357,12 +1423,15 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
         model,
         |ui, model| {
             section_panel(ui, "布局与显示", |ui| {
-                catalog::CANDIDATE_PAGE_SIZE.draw(ui, model);
                 catalog::CANDIDATE_HORIZONTAL.draw(ui, model);
-
-                catalog::CANDIDATE_HORIZONTAL_COUNT.draw(ui, model);
-
-                catalog::CANDIDATE_HORIZONTAL_COMPACT.draw(ui, model);
+                if model.candidate_horizontal {
+                    catalog::CANDIDATE_HORIZONTAL_COUNT.draw(ui, model);
+                    catalog::CANDIDATE_HORIZONTAL_COMPACT.draw(ui, model);
+                } else {
+                    catalog::CANDIDATE_PAGE_SIZE.draw(ui, model);
+                }
+                catalog::CANDIDATE_CORNER_RADIUS.draw(ui, model);
+                catalog::CANDIDATE_OPACITY.draw(ui, model);
 
                 setting_combo_row(
                     ui,
@@ -1391,34 +1460,35 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
                         );
                     },
                 );
-                setting_combo_row(
-                    ui,
-                    "竖排布局",
-                    "控制竖向候选窗口的行距、边框和选中样式。",
-                    vertical_layout_label(&model.candidate_vertical_layout_variant).to_owned(),
-                    "vertical_layout",
-                    |ui| {
-                        selectable_string(
-                            ui,
-                            &mut model.candidate_vertical_layout_variant,
-                            schema_options::CANDIDATE_LAYOUTS[0],
-                            "经典",
-                        );
-                        selectable_string(
-                            ui,
-                            &mut model.candidate_vertical_layout_variant,
-                            schema_options::CANDIDATE_LAYOUTS[1],
-                            "舒适",
-                        );
-                        selectable_string(
-                            ui,
-                            &mut model.candidate_vertical_layout_variant,
-                            schema_options::CANDIDATE_LAYOUTS[2],
-                            "卡片",
-                        );
-                    },
-                );
-                ui.add_enabled_ui(model.candidate_horizontal, |ui| {
+                if !model.candidate_horizontal {
+                    setting_combo_row(
+                        ui,
+                        "竖排布局",
+                        "控制竖向候选窗口的行距、边框和选中样式。",
+                        vertical_layout_label(&model.candidate_vertical_layout_variant).to_owned(),
+                        "vertical_layout",
+                        |ui| {
+                            selectable_string(
+                                ui,
+                                &mut model.candidate_vertical_layout_variant,
+                                schema_options::CANDIDATE_LAYOUTS[0],
+                                "经典",
+                            );
+                            selectable_string(
+                                ui,
+                                &mut model.candidate_vertical_layout_variant,
+                                schema_options::CANDIDATE_LAYOUTS[1],
+                                "舒适",
+                            );
+                            selectable_string(
+                                ui,
+                                &mut model.candidate_vertical_layout_variant,
+                                schema_options::CANDIDATE_LAYOUTS[2],
+                                "卡片",
+                            );
+                        },
+                    );
+                } else {
                     setting_combo_row(
                         ui,
                         "横排布局",
@@ -1447,7 +1517,7 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
                             );
                         },
                     );
-                });
+                }
             });
         },
         |ui, model| {
@@ -1458,7 +1528,6 @@ fn candidate_layout_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
                 catalog::PAGING_ON_SCROLL.draw(ui, model);
                 catalog::INLINE_PREEDIT.draw(ui, model);
                 catalog::ENHANCED_POSITION.draw(ui, model);
-                catalog::CANDIDATE_REDUCE_MOTION.draw(ui, model);
             });
         },
     );
@@ -1477,7 +1546,7 @@ fn candidate_theme_controls(
             section_panel(ui, "字体", |ui| {
                 catalog::CANDIDATE_FONT_SIZE.draw(ui, model);
                 ui.scope(|ui| {
-                    catalog::CANDIDATE_OPACITY.draw(ui, model);
+
                     let current_font = model.candidate_font_file.trim().to_owned();
                     let default_font_label = "默认（Microsoft YaHei）";
                     let uses_default_font =
@@ -1587,39 +1656,6 @@ fn candidate_theme_controls(
                     );
                 });
                 ui.scope(|ui| {
-                    setting_combo_row(
-                        ui,
-                        "材质",
-                        "候选窗口背景和层次风格。",
-                        material_label(&model.candidate_material).to_owned(),
-                        "candidate_material",
-                        |ui| {
-                            selectable_string(
-                                ui,
-                                &mut model.candidate_material,
-                                schema_options::CANDIDATE_MATERIALS[0],
-                                "自动",
-                            );
-                            selectable_string(
-                                ui,
-                                &mut model.candidate_material,
-                                schema_options::CANDIDATE_MATERIALS[1],
-                                "实心",
-                            );
-                            selectable_string(
-                                ui,
-                                &mut model.candidate_material,
-                                schema_options::CANDIDATE_MATERIALS[2],
-                                "渐变",
-                            );
-                            selectable_string(
-                                ui,
-                                &mut model.candidate_material,
-                                schema_options::CANDIDATE_MATERIALS[3],
-                                "柔雾",
-                            );
-                        },
-                    );
                     catalog::CANDIDATE_FONT_WEIGHT.draw(ui, model);
                     catalog::CANDIDATE_SELECTED_FONT_WEIGHT.draw(ui, model);
                     catalog::CANDIDATE_LABEL_FONT_WEIGHT.draw(ui, model);
@@ -1631,7 +1667,52 @@ fn candidate_theme_controls(
 }
 
 fn candidate_information_controls(ui: &mut egui::Ui, model: &mut SettingsModel) {
-    section_panel(ui, "候选信息与调试标记", |ui| {
+    section_panel(ui, "窗口效果", |ui| {
+        catalog::CANDIDATE_REDUCE_MOTION.draw(ui, model);
+        catalog::CANDIDATE_SHADOW.draw(ui, model);
+        setting_combo_row(
+            ui,
+            "材质",
+            "候选窗口背景和层次风格。",
+            material_label(&model.candidate_material).to_owned(),
+            "candidate_material",
+            |ui| {
+                selectable_string(
+                    ui,
+                    &mut model.candidate_material,
+                    schema_options::CANDIDATE_MATERIALS[0],
+                    "自动",
+                );
+                selectable_string(
+                    ui,
+                    &mut model.candidate_material,
+                    schema_options::CANDIDATE_MATERIALS[1],
+                    "实心",
+                );
+                selectable_string(
+                    ui,
+                    &mut model.candidate_material,
+                    schema_options::CANDIDATE_MATERIALS[2],
+                    "渐变",
+                );
+                selectable_string(
+                    ui,
+                    &mut model.candidate_material,
+                    schema_options::CANDIDATE_MATERIALS[3],
+                    "柔雾",
+                );
+            },
+        );
+    });
+    let searching = ACTIVE_SEARCH_FOCUS.with(|focus| focus.borrow().is_some());
+    egui::CollapsingHeader::new(
+        RichText::new("候选信息与调试标记")
+            .size(SETTINGS_FONT_SECTION_TITLE)
+            .strong(),
+    )
+    .id_salt("candidate_marks")
+    .open(searching.then_some(true))
+    .show(ui, |ui| {
         catalog::SHOW_CANDIDATE_READING.draw(ui, model);
         catalog::SHOW_CANDIDATE_SCORE.draw(ui, model);
         catalog::HIGHLIGHT_TYPO_CANDIDATES.draw(ui, model);
@@ -1658,6 +1739,8 @@ pub(super) fn apply_candidate_recommended_defaults(model: &mut SettingsModel) {
     model.candidate_horizontal_count = default.candidate_horizontal_count;
     model.candidate_horizontal_compact = default.candidate_horizontal_compact;
     model.candidate_font_size = default.candidate_font_size;
+    model.candidate_corner_radius = default.candidate_corner_radius;
+    model.candidate_shadow = default.candidate_shadow;
     model.candidate_opacity = default.candidate_opacity;
     model.candidate_reduce_motion = default.candidate_reduce_motion;
     model.candidate_font_weight = default.candidate_font_weight;
@@ -1678,6 +1761,9 @@ pub(super) fn apply_candidate_recommended_defaults(model: &mut SettingsModel) {
 }
 
 fn apply_candidate_game_compact(model: &mut SettingsModel) {
+    model.candidate_opacity = 100;
+    model.candidate_shadow = false;
+    model.candidate_reduce_motion = true;
     model.candidate_page_size = 5;
     model.candidate_horizontal = true;
     model.candidate_horizontal_count = 5;
@@ -1719,6 +1805,23 @@ mod preview_layout_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn inline_preview_reserves_space_only_for_needed_headers() {
+        let mut model = SettingsModel::default();
+        model.inline_preedit = true;
+        model.show_mode_in_candidate_header = false;
+        model.candidate_horizontal = true;
+        assert_eq!(candidate_preview_metrics(&model, &[]).header_height, 0.0);
+        model.inline_preedit = false;
+        assert!(candidate_preview_metrics(&model, &[]).header_height > 0.0);
+        model.candidate_horizontal = false;
+        model.inline_preedit = true;
+        model.candidate_page_size = 10;
+        assert_eq!(candidate_preview_metrics(&model, &[]).header_height, 0.0);
+        model.candidate_page_size = 5;
+        assert!(candidate_preview_metrics(&model, &[]).header_height > 0.0);
     }
 
     #[test]

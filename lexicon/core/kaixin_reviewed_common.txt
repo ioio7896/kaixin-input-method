@@ -824,3 +824,38 @@
 电子邮件地址	dian zi you jian di zhi	8800
 恢复上次会话	hui fu shang ci hui hua	8700
 文件资源管理器	wen jian zi yuan guan li qi	9200
+寻医	xun yi	7600
+问诊	wen zhen	8000
+挂号	gua hao	8400
+门诊	men zhen	8200
+复诊	fu zhen	8000
+就诊	jiu zhen	8000
+医保	yi bao	8600
+体检	ti jian	8500
+病历	bing li	8000
+处方	chu fang	8000
+对账	dui zhang	8200
+对账单	dui zhang dan	8500
+汇报	hui bao	8400
+报销	bao xiao	8500
+审批	shen pi	8500
+发票	fa piao	8500
+收款	shou kuan	8300
+人工智能	ren gong zhi neng	9100
+机器学习	ji qi xue xi	9000
+云计算	yun ji suan	8900
+区块链	qu kuai lian	8750
+微服务	wei fu wu	8700
+数据库	shu ju ku	9100
+云服务	yun fu wu	8600
+大模型	da mo xing	9000
+深度学习	shen du xue xi	8800
+开源软件	kai yuan ruan jian	8600
+操作系统	cao zuo xi tong	9100
+服务器	fu wu qi	8800
+客户端	ke hu duan	8800
+编程语言	bian cheng yu yan	8500
+网络安全	wang luo an quan	8500
+软件开发	ruan jian kai fa	8700
+数据分析	shu ju fen xi	8800
+深圳	shen zhen	8850

@@ -9,6 +9,10 @@ pub(super) fn input_habits_ui(
     section_panel(ui, "模式默认值", |ui| {
         catalog::DEFAULT_ASCII.draw(ui, model);
         catalog::GLOBAL_ASCII.draw(ui, model);
+        ui.add_enabled_ui(!model.global_ascii, |ui| {
+            catalog::REMEMBER_APP_MODE.draw(ui, model)
+        });
+        catalog::UNDO_CANDIDATE.draw(ui, model);
         catalog::CHINESE_HALFWIDTH.draw(ui, model);
         if model.chinese_halfwidth {
             ui.weak("半角优先已开启。下方全角和中文标点选项暂不生效，关闭后恢复原来的选择。");
@@ -94,6 +98,46 @@ pub(super) fn input_tools_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
 
 pub(super) fn custom_shortcuts_ui(ui: &mut egui::Ui, app: &mut SettingsApp) {
     section_panel(ui, "自定义短语 / 快捷码", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if outline_button(ui, "合并导入").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("UTF-8 快捷短语", &["txt", "tsv"])
+                    .pick_file()
+                {
+                    let result = (|| -> Result<String, String> {
+                        if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 1024 * 1024
+                        {
+                            return Err("文件超过 1 MB，请分批导入".into());
+                        }
+                        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+                        pinyin_ime::custom_shortcuts::merge_shortcut_text(
+                            &app.model.custom_shortcuts,
+                            &text,
+                        )
+                    })();
+                    match result {
+                        Ok(text) => {
+                            app.model.custom_shortcuts = text;
+                            app.status = "已去重合并，确认后保存设置。".into();
+                        }
+                        Err(error) => app.status = format!("导入失败，{error}"),
+                    }
+                }
+            }
+            if outline_button(ui, "导出明文").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("明文短语可能包含个人信息，请妥善保管")
+                    .set_file_name("kaixin-shortcuts.txt")
+                    .save_file()
+                {
+                    app.status = match std::fs::write(path, app.model.custom_shortcuts.as_bytes()) {
+                        Ok(()) => "已导出 UTF-8 快捷短语。".into(),
+                        Err(error) => format!("导出失败，{error}"),
+                    };
+                }
+            }
+            ui.weak("支持 TXT、两列 TSV。导入后需保存设置。");
+        });
         let response = ui.add(text_field(
             TextEdit::multiline(&mut app.model.custom_shortcuts)
                 .font(TextStyle::Monospace)

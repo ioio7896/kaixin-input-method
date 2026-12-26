@@ -159,8 +159,7 @@ def generate_report(repo: Path, binaries: Path, lexicon: Path, output: Path) -> 
                     *common,
                     "--cases",
                     str(database),
-                    "--workload-size",
-                    "300",
+                    "--all-cases",
                     "--iterations",
                     "3",
                     "--slow",
@@ -174,9 +173,10 @@ def generate_report(repo: Path, binaries: Path, lexicon: Path, output: Path) -> 
                 if metric["metric"] == "memory":
                     memory[name] = metric
                 else:
-                    if metric["samples"] != 900:
+                    expected = 3 * (sum(len(row[2]) for row in cases) if name == "incremental" else len(cases))
+                    if metric["samples"] != expected:
                         raise RuntimeError(
-                            f"{name} measured {metric['samples']} samples instead of the fixed 900; rebuild input_perf"
+                            f"{name} measured {metric['samples']} samples instead of {expected}; rebuild input_perf"
                         )
                     timings[name + "." + metric["metric"]] = metric
         quality_path = output / "quality.json"

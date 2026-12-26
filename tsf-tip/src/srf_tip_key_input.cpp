@@ -472,6 +472,7 @@ bool CSrfTip::WouldEatKey(UINT vk) {
   }
   if (ShouldForceAsciiForCompatibility()) return false;
   if (m_status.disabled) return false;
+  if (CanReselect(vk)) return true;
 
   if (gameCompatibilityActive && m_gameChat.chatActive && m_pKeySink &&
       m_pKeySink->m_pendingKeyEdits.Pending() && (vk == VK_RETURN || vk == VK_ESCAPE))
@@ -565,6 +566,10 @@ HRESULT CSrfTip::ProcessKey(TfEditCookie ec, ITfContext* pic, UINT vk, LPARAM lP
     RebuildContextModel();
     SyncStatusModel();
     *pHandled = false;
+    return S_OK;
+  }
+  if (CanReselect(vk)) {
+    *pHandled = ReselectCandidate(ec, pic);
     return S_OK;
   }
   ClampReadingCursor();
